@@ -17,6 +17,7 @@ Frontend: `http://localhost:3000`. В `.env.local` задаются `DATA_SOURCE
 - [Подключение к Django и сквозные проверки](docs/DJANGO_MVP.md)
 - [Отчёт о стабилизации этапа A](docs/PHASE_A_REPORT.md)
 - [Матрица приёмки MVP](docs/MVP_ACCEPTANCE.md)
+- [Vercel + PythonAnywhere](docs/VERCEL_PYTHONANYWHERE.md)
 - [ТЗ v2.4](docs/TZ_ALL-manager_v2.4.pdf)
 
 Полная приёмка ТЗ не завершена. Разделение репозиториев не меняет ранее описанные ограничения MVP.
