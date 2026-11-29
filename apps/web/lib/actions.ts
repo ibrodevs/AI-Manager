@@ -529,6 +529,7 @@ export async function testChat(message: string, state?: DialogState): Promise<Re
 
 const turnSchema = z.object({
   conversationId: z.string().uuid().optional(),
+  turnId: z.string().min(8).max(80).optional(),
   message: z.string().trim().min(1).max(1000),
   channel: z.enum(["voice", "chat"]).default("chat"),
 });
