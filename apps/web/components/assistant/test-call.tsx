@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Bot, Cpu, ExternalLink, Mic, MicOff, PhoneCall, PhoneOff, RotateCcw, Send, Square } from "lucide-react";
 import { Button, Tooltip, cn } from "@all/ui";
 import { assistantMessage, type AssistantReply, type Result } from "@/lib/actions";
+import { createTurnTracker, sendTurn } from "@/lib/ai/turn-id";
 import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
 
 interface Turn { speaker: "ai" | "caller"; text: string; latencyMs?: number; tools?: string[]; lead?: AssistantReply["lead"]; engine?: AssistantReply["engine"]; error?: boolean }
@@ -26,7 +27,7 @@ const SAMPLES = ["Здравствуйте, сколько стоит замен
  * Полудуплекс: пока AI говорит, микрофон на паузе, чтобы ассистент не слышал сам себя.
  * Это не телефония: звонок не идёт через SIP, соединения с оператором нет.
  */
-export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat" }) => Promise<Result<AssistantReply>>;
+export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat"; turnId?: string }) => Promise<Result<AssistantReply>>;
 
 export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = { llm: false, mock: false }, send = assistantMessage }: {
   greeting: string; autoStart?: boolean; voiceRate?: number; title?: string;
@@ -102,6 +103,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     window.speechSynthesis.speak(u);
   }, [voiceRate, resumeMic, setCallPhase]);
 
+  const turnTracker = React.useRef(createTurnTracker());
   const reply = React.useCallback(async (text: string, channel: "voice" | "chat") => {
     if (busy.current || !text.trim()) return;
     const currentSession = sessionKey.current;
@@ -112,7 +114,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     setCallPhase("thinking");
     const t0 = performance.now();
     try {
-      const r = await send({ conversationId: conv.current, message: text, channel });
+      // Same text after a network error reuses its turnId (see lib/ai/turn-id.ts).
+      const r = await sendTurn(turnTracker.current, (turn) => send({ conversationId: conv.current, channel, ...turn }), text);
       // A stopped/restarted call must ignore late server responses.
       if (currentSession !== sessionKey.current) return;
       const latency = Math.round(performance.now() - t0);
