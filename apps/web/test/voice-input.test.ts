@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, updateRecognitionDraft, recognitionDraftText } from "../lib/voice-input";
+import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, updateRecognitionDraft, recognitionDraftText, latestPhoneAttempt, confirmsPhone } from "../lib/voice-input";
 
 const result = (transcript: string, isFinal: boolean) => Object.assign([{ transcript }], { isFinal });
 
@@ -61,5 +61,27 @@ describe("voice input: uninterrupted phone dictation", () => {
     expect(prepareSpeech("Мой номер 700 123 456", false)).toMatchObject({
       ready: true, phone: "+996700123456",
     });
+  });
+
+  it("starts the phone over after a spoken correction", () => {
+    expect(latestPhoneAttempt("700 123 нет 701 234 567")).toEqual({ text: "701 234 567", corrected: true });
+    expect(prepareSpeech("700 123 нет 701 234 567", true)).toMatchObject({
+      ready: true, phone: "+996701234567", text: "+996701234567",
+    });
+    expect(prepareSpeech("67 67 67 нет 0 707 77 77 77", true)).toMatchObject({
+      ready: true, phone: "+996707777777",
+    });
+    expect(prepareSpeech("700 123 нет, заново 701 234", true)).toMatchObject({
+      ready: false, text: "701 234", collectingPhone: true,
+    });
+    expect(prepareSpeech("нет, заново", true)).toMatchObject({ ready: false, text: "" });
+    expect(latestPhoneAttempt("700 123 жок кайра 701 234 567")).toEqual({ text: "701 234 567", corrected: true });
+  });
+
+  it("accepts a clear confirmation before submitting a recognized number", () => {
+    expect(confirmsPhone("Да, верно")).toBe(true);
+    expect(confirmsPhone("Правильно")).toBe(true);
+    expect(confirmsPhone("Ооба")).toBe(true);
+    expect(confirmsPhone("Нет, заново")).toBe(false);
   });
 });

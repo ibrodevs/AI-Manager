@@ -32,6 +32,18 @@ const NUMBER_WORDS: Record<string, { value: number; rank: number }> = {
  // "Подскажите номер вашего автосервиса" is an ordinary question, not a phone entry.
 const PHONE_WORD_RE = /(?:мой|моя|это|оставляю|продиктую|диктую)\s+(?:контактный\s+)?(?:номер|телефон)|(?:номер|телефон)\s*(?:\+?\d|плюс\s+)/i;
 const PHONE_REQUEST_RE = /телефон|номер\s+(?:для\s+связи|телефона)|(?:назовите|подскажите|оставьте|продиктуйте)\s+(?:свой\s+)?номер/i;
+const PHONE_CORRECTION_RE = /(?:^|[\s,.!?])(?:нет|неправильно|ошибка|заново|сначала|исправляю|жок|кайра)(?=$|[\s,.!?])/gi;
+
+/** A correction discards all earlier, potentially misheard digits. */
+export function latestPhoneAttempt(text: string): { text: string; corrected: boolean } {
+  let lastEnd = -1;
+  for (const match of text.matchAll(PHONE_CORRECTION_RE)) lastEnd = match.index! + match[0].length;
+  return { text: (lastEnd < 0 ? text : text.slice(lastEnd)).trim(), corrected: lastEnd >= 0 };
+}
+
+export function confirmsPhone(text: string): boolean {
+  return /^(?:да(?:,?\s+верно|,?\s+правильно)?|верно|правильно|подтверждаю|всё\s+верно|ооба)[.!?\s]*$/i.test(text.trim());
+}
 
 export function expectsPhoneFromAssistant(reply: string): boolean {
   return PHONE_REQUEST_RE.test(reply);
@@ -83,10 +95,11 @@ function phoneCandidate(text: string): { start: number; end: number; digits: str
 }
 
 export function prepareSpeech(text: string, expectingPhone: boolean): PreparedSpeech {
-  const phrase = text.trim().replace(/\s+/g, " ");
-  if (!isPhoneDictation(phrase, expectingPhone)) {
-    return { ready: true, text: phrase, collectingPhone: false };
+  const raw = text.trim().replace(/\s+/g, " ");
+  if (!isPhoneDictation(raw, expectingPhone)) {
+    return { ready: true, text: raw, collectingPhone: false };
   }
+  const phrase = latestPhoneAttempt(raw).text;
   const candidate = phoneCandidate(phrase);
   const digits = candidate?.digits ?? "";
   // A partially spoken +996 country code must not be accepted as an
