@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import {
-  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, DEMO_ROLE_KEYS, type DemoRole,
+  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, isDemoRoleSelection, DEMO_ROLE_KEYS, type DemoRole,
 } from "@all/dialog";
 import type { AiMode, Faq, Lead, MemberRole, Service, StaffMember } from "@all/types";
 import { requireSession, startMockSession, endSession, type Session } from "./auth";
@@ -566,8 +566,8 @@ export async function demoChat(message: string, state?: DialogState, role: DemoR
     demoHits.set(ip, { n: h && now - h.at < 86400_000 ? h.n + 1 : 1, at: h && now - h.at < 86400_000 ? h.at : now });
     const text = z.string().trim().min(1).max(500).parse(message);
     const nextRole = detectDemoRole(text);
-    const switchRole = !!nextRole && (nextRole !== role || /а теперь|дава[йт]|как будто|роль|^[1-6]$/i.test(text));
-    const snapshot = demoSnapshot(nextRole ?? z.enum(DEMO_ROLE_KEYS).parse(role));
+    const switchRole = !!nextRole && isDemoRoleSelection(text);
+    const snapshot = demoSnapshot(switchRole ? nextRole : z.enum(DEMO_ROLE_KEYS).parse(role));
     // The lead tool only simulates a result here; this public action never writes to CRM.
     const r = respondOffline(snapshot, text, switchRole ? initialState() : state ?? initialState(), { channel: "voice", mode: "demo", phase: "1a" });
     if (switchRole) {
@@ -575,6 +575,16 @@ export async function demoChat(message: string, state?: DialogState, role: DemoR
       r.state = initialState();
       r.toolCalls = [];
       r.sources = [];
+      r.unanswered = undefined;
+    }
+    if (r.unanswered && !state?.wantsLead) {
+      const example = snapshot.services[0]?.name.toLowerCase();
+      r.text = example
+        ? `Я могу подсказать цену, график и адрес. Например, спросите: «Сколько стоит ${example}?»`
+        : "Я могу подсказать график и адрес. Задайте конкретный вопрос о компании.";
+      r.state.failedAttempts = 0;
+      r.state.wantsLead = false;
+      r.handoff = undefined;
       r.unanswered = undefined;
     }
     if (/^(стоп|выйти из демо|выход)[.!]?$/i.test(text)) {

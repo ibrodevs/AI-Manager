@@ -2,6 +2,14 @@ import { DEMO_SNAPSHOT } from "./fixtures";
 import type { KbSnapshot } from "./snapshot";
 export const DEMO_ROLE_KEYS = ["autoservice", "clinic", "salon", "dental", "polyclinic", "other"] as const;
 export type DemoRole = typeof DEMO_ROLE_KEYS[number];
+const SPOKEN_NUMBERS: Record<string, DemoRole> = {
+  один: "autoservice", первый: "autoservice", первая: "autoservice",
+  два: "clinic", второй: "clinic", вторая: "clinic",
+  три: "salon", третий: "salon", третья: "salon",
+  четыре: "dental", четвертый: "dental", четвёртый: "dental", четвертая: "dental", четвёртая: "dental",
+  пять: "polyclinic", пятый: "polyclinic", пятая: "polyclinic",
+  шесть: "other", шестой: "other", шестая: "other",
+};
 const COMPANIES: Record<DemoRole, string> = { autoservice: "Автосервис «Мотор»", clinic: "Медцентр «Ала-Тоо»", salon: "Салон «Лаванда»", dental: "Стоматология «Улыбка»", polyclinic: "Городская поликлиника № 7", other: "Демонстрационная компания" };
 const SERVICES: Record<DemoRole, [string, number | null][]> = {
   autoservice: [["Замена масла", 150000], ["Диагностика", 200000]],
@@ -27,14 +35,24 @@ export function demoSnapshot(role: DemoRole): KbSnapshot {
   return base;
 }
 export function detectDemoRole(text: string): DemoRole | undefined {
-  const input = text.toLowerCase().trim();
+  const input = text.toLowerCase().trim().replace(/[.!?]+$/, "").trim();
   const digit = /^([1-6])$/.exec(input);
   if (digit) return DEMO_ROLE_KEYS[Number(digit[1]) - 1];
+  if (SPOKEN_NUMBERS[input]) return SPOKEN_NUMBERS[input];
   if (/поликлиник|цсм|участков/.test(input)) return "polyclinic";
   if (/стомат|зуб|дент/.test(input)) return "dental";
   if (/салон|красот|парикмах|стрижк/.test(input)) return "salon";
   if (/автосервис|шиномонтаж|сто\b|мотор|ремонт авто/.test(input)) return "autoservice";
   if (/клиник|медцентр|терапевт/.test(input)) return "clinic";
-  if (/универсальн|другой бизнес/.test(input)) return "other";
+  if (/универсальн|другой бизнес|другая сфера/.test(input)) return "other";
   return undefined;
+}
+
+/** A role is selected explicitly, rather than merely mentioned in a question. */
+export function isDemoRoleSelection(text: string): boolean {
+  const input = text.toLowerCase().trim().replace(/[.!?]+$/, "").trim();
+  if (!detectDemoRole(input)) return false;
+  return !!SPOKEN_NUMBERS[input]
+    || /^(?:[1-6]|автосервис|клиника|салон|стоматология|поликлиника|другая сфера|универсальная сфера)$/.test(input)
+    || /^(?:а теперь|давай(?:те)?|выбери(?:те)?|роль|как будто)(?:\s|$)/.test(input);
 }

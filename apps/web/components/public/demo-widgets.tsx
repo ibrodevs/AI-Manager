@@ -5,7 +5,7 @@ import { PhoneCall, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { CallTurn } from "@all/types";
 import type { DemoRecordingData } from "@/lib/demo-recordings";
-import { detectDemoRole, type DemoRole, type DialogState } from "@all/dialog";
+import { detectDemoRole, isDemoRoleSelection, type DemoRole, type DialogState } from "@all/dialog";
 import { demoChat } from "@/lib/actions";
 import { TestCall, type SendFn } from "../assistant/test-call";
 import { CallPlayer, Transcript, useCallPlayback } from "../calls/call-player";
@@ -25,7 +25,7 @@ export function BrowserCallButton({ label, className }: { label: string; classNa
     const nextRole = detectDemoRole(message);
     const r = await demoChat(message, state.current, role.current);
     if (!r.ok) return r;
-    role.current = nextRole ?? role.current;
+    if (nextRole && isDemoRoleSelection(message)) role.current = nextRole;
     state.current = r.data!.state;
     return { ok: true, data: { conversationId: "public-demo", text: r.data!.text, engine: "offline", tools: r.data!.toolCalls.map((x) => x.name) } };
   }, []);
