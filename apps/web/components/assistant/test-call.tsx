@@ -29,11 +29,13 @@ const SAMPLES = ["Здравствуйте, сколько стоит замен
  */
 export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat"; turnId?: string }) => Promise<Result<AssistantReply>>;
 
-export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = { llm: false, mock: false }, send = assistantMessage }: {
+export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint }: {
   greeting: string; autoStart?: boolean; voiceRate?: number; title?: string;
   engine?: { llm: boolean; model?: string; mock: boolean };
   /** Обработчик хода; по умолчанию — серверный диалог кабинета с записью заявки в базу */
   send?: SendFn;
+  /** Public demos can describe their own limits instead of promising a CRM write. */
+  activeHint?: string;
 }) {
   const t = useTranslations("assistant");
   const [active, setActive] = React.useState(false);
@@ -307,7 +309,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
             <Button className="h-10" size="icon" icon={<RotateCcw />} aria-label={t("newDialog")} onClick={() => { stop(); void start(false); }} />
           </div>
         )}
-        <p className="text-xs text-fg-faint">{active ? t("testAiHint") : t("voiceNote")}</p>
+        <p className="text-xs text-fg-faint">{active ? activeHint ?? t("testAiHint") : t("voiceNote")}</p>
         {micError && <p role="alert" className="text-xs text-warning">{micError}</p>}
       </div>
       {(phase !== "idle" || mic === "listening") && <div className="glow-line" aria-hidden />}

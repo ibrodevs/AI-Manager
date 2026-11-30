@@ -34,7 +34,7 @@ export function BrowserCallButton({ label, className }: { label: string; classNa
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
           <Dialog.Close className="absolute right-3 top-2.5 z-10 inline-flex size-7 items-center justify-center rounded-full text-white/60 hover:bg-white/10" aria-label="Закрыть"><X className="size-4" /></Dialog.Close>
           <p className="px-5 pt-10 text-xs text-white/60">{t("browserDemoDisclosure")}</p>
-          <TestCall title={t("demoRoleTitle")} send={send} greeting={t("demoRoleGreeting")} />
+          <TestCall title={t("demoRoleTitle")} send={send} greeting={t("demoRoleGreeting")} activeHint={t("browserDemoDisclosure")} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
