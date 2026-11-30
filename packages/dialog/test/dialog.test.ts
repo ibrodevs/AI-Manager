@@ -70,6 +70,16 @@ describe("engine", () => {
     expect(r.text).toContain("заявка не сохраняется");
     expect(r.toolCalls).toHaveLength(0);
   });
+  it("после тестовой заявки отвечает на прощание, а не оставляет пустую реплику", () => {
+    const r = respondOffline(demoSnapshot("autoservice"), "Хорошо до свидания", { ...initialState(), wantsLead: true, leadCreated: true }, { channel: "voice", mode: "demo", phase: "1a" });
+    expect(r.text).toBe("Спасибо за обращение! Хорошего дня.");
+    expect(r.toolCalls).toContainEqual(expect.objectContaining({ name: "end_call", status: "ok" }));
+  });
+  it("понимает просьбу об услуге без явного вопроса о цене", () => {
+    const r = respondOffline(demoSnapshot("autoservice"), "Надо заменить масло", initialState(), { channel: "voice", mode: "demo", phase: "1a" });
+    expect(r.text).toContain("Замена масла");
+    expect(r.text).toContain("Записать вас?");
+  });
   it("промпт не содержит незаполненных переменных", () => {
     expect(buildPrompt(S, ctx)).not.toMatch(/\{\{/);
   });

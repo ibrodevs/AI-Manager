@@ -1,5 +1,6 @@
 import { it, expect } from "vitest";
 import { demoSnapshot, detectDemoRole, isDemoRoleSelection, DEMO_ROLE_KEYS } from "../src/demo-roles";
+import { initialState, respondOffline } from "../src/engine";
 it("detects all six roles including DTMF and clinic/poly-clinic ambiguity", () => {
   expect(DEMO_ROLE_KEYS.map((_, i) => detectDemoRole(String(i + 1)))).toEqual([...DEMO_ROLE_KEYS]);
   expect(detectDemoRole("А теперь поликлиника")).toBe("polyclinic");
@@ -22,5 +23,25 @@ it("medical demo roles have isolated facts and no repair prices", () => {
     expect(JSON.stringify(s.services)).not.toMatch(/масл|колодк|двигател/i);
     expect(s.company.sphere).toBe(role);
     expect(s.stop.topics).toContain("Диагноз");
+  }
+});
+it("every demo role has usable service prices and no automotive details in other sectors", () => {
+  for (const role of DEMO_ROLE_KEYS) {
+    const s = demoSnapshot(role);
+    expect(s.services.length).toBeGreaterThan(0);
+    expect(s.branches[0]?.address).toContain("вымышленный адрес");
+    expect(s.client.required).not.toContain("Марка авто");
+    for (const service of s.services) {
+      const ctx = { channel: "voice" as const, mode: "demo" as const, phase: "1a" as const };
+      let r = respondOffline(s, `Сколько стоит ${service.name}?`, initialState(), ctx);
+      expect(r.text, `${role}: ${service.name}`).toContain(service.name);
+      expect(r.toolCalls, `${role}: ${service.name}`).toContainEqual(expect.objectContaining({ name: "get_service", status: "ok" }));
+      if (role !== "autoservice") expect(r.text, `${role}: ${service.name}`).not.toMatch(/мастер|после осмотра/i);
+      for (const message of ["да", "Айман", "+996700123456", "завтра"]) r = respondOffline(s, message, r.state, ctx);
+      expect(r.state.leadCreated, `${role}: ${service.name}`).toBe(true);
+      r = respondOffline(s, "Хорошо до свидания", r.state, ctx);
+      expect(r.text, `${role}: ${service.name}`).toBe("Спасибо за обращение! Хорошего дня.");
+    }
+    if (role !== "autoservice") expect(JSON.stringify(s)).not.toMatch(/авто|машин|ремонт|бакыт|эмиль|ахунбаева/i);
   }
 });

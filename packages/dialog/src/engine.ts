@@ -58,7 +58,7 @@ const RX = {
   hours: /(график|во\s+сколько|до\s+скольки|работаете|открыт|выходн|часы\s+работы)/i,
   address: /(адрес|где\s+вы|где\s+находит|как\s+добраться|как\s+проехать|ориентир)/i,
   booking: /(запис|записать|запишите|хочу\s+на|забронир|перезвон)/i,
-  bye: /^(спасибо|до\s+свидания|всё|пока)([,.!\s]+(до\s+свидания|пока|всего\s+доброго))?[.!\s]*$/i,
+  bye: /^(?:(?:хорошо|ладно|ок)[,.!\s]+)?(спасибо|до\s+свидания|всё|пока)([,.!\s]+(до\s+свидания|пока|всего\s+доброго))?[.!\s]*$/i,
   phone: /(\+?\d[\d\s\-()]{8,}\d)/,
   name: /(?:^|\s)(?:меня\s+зовут|это)\s+([А-ЯЁа-яё][А-ЯЁа-яё-]+)/i,
   time: /(сегодня|завтра|послезавтра|в\s+понедельник|во\s+вторник|в\s+среду|в\s+четверг|в\s+пятницу|в\s+субботу|в\s+воскресенье)(\s+(в|к)\s+\d{1,2}([:.]\d{2})?)?|(\d{1,2}[:.]\d{2})/i,
@@ -84,8 +84,10 @@ function hoursText(s: KbSnapshot): string {
   return groups.join("; ");
 }
 
-function priceText(sv: KbSnapshot["services"][number]): string {
-  if (sv.priceType === "after_inspection") return `Стоимость услуги «${sv.name}» определяется после осмотра — мастер назовёт её на месте.`;
+function priceText(sv: KbSnapshot["services"][number], sphere: string): string {
+  if (sv.priceType === "after_inspection") return sphere === "autoservice"
+    ? `Стоимость услуги «${sv.name}» определяется после осмотра — мастер назовёт её на месте.`
+    : `Стоимость услуги «${sv.name}» уточняется после консультации.`;
   if (sv.priceType === "exact" && sv.priceMin != null) return `«${sv.name}» стоит ${formatMoney(sv.priceMin, sv.currency)}.`;
   if (sv.priceMin != null && sv.priceMax != null)
     return `«${sv.name}» — от ${formatMoney(sv.priceMin, sv.currency)} до ${formatMoney(sv.priceMax, sv.currency)}, точнее скажем после уточнения деталей.`;
@@ -151,7 +153,7 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   } else if (RX.price.test(message)) {
     const sv = svc;
     if (sv && call("get_service", { name: sv.name }, { priceType: sv.priceType, priceMin: sv.priceMin, priceMax: sv.priceMax, currency: sv.currency })) {
-      text = `${priceText(sv)} Записать вас?`;
+      text = `${priceText(sv, s.company.sphere)} Записать вас?`;
       state.wantsLead = true;
     } else if (sv) {
       text = "Точную цену уточнит администратор. Оставить заявку, чтобы вам перезвонили?";
@@ -168,17 +170,20 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   } else if (RX.address.test(message)) {
     const b = s.branches[0];
     text = b ? `Мы находимся по адресу ${b.address}${b.landmarks ? `, ${b.landmarks}` : ""}.` : "Адрес уточнит администратор.";
+  } else if (RX.bye.test(message)) {
+    call("end_call", { outcome: state.leadCreated ? "lead_created" : "consultation" });
+    text = "Спасибо за обращение! Хорошего дня.";
   } else if (state.leadCreated && /^(да|хорошо|ок|ладно|понятно|верно)[.!?\s]*$/i.test(message.trim())) {
     text = "Спасибо! Если появятся ещё вопросы, я помогу.";
+  } else if (svc && !state.wantsLead && /(?:^|\s)(?:надо|нужно|хочу|можно)(?:\s|$)/i.test(message)) {
+    state.wantsLead = true;
+    text = `Можем помочь с услугой «${svc.name}». Записать вас? Если хотите узнать цену, спросите о ней.`;
   } else if (
     RX.booking.test(message) || phone ||
     (state.wantsLead && (name || time || (svc && !RX.price.test(message)) || /^(да|давайте|хорошо|ок|конечно|можно|верно)(?=$|[\s,.!])/i.test(message.trim())))
   ) {
     state.wantsLead = true;
     text = "";
-  } else if (RX.bye.test(message)) {
-    call("end_call", { outcome: state.leadCreated ? "lead_created" : "consultation" });
-    text = "Спасибо за обращение! Хорошего дня.";
   } else {
     sources = searchKb(s, message);
     call("search_kb", { query: message }, sources);
