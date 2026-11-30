@@ -80,6 +80,11 @@ describe("engine", () => {
     expect(r.text).toContain("Замена масла");
     expect(r.text).toContain("Записать вас?");
   });
+  it("короткое распознанное название услуги всё равно даёт полезный ответ", () => {
+    const r = respondOffline(demoSnapshot("clinic"), "Терапевта", initialState(), { channel: "voice", mode: "demo", phase: "1a" });
+    expect(r.text).toContain("1 200 сом");
+    expect(r.text).toContain("Записать вас?");
+  });
   it("промпт не содержит незаполненных переменных", () => {
     expect(buildPrompt(S, ctx)).not.toMatch(/\{\{/);
   });

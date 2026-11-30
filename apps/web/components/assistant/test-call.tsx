@@ -6,17 +6,18 @@ import { Bot, Cpu, ExternalLink, Mic, MicOff, PhoneCall, PhoneOff, RotateCcw, Se
 import { Button, Tooltip, cn } from "@all/ui";
 import { assistantMessage, type AssistantReply, type Result } from "@/lib/actions";
 import { createTurnTracker, sendTurn } from "@/lib/ai/turn-id";
-import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
+import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, updateRecognitionDraft, recognitionDraftText, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
 
 interface Turn { speaker: "ai" | "caller"; text: string; latencyMs?: number; tools?: string[]; lead?: AssistantReply["lead"]; engine?: AssistantReply["engine"]; error?: boolean }
 
 type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean;
   start: () => void; stop: () => void; abort: () => void;
+  onstart: (() => void) | null; onaudiostart: (() => void) | null;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null;
 };
-type MicState = "off" | "listening" | "denied" | "missing" | "unsupported" | "error";
+type MicState = "off" | "starting" | "listening" | "denied" | "missing" | "unsupported" | "error";
 type Phase = "idle" | "thinking" | "speaking";
 
 const SAMPLES = ["Здравствуйте, сколько стоит замена масла?", "Хочу записаться на завтра", "Меня зовут Азамат, мой номер +996 700 123 456", "До скольки вы работаете в субботу?"];
@@ -54,6 +55,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const speechKey = React.useRef(0);
   const expectingPhone = React.useRef(false);
   const speechBuffer = React.useRef("");
+  const speechInterim = React.useRef("");
   const speechTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const restartTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseRef = React.useRef<Phase>("idle");
@@ -73,13 +75,18 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const clearVoiceBuffer = React.useCallback(() => {
     clearSpeechTimer();
     speechBuffer.current = "";
+    speechInterim.current = "";
     setInterim("");
     setPhonePending(false);
   }, [clearSpeechTimer]);
   const pauseMic = () => { try { rec.current?.abort(); } catch { /* уже остановлен */ } };
   const resumeMic = React.useCallback(() => {
     if (!voiceOn.current || !rec.current || busy.current || phaseRef.current !== "idle") return;
-    try { rec.current.start(); setMic("listening"); } catch { /* already listening */ }
+    setMic("starting");
+    try { rec.current.start(); } catch (error) {
+      if (error instanceof DOMException && error.name === "InvalidStateError") setMic("listening");
+      else { voiceOn.current = false; setMic("error"); }
+    }
   }, []);
 
   const speak = React.useCallback((text: string) => {
@@ -186,19 +193,20 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     }
     const r = new Ctor();
     r.lang = "ru-RU"; r.continuous = true; r.interimResults = true;
+    const markListening = () => {
+      if (voiceOn.current && rec.current === r && phaseRef.current === "idle") setMic("listening");
+    };
+    r.onstart = markListening;
+    r.onaudiostart = markListening;
     r.onresult = (e) => {
       if (!voiceOn.current || busy.current || phaseRef.current !== "idle") return;
-      let fin = "", mid = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const res = e.results[i]!;
-        if (res.isFinal) fin += " " + res[0]!.transcript;
-        else mid += " " + res[0]!.transcript;
-      }
-      if (fin.trim()) speechBuffer.current = [speechBuffer.current, fin.trim()].filter(Boolean).join(" ");
-      setInterim([speechBuffer.current, mid.trim()].filter(Boolean).join(" "));
+      const draft = updateRecognitionDraft({ final: speechBuffer.current, interim: speechInterim.current }, e);
+      speechBuffer.current = draft.final;
+      speechInterim.current = draft.interim;
+      setInterim(recognitionDraftText(draft));
       // Interim speech means the caller is still talking; don't send the old final.
       clearSpeechTimer();
-      if (!mid.trim() && speechBuffer.current) scheduleSpeech();
+      if (!draft.interim && speechBuffer.current) scheduleSpeech();
     };
     r.onerror = (e) => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") { voiceOn.current = false; setMic("denied"); }
@@ -208,18 +216,29 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     };
     r.onend = () => {
       if (!voiceOn.current || busy.current || phaseRef.current !== "idle") return;
+      // Some browsers stop without a final result. Keep the last interim phrase.
+      if (speechInterim.current) {
+        speechBuffer.current = recognitionDraftText({ final: speechBuffer.current, interim: speechInterim.current });
+        speechInterim.current = "";
+        setInterim(speechBuffer.current);
+      }
       // On some browsers the recognizer stops after silence, not a final event.
       if (speechBuffer.current && !speechTimer.current) scheduleSpeech();
       if (restartTimer.current) clearTimeout(restartTimer.current);
+      setMic("starting");
       restartTimer.current = setTimeout(() => {
         restartTimer.current = null;
         if (voiceOn.current && !busy.current && phaseRef.current === "idle" && rec.current === r) {
-          try { r.start(); setMic("listening"); } catch { /* browser may still be active */ }
+          try { r.start(); } catch (error) {
+            if (error instanceof DOMException && error.name === "InvalidStateError") setMic("listening");
+            else { voiceOn.current = false; setMic("error"); }
+          }
         }
       }, 200);
     };
     rec.current = r;
     voiceOn.current = true;
+    setMic("starting");
     return true;
   }, [scheduleSpeech, clearSpeechTimer]);
 
@@ -280,7 +299,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   React.useEffect(() => { if (autoStart) void start(false); }, [autoStart, start]);
 
   const micError = mic === "denied" ? t("micDenied") : mic === "missing" ? t("micMissing") : mic === "unsupported" ? t("sttUnsupported") : mic === "error" ? t("sttError") : null;
-  const status = phase === "thinking" ? t("thinking") : phase === "speaking" ? t("speaking") : mic === "listening" ? t("listening") : null;
+  const micActive = mic === "starting" || mic === "listening";
+  const status = phase === "thinking" ? t("thinking") : phase === "speaking" ? t("speaking") : mic === "starting" ? t("micStarting") : mic === "listening" ? t("listening") : null;
   const eng = lastEngine ?? { engine: engine.llm ? "llm" as const : "offline" as const, model: engine.model, mock: engine.mock };
 
   return (
@@ -303,8 +323,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
         ) : (
           <div className="flex gap-2">
             <Button variant="danger" className="h-10 flex-1 justify-center" icon={<PhoneOff />} onClick={stop} data-testid="end-call">{t("endCall")}</Button>
-            <Button className="h-10" icon={mic === "listening" ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={mic === "listening" ? t("micOff") : t("micOn")}>
-              {mic === "listening" ? t("micOff") : t("micOn")}
+            <Button className="h-10" icon={micActive ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={micActive ? t("micOff") : t("micOn")}>
+              {micActive ? t("micOff") : t("micOn")}
             </Button>
             <Button className="h-10" size="icon" icon={<RotateCcw />} aria-label={t("newDialog")} onClick={() => { stop(); void start(false); }} />
           </div>

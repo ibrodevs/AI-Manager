@@ -99,5 +99,34 @@ export function prepareSpeech(text: string, expectingPhone: boolean): PreparedSp
   return { ready: true, text: normalized, phone, collectingPhone: false };
 }
 
-export const NORMAL_SPEECH_PAUSE_MS = 1150;
+export const NORMAL_SPEECH_PAUSE_MS = 1800;
 export const PHONE_SPEECH_PAUSE_MS = 2800;
+
+export interface RecognitionDraft { final: string; interim: string }
+export interface RecognitionResultEvent {
+  resultIndex: number;
+  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
+}
+
+/** Final results arrive once; unchanged interim results may precede resultIndex. */
+export function updateRecognitionDraft(draft: RecognitionDraft, event: RecognitionResultEvent): RecognitionDraft {
+  const finals: string[] = [];
+  const interim: string[] = [];
+  for (let i = 0; i < event.results.length; i++) {
+    const result = event.results[i];
+    if (!result) continue;
+    const text = result[0]?.transcript.trim();
+    if (!text) continue;
+    if (result.isFinal) {
+      if (i >= event.resultIndex) finals.push(text);
+    } else interim.push(text);
+  }
+  return {
+    final: [draft.final, ...finals].filter(Boolean).join(" "),
+    interim: interim.join(" "),
+  };
+}
+
+export function recognitionDraftText(draft: RecognitionDraft): string {
+  return [draft.final, draft.interim].filter(Boolean).join(" ");
+}

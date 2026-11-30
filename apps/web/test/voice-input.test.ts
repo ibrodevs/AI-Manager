@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech } from "../lib/voice-input";
+import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, updateRecognitionDraft, recognitionDraftText } from "../lib/voice-input";
+
+const result = (transcript: string, isFinal: boolean) => Object.assign([{ transcript }], { isFinal });
+
+describe("voice input: fragmented speech recognition", () => {
+  it("keeps unchanged interim words when the browser updates a later result", () => {
+    let draft = { final: "", interim: "" };
+    draft = updateRecognitionDraft(draft, { resultIndex: 0, results: [result("Сколько стоит приём", false)] });
+    draft = updateRecognitionDraft(draft, { resultIndex: 1, results: [result("Сколько стоит приём", false), result("терапевта", false)] });
+    expect(recognitionDraftText(draft)).toBe("Сколько стоит приём терапевта");
+    // If the recognizer ends without a final event, this complete draft is retained.
+    expect(prepareSpeech(recognitionDraftText(draft), false).text).toBe("Сколько стоит приём терапевта");
+  });
+
+  it("replaces interim text with a final result without repeating earlier finals", () => {
+    let draft = updateRecognitionDraft({ final: "", interim: "" }, { resultIndex: 0, results: [result("Сколько стоит приём", false)] });
+    draft = updateRecognitionDraft(draft, { resultIndex: 0, results: [result("Сколько стоит приём терапевта", true)] });
+    draft = updateRecognitionDraft(draft, { resultIndex: 1, results: [result("Сколько стоит приём терапевта", true), result("завтра", true)] });
+    expect(recognitionDraftText(draft)).toBe("Сколько стоит приём терапевта завтра");
+  });
+});
 
 describe("voice input: uninterrupted phone dictation", () => {
   it("preserves a normal request and does not mistake asking for a company number for dictation", () => {

@@ -180,9 +180,12 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
     text = "Спасибо за обращение! Хорошего дня.";
   } else if (state.leadCreated && /^(да|хорошо|ок|ладно|понятно|верно)[.!?\s]*$/i.test(message.trim())) {
     text = "Спасибо! Если появятся ещё вопросы, я помогу.";
-  } else if (svc && !state.wantsLead && /(?:^|\s)(?:надо|нужно|хочу|можно)(?:\s|$)/i.test(message)) {
+  } else if (svc && !state.wantsLead && (message.trim().split(/\s+/).length <= 3 || /(?:^|\s)(?:надо|нужно|хочу|можно)(?:\s|$)/i.test(message))) {
     state.wantsLead = true;
-    text = `Можем помочь с услугой «${svc.name}». Записать вас? Если хотите узнать цену, спросите о ней.`;
+    const offer = ctx.mode === "demo" && s.company.sphere === "polyclinic"
+      ? "Оставить тестовую заявку в лист ожидания?"
+      : "Записать вас?";
+    text = `${priceText(svc, s.company.sphere)} ${offer}`;
   } else if (
     RX.booking.test(message) || phone ||
     (state.wantsLead && (name || time || (svc && !RX.price.test(message)) || /^(да|давайте|хорошо|ок|конечно|можно|верно)(?=$|[\s,.!])/i.test(message.trim())))
