@@ -56,6 +56,10 @@ describe("engine", () => {
     expect(r.state.fields.name).toBe("айман");
     expect(r.text).toBe("Подскажите номер телефона для связи.");
     r = respondOffline(snap, "+996 700 123 456", r.state, demo);
+    expect(r.text).toContain("+996700123456");
+    expect(r.state.fields.phone).toBeUndefined();
+    expect(r.state.pendingPhone).toBe("+996700123456");
+    r = respondOffline(snap, "да, верно", r.state, demo);
     expect(r.text).toBe("Когда вам удобно приехать?");
     r = respondOffline(snap, "завтра", r.state, demo);
     expect(r.state.leadCreated).toBe(true);
@@ -63,6 +67,39 @@ describe("engine", () => {
     r = respondOffline(snap, "хорошо", r.state, demo);
     expect(r.text).not.toContain("Как к вам обращаться");
     expect(r.toolCalls).toHaveLength(0);
+  });
+  it("не переходит к времени, пока номер не подтверждён, и принимает исправление", () => {
+    const snap = demoSnapshot("clinic");
+    const demo = { channel: "voice" as const, mode: "demo" as const, phase: "1a" as const };
+    let r = respondOffline(snap, "Сколько стоит приём терапевта?", initialState(), demo);
+    for (const phrase of ["да", "Исхак", "+996700123456"]) r = respondOffline(snap, phrase, r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996700123456");
+    expect(r.state.fields.phone).toBeUndefined();
+    expect(r.toolCalls.some((t) => t.name === "create_lead")).toBe(false);
+
+    r = respondOffline(snap, "нет", r.state, demo);
+    expect(r.text).toMatch(/номер заново/);
+    expect(r.state.pendingPhone).toBeUndefined();
+    r = respondOffline(snap, "+996701234567", r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996701234567");
+    r = respondOffline(snap, "0 502 57 50 07:00", r.state, demo);
+    expect(r.text).toMatch(/Верно/);
+    expect(r.state.fields.preferred_time).toBeUndefined();
+    expect(r.state.leadCreated).toBe(false);
+    r = respondOffline(snap, "нет, +996701234567", r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996701234567");
+    r = respondOffline(snap, "+996700123456 нет, +996701234567", r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996701234567");
+    r = respondOffline(snap, "да", r.state, demo);
+    expect(r.text).toBe("Когда вам удобно приехать?");
+    expect(r.state.fields.phone).toBe("+996701234567");
+    r = respondOffline(snap, "нет, номер неверный", r.state, demo);
+    expect(r.text).toMatch(/номер заново/);
+    expect(r.state.fields.phone).toBeUndefined();
+    r = respondOffline(snap, "+996701234567", r.state, demo);
+    r = respondOffline(snap, "да", r.state, demo);
+    r = respondOffline(snap, "завтра", r.state, demo);
+    expect(r.state.leadCreated).toBe(true);
   });
   it("в публичном демо не обещает реальный перевод оператору", () => {
     const r = respondOffline(demoSnapshot("autoservice"), "Позовите администратора", initialState(), { channel: "voice", mode: "demo", phase: "1a" });

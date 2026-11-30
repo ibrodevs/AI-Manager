@@ -17,6 +17,8 @@ export interface DialogState {
   failedAttempts: number;
   wantsLead: boolean;
   leadCreated: boolean;
+  /** В публичном демо номер ждёт явного подтверждения перед переходом к времени. */
+  pendingPhone?: string;
   /** Клиент просил человека, но номер ещё не известен — заявка на перезвон будет создана, когда он его назовёт */
   handoffReason?: string;
 }
@@ -63,6 +65,10 @@ const RX = {
   name: /(?:^|\s)(?:меня\s+зовут|это)\s+([А-ЯЁа-яё][А-ЯЁа-яё-]+)/i,
   time: /(сегодня|завтра|послезавтра|в\s+понедельник|во\s+вторник|в\s+среду|в\s+четверг|в\s+пятницу|в\s+субботу|в\s+воскресенье)(\s+(в|к)\s+\d{1,2}([:.]\d{2})?)?|(\d{1,2}[:.]\d{2})/i,
 };
+
+const PHONE_YES = /^(?:да(?:,?\s+верно|,?\s+правильно)?|верно|правильно|подтверждаю|всё\s+верно|ооба)[.!?\s]*$/i;
+const PHONE_NO = /(?:^|[\s,.!?])(?:нет|неверно|неправильно|ошибка|заново|сначала|исправляю|жок|кайра)(?=$|[\s,.!?])/i;
+const PHONE_NO_ALL = new RegExp(PHONE_NO.source, "gi");
 
 const DAY_RU: Record<string, string> = { mon: "пн", tue: "вт", wed: "ср", thu: "чт", fri: "пт", sat: "сб", sun: "вс" };
 
@@ -122,9 +128,12 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
     return `${say} Я передам ваш вопрос администратору, вам перезвонят.`;
   };
 
-  // Сбор полей из любой реплики: не переспрашиваем то, что клиент уже сказал
-  const phone = message.match(RX.phone)?.[1];
-  if (phone) state.fields.phone = normalizePhone(phone);
+  // В демо распознанный номер сначала показываем клиенту. До подтверждения
+  // нельзя принимать цифры следующей реплики за желаемое время записи.
+  const lastCorrection = [...message.matchAll(PHONE_NO_ALL)].at(-1);
+  const phoneText = lastCorrection ? message.slice(lastCorrection.index! + lastCorrection[0].length) : message;
+  const phone = phoneText.match(RX.phone)?.[1];
+  if (phone && ctx.mode !== "demo") state.fields.phone = normalizePhone(phone);
   const bareName = message.trim().match(/^([А-ЯЁа-яё][А-ЯЁа-яё-]{1,39})[.!]?$/)?.[1];
   const name = message.match(RX.name)?.[1] ?? (
     state.wantsLead && !state.fields.name && bareName &&
@@ -132,7 +141,8 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
       ? bareName : undefined
   );
   if (name) state.fields.name = name;
-  const time = message.match(RX.time)?.[0];
+  const correctingPhone = ctx.mode === "demo" && state.wantsLead && !!state.fields.phone && !state.leadCreated && PHONE_NO.test(message);
+  const time = !phone && !correctingPhone && !(ctx.mode === "demo" && state.pendingPhone) ? message.match(RX.time)?.[0] : undefined;
   if (time) state.fields.preferred_time = time;
   const svc = findService(s, message);
   if (svc) state.fields.service = svc.name;
@@ -178,6 +188,23 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   } else if (RX.bye.test(message)) {
     call("end_call", { outcome: state.leadCreated ? "lead_created" : "consultation" });
     text = "Спасибо за обращение! Хорошего дня.";
+  } else if (ctx.mode === "demo" && (state.pendingPhone || phone || correctingPhone) && !state.leadCreated) {
+    state.wantsLead = true;
+    if (phone) {
+      state.fields.phone = undefined;
+      state.pendingPhone = normalizePhone(phone);
+      text = `Я записала номер ${state.pendingPhone}. Верно? Скажите «да» или «нет, заново».`;
+    } else if (state.pendingPhone && PHONE_YES.test(message.trim())) {
+      state.fields.phone = state.pendingPhone;
+      state.pendingPhone = undefined;
+      text = "";
+    } else if (PHONE_NO.test(message)) {
+      state.fields.phone = undefined;
+      state.pendingPhone = undefined;
+      text = "Продиктуйте номер заново или введите его текстом.";
+    } else {
+      text = `Сначала подтвердите номер ${state.pendingPhone}: «да» или «нет, заново».`;
+    }
   } else if (state.leadCreated && /^(да|хорошо|ок|ладно|понятно|верно)[.!?\s]*$/i.test(message.trim())) {
     text = "Спасибо! Если появятся ещё вопросы, я помогу.";
   } else if (svc && !state.wantsLead && (message.trim().split(/\s+/).length <= 3 || /(?:^|\s)(?:надо|нужно|хочу|можно)(?:\s|$)/i.test(message))) {

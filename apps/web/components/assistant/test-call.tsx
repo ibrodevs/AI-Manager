@@ -5,9 +5,8 @@ import { useTranslations } from "next-intl";
 import { Bot, Cpu, ExternalLink, Mic, MicOff, PhoneCall, PhoneOff, RotateCcw, Send, Square } from "lucide-react";
 import { Button, Tooltip, cn } from "@all/ui";
 import { assistantMessage, type AssistantReply, type Result } from "@/lib/actions";
-import { formatPhone } from "@/lib/format";
 import { createTurnTracker, sendTurn } from "@/lib/ai/turn-id";
-import { confirmsPhone, expectsPhoneFromAssistant, isPhoneDictation, latestPhoneAttempt, prepareSpeech, updateRecognitionDraft, recognitionDraftText, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
+import { confirmsPhone, expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, updateRecognitionDraft, recognitionDraftText, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
 
 interface Turn { speaker: "ai" | "caller"; text: string; latencyMs?: number; tools?: string[]; lead?: AssistantReply["lead"]; engine?: AssistantReply["engine"]; error?: boolean }
 
@@ -55,7 +54,6 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const sessionKey = React.useRef(0);
   const speechKey = React.useRef(0);
   const expectingPhone = React.useRef(false);
-  const phoneToConfirm = React.useRef<string | null>(null);
   const speechBuffer = React.useRef("");
   const speechInterim = React.useRef("");
   const speechTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -119,7 +117,6 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     if (busy.current || !text.trim()) return;
     const currentSession = sessionKey.current;
     busy.current = true;
-    phoneToConfirm.current = null;
     clearVoiceBuffer();
     pauseMic();
     setTurns((ts) => [...ts, { speaker: "caller", text: displayText }]);
@@ -157,78 +154,31 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     }
   }, [speak, resumeMic, send, setCallPhase, clearVoiceBuffer]);
 
-  const askPhoneConfirmation = React.useCallback((phone: string) => {
-    phoneToConfirm.current = phone;
-    expectingPhone.current = true;
-    clearVoiceBuffer();
-    const prompt = t("phoneConfirm", { number: formatPhone(phone) });
-    setTurns((ts) => [...ts, { speaker: "ai", text: prompt }]);
-    if (voiceOn.current) speak(prompt);
-  }, [clearVoiceBuffer, speak, t]);
-
-  const askPhoneAgain = React.useCallback((confirmAgain = false) => {
-    expectingPhone.current = true;
-    clearVoiceBuffer();
-    setPhonePending(!confirmAgain);
-    const prompt = t(confirmAgain ? "phoneConfirmRetry" : "phoneRetry");
-    setTurns((ts) => [...ts, { speaker: "ai", text: prompt }]);
-    if (voiceOn.current) speak(prompt);
-  }, [clearVoiceBuffer, speak, t]);
-
-  const handlePhoneConfirmation = React.useCallback((text: string, channel: "voice" | "chat"): boolean => {
-    const pending = phoneToConfirm.current;
-    if (!pending) return false;
-    if (confirmsPhone(text)) {
-      phoneToConfirm.current = null;
-      clearVoiceBuffer();
-      void reply(pending, channel, text);
-      return true;
-    }
-    const correction = latestPhoneAttempt(text);
-    if (correction.corrected) phoneToConfirm.current = null;
-    const prepared = prepareSpeech(correction.corrected ? correction.text : text, true);
-    if (prepared.phone) {
-      askPhoneConfirmation(prepared.phone);
-    } else if (correction.corrected && prepared.text) {
-      speechBuffer.current = prepared.text;
-      speechInterim.current = "";
-      setInterim(prepared.text);
-      setPhonePending(true);
-    } else {
-      askPhoneAgain(!correction.corrected);
-    }
-    return true;
-  }, [askPhoneAgain, askPhoneConfirmation, clearVoiceBuffer, reply]);
-
   // SpeechRecognition often finalizes "+996", "700", "123", "456" separately.
   // Accumulate all fragments, wait for silence, and send only after a valid phone.
   const flushVoiceBuffer = React.useCallback(() => {
     speechTimer.current = null;
     if (!voiceOn.current || busy.current || phaseRef.current !== "idle") return;
     const spoken = speechBuffer.current;
-    if (handlePhoneConfirmation(spoken, "voice")) return;
     const prepared = prepareSpeech(spoken, expectingPhone.current);
     if (!prepared.ready) {
       // No number is lost on pauses. Further recognition results append here.
       speechBuffer.current = prepared.text;
       setPhonePending(true);
       setInterim(prepared.text);
-      if (!prepared.text) askPhoneAgain();
+      if (!prepared.text) clearVoiceBuffer();
       return;
     }
-    if (prepared.phone) { askPhoneConfirmation(prepared.phone); return; }
     clearVoiceBuffer();
     void reply(prepared.text, "voice");
-  }, [askPhoneAgain, askPhoneConfirmation, clearVoiceBuffer, handlePhoneConfirmation, reply]);
+  }, [clearVoiceBuffer, reply]);
 
   const scheduleSpeech = React.useCallback(() => {
     clearSpeechTimer();
     if (!speechBuffer.current.trim()) return;
     setPhonePending(false);
     const phone = isPhoneDictation(speechBuffer.current, expectingPhone.current);
-    const pause = phoneToConfirm.current && confirmsPhone(speechBuffer.current)
-      ? 700
-      : phone ? PHONE_SPEECH_PAUSE_MS : NORMAL_SPEECH_PAUSE_MS;
+    const pause = phone && confirmsPhone(speechBuffer.current) ? 700 : phone ? PHONE_SPEECH_PAUSE_MS : NORMAL_SPEECH_PAUSE_MS;
     speechTimer.current = setTimeout(flushVoiceBuffer, pause);
   }, [clearSpeechTimer, flushVoiceBuffer]);
 
@@ -300,7 +250,6 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     speechKey.current++;
     busy.current = false;
     expectingPhone.current = false;
-    phoneToConfirm.current = null;
     clearVoiceBuffer();
     conv.current = undefined;
     setLastEngine(null);
@@ -332,7 +281,6 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     busy.current = false;
     voiceOn.current = false;
     expectingPhone.current = false;
-    phoneToConfirm.current = null;
     clearVoiceBuffer();
     if (restartTimer.current) clearTimeout(restartTimer.current);
     setActive(false);
@@ -422,7 +370,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
         <div ref={end} />
       </div>
       {active && (
-        <form onSubmit={(e) => { e.preventDefault(); const v = typed.trim(); if (v) { setTyped(""); const channel = voiceOn.current ? "voice" : "chat"; if (!handlePhoneConfirmation(v, channel)) void reply(v, channel); } }} className="flex shrink-0 gap-1.5 border-t border-line p-2">
+        <form onSubmit={(e) => { e.preventDefault(); const v = typed.trim(); if (v) { setTyped(""); void reply(v, voiceOn.current ? "voice" : "chat"); } }} className="flex shrink-0 gap-1.5 border-t border-line p-2">
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t("testTyping")} aria-label={t("testTyping")} data-testid="chat-input"
             className="h-8 min-w-0 flex-1 rounded-full border border-line bg-bg px-3 text-[13px] focus:border-fg-muted focus:outline-none" />
           {phase === "speaking"

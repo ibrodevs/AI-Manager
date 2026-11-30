@@ -31,7 +31,7 @@ const NUMBER_WORDS: Record<string, { value: number; rank: number }> = {
 // Only interpret digits as *the caller's* number when they volunteer one.
  // "Подскажите номер вашего автосервиса" is an ordinary question, not a phone entry.
 const PHONE_WORD_RE = /(?:мой|моя|это|оставляю|продиктую|диктую)\s+(?:контактный\s+)?(?:номер|телефон)|(?:номер|телефон)\s*(?:\+?\d|плюс\s+)/i;
-const PHONE_REQUEST_RE = /телефон|номер\s+(?:для\s+связи|телефона)|(?:назовите|подскажите|оставьте|продиктуйте)\s+(?:свой\s+)?номер/i;
+const PHONE_REQUEST_RE = /телефон|номер\s+(?:для\s+связи|телефона)|(?:назовите|подскажите|оставьте|продиктуйте|подтвердите)\s+(?:свой\s+)?номер|записала\s+номер\s+\+?\d/i;
 const PHONE_CORRECTION_RE = /(?:^|[\s,.!?])(?:нет|неправильно|ошибка|заново|сначала|исправляю|жок|кайра)(?=$|[\s,.!?])/gi;
 
 /** A correction discards all earlier, potentially misheard digits. */
@@ -96,6 +96,10 @@ function phoneCandidate(text: string): { start: number; end: number; digits: str
 
 export function prepareSpeech(text: string, expectingPhone: boolean): PreparedSpeech {
   const raw = text.trim().replace(/\s+/g, " ");
+  // Confirmation/correction is a dialogue turn, even while waiting for digits.
+  if (expectingPhone && (confirmsPhone(raw) || /^(?:нет|неверно|неправильно|заново|сначала|исправляю|жок|кайра)(?:[\s,.!?]+(?:заново|сначала|неправильно|нет|жок|кайра))*[.!?\s]*$/i.test(raw))) {
+    return { ready: true, text: raw, collectingPhone: false };
+  }
   if (!isPhoneDictation(raw, expectingPhone)) {
     return { ready: true, text: raw, collectingPhone: false };
   }
