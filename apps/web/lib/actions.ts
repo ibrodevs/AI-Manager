@@ -568,13 +568,22 @@ export async function demoChat(message: string, state?: DialogState, role: DemoR
     const nextRole = detectDemoRole(text);
     const switchRole = !!nextRole && (nextRole !== role || /а теперь|дава[йт]|как будто|роль|^[1-6]$/i.test(text));
     const snapshot = demoSnapshot(nextRole ?? z.enum(DEMO_ROLE_KEYS).parse(role));
-    const r = respondOffline(snapshot, text, switchRole ? initialState() : state ?? initialState(), { channel: "voice", mode: "demo", phase: "0" });
-    if (switchRole) r.text = snapshot.style.greeting;
+    // The lead tool only simulates a result here; this public action never writes to CRM.
+    const r = respondOffline(snapshot, text, switchRole ? initialState() : state ?? initialState(), { channel: "voice", mode: "demo", phase: "1a" });
+    if (switchRole) {
+      r.text = snapshot.style.greeting;
+      r.state = initialState();
+      r.toolCalls = [];
+      r.sources = [];
+      r.unanswered = undefined;
+    }
     if (/^(стоп|выйти из демо|выход)[.!]?$/i.test(text)) {
       r.text = "Демонстрация завершена. В реальной работе я бы сохранил карточку обращения и передал заявку администратору. Назовите другую сферу, чтобы продолжить.";
       r.state = initialState();
     }
-    if (r.toolCalls.some((t) => t.name === "create_lead" && t.status === "ok")) r.text += " (Это публичное демо: заявка не сохраняется.)";
+    if (r.toolCalls.some((t) => t.name === "create_lead" && t.status === "ok")) {
+      r.text = "Спасибо! Данные для заявки собраны. Это публичное демо: заявка не сохранена. В реальном подключении администратор подтвердит время.";
+    }
     return r;
   });
 }

@@ -17,7 +17,11 @@ export function BrowserCallButton({ label, className }: { label: string; classNa
   // Публичное демо без входа: локальный движок по демо-анкете, состояние диалога — в браузере, в базу ничего не пишется
   const state = React.useRef<DialogState | undefined>(undefined);
   const role = React.useRef<DemoRole>("autoservice");
-  const send = React.useCallback<SendFn>(async ({ message }) => {
+  const send = React.useCallback<SendFn>(async ({ conversationId, message }) => {
+    if (!conversationId) {
+      state.current = undefined;
+      role.current = "autoservice";
+    }
     const nextRole = detectDemoRole(message);
     const r = await demoChat(message, state.current, role.current);
     if (!r.ok) return r;

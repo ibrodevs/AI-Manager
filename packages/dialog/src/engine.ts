@@ -60,7 +60,7 @@ const RX = {
   booking: /(запис|записать|запишите|хочу\s+на|забронир|перезвон)/i,
   bye: /^(спасибо|до\s+свидания|всё|пока)([,.!\s]+(до\s+свидания|пока|всего\s+доброго))?[.!\s]*$/i,
   phone: /(\+?\d[\d\s\-()]{8,}\d)/,
-  name: /(?:[Мм]еня\s+зовут|[Ээ]то)\s+([А-ЯЁ][а-яё]+)/,
+  name: /(?:^|\s)(?:меня\s+зовут|это)\s+([А-ЯЁа-яё][А-ЯЁа-яё-]+)/i,
   time: /(сегодня|завтра|послезавтра|в\s+понедельник|во\s+вторник|в\s+среду|в\s+четверг|в\s+пятницу|в\s+субботу|в\s+воскресенье)(\s+(в|к)\s+\d{1,2}([:.]\d{2})?)?|(\d{1,2}[:.]\d{2})/i,
 };
 
@@ -112,6 +112,7 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   };
   const toHuman = (reason: string, say: string): string => {
     handoff = { reason };
+    if (ctx.mode === "demo") return `${say} В публичном демо оператор не подключён и заявка не сохраняется.`;
     if (call("transfer_to_human", { reason }, { status: "queued" })) return say;
     call("create_lead", { type: "callback", fields: { phone: state.fields.phone ?? "caller_id" }, priority: "urgent" }, { id: "lead" });
     return `${say} Я передам ваш вопрос администратору, вам перезвонят.`;
@@ -120,7 +121,12 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   // Сбор полей из любой реплики: не переспрашиваем то, что клиент уже сказал
   const phone = message.match(RX.phone)?.[1];
   if (phone) state.fields.phone = normalizePhone(phone);
-  const name = message.match(RX.name)?.[1];
+  const bareName = message.trim().match(/^([А-ЯЁа-яё][А-ЯЁа-яё-]{1,39})[.!]?$/)?.[1];
+  const name = message.match(RX.name)?.[1] ?? (
+    state.wantsLead && !state.fields.name && bareName &&
+    !/^(да|нет|давайте|хорошо|ок|конечно|можно|верно|спасибо|завтра|сегодня)$/i.test(bareName)
+      ? bareName : undefined
+  );
   if (name) state.fields.name = name;
   const time = message.match(RX.time)?.[0];
   if (time) state.fields.preferred_time = time;
@@ -162,6 +168,8 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   } else if (RX.address.test(message)) {
     const b = s.branches[0];
     text = b ? `Мы находимся по адресу ${b.address}${b.landmarks ? `, ${b.landmarks}` : ""}.` : "Адрес уточнит администратор.";
+  } else if (state.leadCreated && /^(да|хорошо|ок|ладно|понятно|верно)[.!?\s]*$/i.test(message.trim())) {
+    text = "Спасибо! Если появятся ещё вопросы, я помогу.";
   } else if (
     RX.booking.test(message) || phone ||
     (state.wantsLead && (name || time || (svc && !RX.price.test(message)) || /^(да|давайте|хорошо|ок|конечно|можно|верно)(?=$|[\s,.!])/i.test(message.trim())))
