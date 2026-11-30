@@ -37,6 +37,11 @@ it("every demo role has usable service prices and no automotive details in other
       expect(r.text, `${role}: ${service.name}`).toContain(service.name);
       expect(r.toolCalls, `${role}: ${service.name}`).toContainEqual(expect.objectContaining({ name: "get_service", status: "ok" }));
       if (role !== "autoservice") expect(r.text, `${role}: ${service.name}`).not.toMatch(/мастер|после осмотра/i);
+      if (role === "polyclinic") {
+        expect(r.text).toContain("бесплатная");
+        expect(r.text).toContain("лист ожидания");
+      }
+      if (role === "other") expect(r.text).not.toMatch(/после консультации/i);
       for (const message of ["да", "Айман", "+996700123456", "завтра"]) r = respondOffline(s, message, r.state, ctx);
       expect(r.state.leadCreated, `${role}: ${service.name}`).toBe(true);
       r = respondOffline(s, "Хорошо до свидания", r.state, ctx);

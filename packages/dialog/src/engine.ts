@@ -87,7 +87,9 @@ function hoursText(s: KbSnapshot): string {
 function priceText(sv: KbSnapshot["services"][number], sphere: string): string {
   if (sv.priceType === "after_inspection") return sphere === "autoservice"
     ? `Стоимость услуги «${sv.name}» определяется после осмотра — мастер назовёт её на месте.`
+    : sphere === "other" ? `Точная стоимость услуги «${sv.name}» пока не указана.`
     : `Стоимость услуги «${sv.name}» уточняется после консультации.`;
+  if (sv.priceType === "exact" && sv.priceMin === 0) return `Услуга «${sv.name}» бесплатная.`;
   if (sv.priceType === "exact" && sv.priceMin != null) return `«${sv.name}» стоит ${formatMoney(sv.priceMin, sv.currency)}.`;
   if (sv.priceMin != null && sv.priceMax != null)
     return `«${sv.name}» — от ${formatMoney(sv.priceMin, sv.currency)} до ${formatMoney(sv.priceMax, sv.currency)}, точнее скажем после уточнения деталей.`;
@@ -153,7 +155,10 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   } else if (RX.price.test(message)) {
     const sv = svc;
     if (sv && call("get_service", { name: sv.name }, { priceType: sv.priceType, priceMin: sv.priceMin, priceMax: sv.priceMax, currency: sv.currency })) {
-      text = `${priceText(sv, s.company.sphere)} Записать вас?`;
+      const offer = ctx.mode === "demo" && s.company.sphere === "polyclinic"
+        ? "Оставить тестовую заявку в лист ожидания?"
+        : "Записать вас?";
+      text = `${priceText(sv, s.company.sphere)} ${offer}`;
       state.wantsLead = true;
     } else if (sv) {
       text = "Точную цену уточнит администратор. Оставить заявку, чтобы вам перезвонили?";
