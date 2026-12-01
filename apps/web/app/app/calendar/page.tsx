@@ -11,5 +11,6 @@ export default async function CalendarPage() {
   const s = await requireSession();
   if (isDisabledInMvp("calendar")) return <MvpDisabled />;
   if (s.member.role === "accountant") redirect("/app/billing");
-  return <CalendarView data={(await getCalendar(s))} timezone={(await getCompany(s)).timezone} />;
+  const [data, company] = await Promise.all([getCalendar(s), getCompany(s)]);
+  return <CalendarView data={data} timezone={company.timezone} canManageResources={s.member.role === "owner"} />;
 }

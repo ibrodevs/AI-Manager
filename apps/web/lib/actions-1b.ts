@@ -1,6 +1,6 @@
 "use server";
 import { z } from "zod";
-import type { Appointment, Lead, Conversation, ChatMessage, Ticket } from "@all/types";
+import type { Appointment, Lead, Conversation, ChatMessage, Resource, Ticket } from "@all/types";
 import { requireSession, type Session } from "./auth";
 import { isSupabase, isDjango } from "./env";
 import { can } from "./permissions";
@@ -9,7 +9,8 @@ import { db, emit, addLeadEvent } from "./data/mock/store";
 import { inbound, processBatch, pushMessage } from "./data/mock/chat";
 import { book, move, offerNext, releaseTicket, SlotTaken } from "./data/mock/booking";
 
-import { djangoAction } from "./django";
+import { djangoAction, djangoFetch, DjangoError } from "./django";
+import { revalidatePath } from "next/cache";
 
 // Серверные действия фазы 1б: чаты и календарь. Входы валидируются zod, права — как в RLS.
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
@@ -22,6 +23,7 @@ async function run<T>(fn: () => Promise<T> | T): Promise<Result<T>> {
     return { ok: true, data: await fn() };
   } catch (e) {
     if (e instanceof UserError) return { ok: false, error: e.message };
+    if (e instanceof DjangoError) return { ok: false, error: e.message };
     if (e instanceof SlotTaken) return { ok: false, error: `Время занято: ${e.conflict.serviceName ?? e.conflict.note ?? "запись"} ${new Date(e.conflict.startsAt).toLocaleTimeString("ru-RU", { timeZone: "Asia/Bishkek", hour: "2-digit", minute: "2-digit" })}. Выберите другой слот.` };
     if (e instanceof z.ZodError) return { ok: false, error: "Проверьте заполнение полей." };
     const id = Math.random().toString(36).slice(2, 10);
@@ -189,6 +191,25 @@ export async function simulateClientMessage(input: { conversationId?: string; ch
 }
 
 // ───────────── Календарь ─────────────
+const resourceSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  kind: z.enum(["staff", "room", "equipment"]),
+});
+
+export async function createCalendarResource(input: z.input<typeof resourceSchema>): Promise<Result<Resource>> {
+  return run(async () => {
+    const s = await requireSession();
+    if (s.member.role !== "owner") throw new UserError("Добавить ресурс может только владелец компании.");
+    const value = resourceSchema.parse(input);
+    const resource = isDjango
+      ? await djangoFetch<Resource>("/resources/", { method: "POST", body: JSON.stringify(value) })
+      : { id: crypto.randomUUID(), ...value };
+    if (!isDjango) db.resources.push(resource);
+    revalidatePath("/app/calendar");
+    return resource;
+  });
+}
+
 const apptSchema = z.object({
   resourceId: z.string(),
   serviceId: z.string().optional(),
