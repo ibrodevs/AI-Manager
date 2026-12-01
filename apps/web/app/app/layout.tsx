@@ -13,9 +13,13 @@ export default async function CabinetLayout({ children }: { children: React.Reac
   const role = s.member.role;
   // Navigation does not need the full 500-row leads list or the entire
   // questionnaire: load only its badges and flags. Demo user switching is mock-only.
-  const [company, branches, sidebar, notifications, members, locale] = await Promise.all([
+  const [company, branches, sidebar, notifications, members, locale, usage, integrations, plan, conversations] = await Promise.all([
     getCompany(s), getBranches(s), getSidebarStats(s, role !== "staff" && role !== "accountant"),
     getNotifications(s), mockAuthAllowed ? getMembers(s) : Promise.resolve([]), getLocale(),
+    isSupabase ? Promise.resolve(null) : getUsage(s),
+    isSupabase ? Promise.resolve([]) : getIntegrations(s),
+    isSupabase ? Promise.resolve(null) : getCurrentPlan(s),
+    isSupabase || role === "accountant" ? Promise.resolve([]) : listConversations(s),
   ]);
   // Недоступные разделы скрыты (раздел 05); в Hackathon MVP — ещё и разделы без базы
   const hidden: string[] = isSupabase ? [...MVP_DISABLED] : [];
@@ -23,9 +27,8 @@ export default async function CabinetLayout({ children }: { children: React.Reac
   if (role === "staff") hidden.push("knowledge", "assistant", "integrations", "team", "billing", "settings", "analytics");
   if (role === "admin") hidden.push("billing", "team");
 
-  // Тариф, минуты и интеграции есть только в mock-хранилище; в MVP их не показываем вовсе
-  const usage = isSupabase ? null : await getUsage(s);
-  const broken = isSupabase ? undefined : (await getIntegrations(s)).find((i) => i.status === "error" || i.status === "reconnect");
+  // Тариф, минуты и интеграции в Supabase MVP не показываем.
+  const broken = integrations.find((i) => i.status === "error" || i.status === "reconnect");
 
   return (
     <AppShell
@@ -34,9 +37,9 @@ export default async function CabinetLayout({ children }: { children: React.Reac
       canToggleAi={can(role, "toggle_ai")}
       aiMode={company.aiMode}
       minutesLeft={usage ? Math.max(0, usage.minutesTotal - usage.minutesUsed) : 0}
-      planName={usage ? (await getCurrentPlan(s)).name : ""}
+      planName={plan?.name ?? ""}
       counts={{
-        chats: isSupabase || role === "accountant" ? 0 : (await listConversations(s)).filter((c) => c.needsHuman && c.state !== "closed").length,
+        chats: conversations.filter((c) => c.needsHuman && c.state !== "closed").length,
         leads: sidebar.newUnassignedLeads,
         unanswered: sidebar.unansweredCount,
       }}
