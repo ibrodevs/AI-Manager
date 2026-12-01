@@ -16,6 +16,6 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   return (
     <AssistantView settings={settings} numbers={numbers} plan={plan} canEdit={can(s.member.role, "publish")} canBilling={can(s.member.role, "view_billing")} autoTest={sp.test === "1"}
       members={members.filter((m) => m.role !== "accountant" && !m.disabledAt).map((m) => ({ userId: m.userId, name: m.name }))}
-      engine={{ llm: !isDjango && !!llm, model: llm?.model, mock: !isSupabase && !isDjango }} />
+      engine={{ llm: !isDjango && !!llm, model: llm?.model, mock: !isSupabase && !isDjango, pending: isDjango }} />
   );
 }
