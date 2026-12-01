@@ -580,8 +580,8 @@ export async function demoChat(message: string, state?: DialogState, role: DemoR
     if (r.unanswered && !state?.wantsLead) {
       const example = snapshot.services[0]?.name.toLowerCase();
       r.text = example
-        ? `Я могу подсказать цену, график и адрес. Например, спросите: «Сколько стоит ${example}?»`
-        : "Я могу подсказать график и адрес. Задайте конкретный вопрос о компании.";
+        ? `По этому вопросу в демонстрационных данных нет проверенного ответа. Его уточнит администратор. В демо я могу ответить о цене, графике и адресе. Например: «Сколько стоит ${example}?»`
+        : "По этому вопросу в демонстрационных данных нет проверенного ответа. Его уточнит администратор. В демо я могу ответить о графике и адресе.";
       r.state.failedAttempts = 0;
       r.state.wantsLead = false;
       r.handoff = undefined;
