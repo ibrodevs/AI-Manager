@@ -10,17 +10,17 @@ import { demoChat } from "@/lib/actions";
 import { TestCall, type SendFn } from "../assistant/test-call";
 import { CallPlayer, Transcript, useCallPlayback } from "../calls/call-player";
 
-/** «Позвонить из браузера» на лендинге: демо-роль автосервиса, без входа */
+/** «Позвонить из браузера» на лендинге: клиент сначала выбирает демо-роль. */
 export function BrowserCallButton({ label, className }: { label: string; className?: string }) {
   const t = useTranslations("landing");
   const [open, setOpen] = React.useState(false);
   // Публичное демо без входа: локальный движок по демо-анкете, состояние диалога — в браузере, в базу ничего не пишется
   const state = React.useRef<DialogState | undefined>(undefined);
-  const role = React.useRef<DemoRole>("autoservice");
+  const role = React.useRef<DemoRole | undefined>(undefined);
   const send = React.useCallback<SendFn>(async ({ conversationId, message }) => {
     if (!conversationId) {
       state.current = undefined;
-      role.current = "autoservice";
+      role.current = undefined;
     }
     const nextRole = detectDemoRole(message);
     const r = await demoChat(message, state.current, role.current);

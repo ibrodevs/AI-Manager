@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import {
-  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, isDemoRoleSelection, DEMO_ROLE_KEYS, type DemoRole,
+  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, isDemoRoleSelection, PROMPT_VERSION, type DemoRole,
 } from "@all/dialog";
 import type { AiMode, Faq, Lead, MemberRole, Service, StaffMember } from "@all/types";
 import { requireSession, startMockSession, endSession, type Session } from "./auth";
@@ -556,7 +556,7 @@ export async function assistantMessage(input: z.input<typeof turnSchema>): Promi
 
 /** Демо-линия в браузере (фаза 0): без входа, по снимку демо-роли, с ограничителем по IP */
 const demoHits = new Map<string, { n: number; at: number }>();
-export async function demoChat(message: string, state?: DialogState, role: DemoRole = "autoservice"): Promise<Result<EngineReply>> {
+export async function demoChat(message: string, state?: DialogState, role?: DemoRole): Promise<Result<EngineReply>> {
   return run(async () => {
     const { headers } = await import("next/headers");
     const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
@@ -567,7 +567,15 @@ export async function demoChat(message: string, state?: DialogState, role: DemoR
     const text = z.string().trim().min(1).max(500).parse(message);
     const nextRole = detectDemoRole(text);
     const switchRole = !!nextRole && isDemoRoleSelection(text);
-    const snapshot = demoSnapshot(switchRole ? nextRole : z.enum(DEMO_ROLE_KEYS).parse(role));
+    const selectedRole = switchRole ? nextRole : role;
+    if (!selectedRole) {
+      const hello = /^(?:здравствуйте|здравствуй|добрый\s+(?:день|вечер|утро)|привет)[!.\s]*$/i.test(text) ? "Добрый день! " : "";
+      return {
+        text: `${hello}Сначала выберите сферу: 1 — автосервис, 2 — клиника, 3 — салон, 4 — стоматология, 5 — поликлиника, 6 — другая сфера. После этого я отвечу по демонстрационным данным.`,
+        state: initialState(), toolCalls: [], sources: [], guard: [], promptVersion: PROMPT_VERSION,
+      };
+    }
+    const snapshot = demoSnapshot(selectedRole);
     // The lead tool only simulates a result here; this public action never writes to CRM.
     const r = respondOffline(snapshot, text, switchRole ? initialState() : state ?? initialState(), { channel: "voice", mode: "demo", phase: "1a" });
     if (switchRole) {

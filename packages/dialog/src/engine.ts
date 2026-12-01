@@ -175,8 +175,14 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
       state.wantsLead = true;
     } else {
       const top = s.services.slice(0, 3).map((x) => x.name.toLowerCase());
-      text = top.length ? `Подскажите, какая услуга интересует? Например, ${top.join(", ")}.` : "Цену уточнит администратор. Оставить заявку?";
-      state.failedAttempts += sv ? 0 : 1;
+      if (ctx.mode === "demo") {
+        text = `Точной цены по этому запросу нет в демонстрационных данных. Рассчитать её я не могу.${top.length ? ` Могу показать цены на: ${top.join(", ")}.` : ""}`;
+        state.wantsLead = false;
+        state.fields.service = undefined;
+      } else {
+        text = top.length ? `Подскажите, какая услуга интересует? Например, ${top.join(", ")}.` : "Цену уточнит администратор. Оставить заявку?";
+        state.failedAttempts += 1;
+      }
     }
   } else if (RX.hours.test(message)) {
     call("get_hours", { branch: s.branches[0]?.name ?? "" }, s.branches[0]?.hours);
