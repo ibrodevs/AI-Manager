@@ -1,10 +1,10 @@
 "use client";
 import * as React from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
-  BarChart3, Bell, BookOpen, Bot, CalendarDays, ChevronsLeft, ChevronsRight, CreditCard, Inbox, LayoutDashboard,
+  BarChart3, Bell, BookOpen, Bot, CalendarDays, ChevronsLeft, ChevronsRight, CreditCard, Inbox, LayoutDashboard, LoaderCircle,
   MessagesSquare, MoreHorizontal, Phone, Plug, Search, Settings, UserCog, Users, Moon, Sun, LogOut, Keyboard, Languages, FlaskConical,
 } from "lucide-react";
 import { Avatar, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip, cn, toast } from "@all/ui";
@@ -40,6 +40,13 @@ export interface ShellProps {
 }
 
 type NavItem = { href: string; key: string; icon: React.ComponentType<{ className?: string }>; count?: number; phase1b?: boolean };
+
+function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
+  const { pending } = useLinkStatus();
+  return pending
+    ? <LoaderCircle className="size-[18px] shrink-0 animate-spin" aria-hidden />
+    : <Icon className="size-[18px] shrink-0" aria-hidden />;
+}
 
 export function AppShell(props: ShellProps) {
   const t = useTranslations();
@@ -151,7 +158,7 @@ export function AppShell(props: ShellProps) {
                   collapsed ? "justify-center" : "px-2",
                   active ? "bg-active text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
                   item.phase1b && "opacity-45")}>
-                <Icon className="size-[18px] shrink-0" />
+                <NavIcon icon={Icon} />
                 {!collapsed && <span className="flex-1 truncate">{label}</span>}
                 {!collapsed && item.count ? <span className="rounded-full bg-active px-1.5 text-[11px] tabular-nums text-fg-secondary">{item.count}</span> : null}
                 {collapsed && item.count ? <span className="absolute ml-5 -mt-4 size-1.5 rounded-full bg-fg" /> : null}
