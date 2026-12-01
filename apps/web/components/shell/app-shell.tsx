@@ -168,7 +168,7 @@ export function AppShell(props: ShellProps) {
           })}
         </ul>
         <div className="border-t border-line p-2">
-          {!collapsed && !props.mvp && (
+          {!collapsed && !props.mvp && !props.hidden.includes("billing") && (
             <Link href="/app/billing" className="mb-1 block rounded-[8px] px-2 py-1.5 hover:bg-hover">
               <span className="block text-[11px] text-fg-muted">{t("nav.plan", { name: props.planName })}</span>
               <span className={cn("block text-xs tabular-nums", props.minutesLeft < 150 ? "text-warning" : "text-fg-secondary")}>{t("nav.minutesLeft", { count: props.minutesLeft })}</span>
@@ -283,7 +283,8 @@ export function AppShell(props: ShellProps) {
         </Menu>
       </nav>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi}
+        canPublish={props.member.role === "owner"} hidden={props.hidden} />
       <NotificationsPanel open={notifOpen} onOpenChange={setNotifOpen} items={notifications} onRead={(ids) => setNotifications((list) => list.map((n) => (!ids || ids.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)))} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </div>

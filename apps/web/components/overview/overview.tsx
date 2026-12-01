@@ -8,7 +8,7 @@ import { Kpi, Panel, PageHeader, Pill, Button, Menu, MenuContent, MenuItem, Menu
 import type { OverviewData } from "@/lib/data/repo";
 import { updateLead, markCallback } from "@/lib/actions";
 import { useRealtime } from "@/lib/use-realtime";
-import { relativeTime, formatPhone, formatDateTime, fmtInt } from "@/lib/format";
+import { relativeTime, formatPhone, formatDateTime, fmtInt, leadEventStatus } from "@/lib/format";
 import { STATUS_TONE, STATUSES } from "../leads/leads-view";
 
 type Data = OverviewData;
@@ -16,7 +16,7 @@ type Data = OverviewData;
 const ICON = { complaint: AlertOctagon, urgent: AlertTriangle, sla: Clock, missed: PhoneMissed, unanswered: HelpCircle, integration: PlugZap } as const;
 const TONE = { complaint: "text-danger", urgent: "text-danger", sla: "text-warning", missed: "text-warning", unanswered: "text-fg-muted", integration: "text-warning" } as const;
 
-export function Overview({ data, members, integrationCount, me, mvp = false, canKb = true }: { data: Data; members: { userId: string; name: string }[]; integrationCount: number; me: string; mvp?: boolean; canKb?: boolean }) {
+export function Overview({ data, members, integrationCount, me, mvp = false, canKb = true, canBilling = true }: { data: Data; members: { userId: string; name: string }[]; integrationCount: number; me: string; mvp?: boolean; canKb?: boolean; canBilling?: boolean }) {
   const t = useTranslations("overview");
   const tm = useTranslations("mvp");
   const te = useTranslations("enums");
@@ -46,7 +46,7 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
           {mvp ? (
             <Kpi label={tm("kpiProcessed")} value={data.leadStats.processed} hint={`${tm("kpiLeadsTotal")}: ${data.leadStats.total}`} href="/app/leads" />
           ) : (
-            <Kpi label={t("kpiMinutes")} value={fmtInt(k.minutesLeft)} hint={t("forecast", { count: fmtInt(k.minutesForecast) })} href="/app/billing" />
+            <Kpi label={t("kpiMinutes")} value={fmtInt(k.minutesLeft)} hint={t("forecast", { count: fmtInt(k.minutesForecast) })} href={canBilling ? "/app/billing" : undefined} />
           )}
           {canKb && <Kpi label={t("kpiKb")} value={`${k.kbIndex}%`} hint={t("unanswered", { count: k.unanswered })} href="/app/knowledge" />}
         </div>
@@ -134,7 +134,7 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
                         <li key={e.id} className="flex h-8 items-center gap-2 border-b border-line px-3 text-[13px] last:border-b-0">
                           <span className="w-24 shrink-0 truncate whitespace-nowrap text-xs text-fg-faint">{relativeTime(e.createdAt)}</span>
                           <span className="shrink-0 text-xs text-fg-muted">{e.actorKind === "ai" ? tl("ai") : e.actorKind === "system" ? tl("system") : members.find((m) => m.userId === e.actorId)?.name ?? "—"}</span>
-                          <span className="shrink-0 text-xs text-fg-secondary">{tl(`events.${e.action}`)}{e.action === "status" ? ` → ${te(`leadStatus.${String(e.after)}` as "leadStatus.new")}` : ""}</span>
+                          <span className="shrink-0 text-xs text-fg-secondary">{tl(`events.${e.action}`)}{e.action === "status" && leadEventStatus(e.after) && te.has(`leadStatus.${leadEventStatus(e.after)}`) ? ` → ${te(`leadStatus.${leadEventStatus(e.after)}` as "leadStatus.new")}` : ""}</span>
                           <Link href={`/app/leads?open=${e.leadId}`} className="min-w-0 flex-1 truncate hover:underline"><span className="tabular-nums text-fg-faint">#{e.leadNumber}</span> {e.leadTitle}</Link>
                         </li>
                       ))}

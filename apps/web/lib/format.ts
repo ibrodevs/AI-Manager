@@ -1,6 +1,12 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { Currency } from "@all/types";
 
+/** Lead history stores full snapshots in Django and status strings in mock data. */
+export function leadEventStatus(value: unknown): string | undefined {
+  const status = value && typeof value === "object" && "status" in value ? value.status : value;
+  return typeof status === "string" ? status : undefined;
+}
+
 export const COMPANY_TZ_DEFAULT = "Asia/Bishkek";
 
 /** E.164 → национальный формат для показа */

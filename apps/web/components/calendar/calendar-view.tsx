@@ -3,7 +3,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Bot, Check, ChevronLeft, ChevronRight, Lock, Phone, Plus, Ticket as TicketIcon, UserPlus, UserX, X } from "lucide-react";
-import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
+import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, Tooltip, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
 import type { Appointment, Resource, Ticket, WaitlistEntry } from "@all/types";
 import { addToWaitlist, cancelTicket, createAppointment, moveAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
 import { useRealtime } from "@/lib/use-realtime";
@@ -83,7 +83,13 @@ function CalendarContent({ data: initial }: { data: Data }) {
         <Segmented label="Режим" value={mode} onChange={setMode} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon /> }]} />
         {mode === "appointments" && <>
           <Segmented label="Масштаб" value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "board", label: t("board") }]} />
-          <Button size="sm" variant="primary" icon={<Plus />} onClick={() => { const r = resources[0]; if (r) setDraft({ resourceId: r.id, startsAt: day + 10 * HOUR }); }}>{t("newAppt")}</Button>
+          {resources.length === 0 ? (
+            <Tooltip content={t(data.resources.length === 0 ? "noResources" : "selectResource")}>
+              <span><Button size="sm" variant="primary" icon={<Plus />} disabled>{t("newAppt")}</Button></span>
+            </Tooltip>
+          ) : (
+            <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setDraft({ resourceId: resources[0]!.id, startsAt: day + 10 * HOUR })}>{t("newAppt")}</Button>
+          )}
         </>}
       </PageHeader>
       {mode === "tickets" ? <TicketsMode tickets={data.tickets} waitlist={data.waitlist} /> : (
@@ -115,7 +121,9 @@ function CalendarContent({ data: initial }: { data: Data }) {
               <Button size="icon-sm" variant="ghost" aria-label="Вперёд" onClick={() => setDay((d) => d + (view === "week" ? 7 : 1) * 24 * HOUR)}><ChevronRight /></Button>
               <span className="text-[13px] font-medium">{new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(day))}</span>
             </div>
-            {view === "board" ? (
+            {resources.length === 0 ? (
+              <p className="p-6 text-sm text-fg-muted">{t(data.resources.length === 0 ? "noResources" : "selectResource")}</p>
+            ) : view === "board" ? (
               <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={setSelected}
                 onChanged={(a) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }))} />
             ) : (

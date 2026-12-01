@@ -16,8 +16,8 @@ const VOICES = [
   { id: "timur", name: "Тимур", desc: "спокойный мужской" }, { id: "ermek", name: "Эрмек", desc: "энергичный мужской" },
 ];
 
-export function AssistantView({ settings, numbers, plan, members, canEdit, autoTest, engine }: {
-  settings: AssistantSettings; numbers: PhoneNumber[]; plan: Plan; members: { userId: string; name: string }[]; canEdit: boolean; autoTest: boolean;
+export function AssistantView({ settings, numbers, plan, members, canEdit, canBilling, autoTest, engine }: {
+  settings: AssistantSettings; numbers: PhoneNumber[]; plan: Plan; members: { userId: string; name: string }[]; canEdit: boolean; canBilling: boolean; autoTest: boolean;
   engine: { llm: boolean; model?: string; mock: boolean };
 }) {
   const t = useTranslations("assistant");
@@ -100,17 +100,20 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, autoT
                   const laterPhase = m === "booking" || m === "semi";
                   const locked = !inPlan || laterPhase;
                   return (
-                    <button key={m} type="button" disabled={locked} onClick={() => set("mode", m)}
-                      className={cn("flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-left disabled:cursor-not-allowed", s.mode === m ? "border-fg-muted bg-active" : "border-line enabled:hover:border-line-strong", locked && "opacity-60")}>
-                      <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", s.mode === m ? "border-fg bg-fg text-bg" : "border-line-strong")}>{s.mode === m && <Check className="size-3" />}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 text-[13px]">{t(`modes.${m}`)}{locked && <Lock className="size-3 text-fg-faint" />}</span>
-                        <span className="block text-xs text-fg-muted">{t(`modesHint.${m}`)}</span>
-                        {/* Недоступные режимы — с пояснением и кнопкой «Сменить тариф» */}
-                        {!inPlan && <Link href="/app/billing" className="mt-1 inline-block text-xs text-fg underline">{tc("unavailablePlan")} · {tc("changePlan")}</Link>}
-                        {inPlan && laterPhase && <span className="mt-1 block text-xs text-fg-faint">{tc("comingPhase")}</span>}
-                      </span>
-                    </button>
+                    <div key={m} className={cn("rounded-[10px] border", s.mode === m ? "border-fg-muted bg-active" : "border-line")}>
+                      <button type="button" disabled={locked} onClick={() => set("mode", m)}
+                        className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left enabled:hover:bg-hover disabled:cursor-not-allowed">
+                        <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", s.mode === m ? "border-fg bg-fg text-bg" : "border-line-strong")}>{s.mode === m && <Check className="size-3" />}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 text-[13px]">{t(`modes.${m}`)}{locked && <Lock className="size-3 text-fg-faint" />}</span>
+                          <span className="block text-xs text-fg-muted">{t(`modesHint.${m}`)}</span>
+                          {inPlan && laterPhase && <span className="mt-1 block text-xs text-fg-faint">{tc("comingPhase")}</span>}
+                        </span>
+                      </button>
+                      {!inPlan && (canBilling
+                        ? <Link href="/app/billing" className="mx-3 mb-2.5 inline-block text-xs text-fg underline">{tc("unavailablePlan")} · {tc("changePlan")}</Link>
+                        : <span className="mx-3 mb-2.5 block text-xs text-fg-faint">{tc("unavailablePlan")}</span>)}
+                    </div>
                   );
                 })}
               </div>
