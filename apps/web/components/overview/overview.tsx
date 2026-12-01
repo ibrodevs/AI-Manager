@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { AlertOctagon, AlertTriangle, Clock, PhoneMissed, HelpCircle, PlugZap, Check, CircleDashed } from "lucide-react";
+import { AlertOctagon, AlertTriangle, Clock, PhoneMissed, HelpCircle, PlugZap, CircleDashed } from "lucide-react";
 import { Kpi, Panel, PageHeader, Pill, Button, Menu, MenuContent, MenuItem, MenuTrigger, cn, toast, EmptyState } from "@all/ui";
 import type { OverviewData } from "@/lib/data/repo";
 import { updateLead, markCallback } from "@/lib/actions";
@@ -40,7 +40,7 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
         {/* Ряд из 6 KPI */}
         <div className="grid shrink-0 grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
           <Kpi label={t("kpiCalls")} value={k.callsToday} delta={`${delta >= 0 ? "+" : ""}${delta}`} deltaTone={delta >= 0 ? "up" : "down"} spark={k.callsSpark} href="/app/calls?view=today" />
-          <Kpi label={t("kpiAnswered")} value={`${k.answeredPct}%`} deltaTone="neutral" href="/app/calls?outcome=missed" />
+          <Kpi label={t("kpiAnswered")} value={k.callsToday ? `${k.answeredPct}%` : "—"} deltaTone="neutral" href="/app/calls?outcome=missed" />
           <Kpi label={t("kpiNewLeads")} value={k.newLeads} hint={t("withoutOwner")} href="/app/leads?view=new" />
           <Kpi label={t("kpiMissed")} value={k.missed} hint={k.missedReason} href="/app/calls?view=missed" />
           {mvp ? (
@@ -58,8 +58,8 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
               <div className="flex flex-col gap-3 p-4">
                 <p className="text-[13px] text-fg-muted">{t("firstWeek")}</p>
                 <h3 className="text-xs font-medium uppercase tracking-[0.06em] text-fg-muted">{t("activation")}</h3>
-                {(["act1", "act2", "act3", "act4", "act5"] as const).map((a, i) => (
-                  <div key={a} className="flex items-center gap-2 text-[13px]">{i < 2 ? <Check className="size-4 text-success" /> : <CircleDashed className="size-4 text-fg-faint" />}{t(a)}</div>
+                {(["act1", "act2", "act3", "act4", "act5"] as const).map((a) => (
+                  <div key={a} className="flex items-center gap-2 text-[13px]"><CircleDashed className="size-4 text-fg-faint" />{t(a)}</div>
                 ))}
               </div>
             ) : items.length === 0 ? <EmptyState title={t("attentionEmpty")} /> : (
