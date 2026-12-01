@@ -6,6 +6,7 @@ import { Bot, Cpu, ExternalLink, Mic, MicOff, PhoneCall, PhoneOff, RotateCcw, Se
 import { Button, Tooltip, cn } from "@all/ui";
 import { assistantMessage, type AssistantReply, type Result } from "@/lib/actions";
 import { createTurnTracker, sendTurn } from "@/lib/ai/turn-id";
+import { textForSpeech, waitForRussianVoice } from "@/lib/speech-output";
 import { confirmsPhone, expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, updateRecognitionDraft, recognitionDraftText, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
 
 interface Turn { speaker: "ai" | "caller"; text: string; latencyMs?: number; tools?: string[]; lead?: AssistantReply["lead"]; engine?: AssistantReply["engine"]; error?: boolean }
@@ -30,7 +31,7 @@ const SAMPLES = ["Здравствуйте, сколько стоит замен
  */
 export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat"; turnId?: string }) => Promise<Result<AssistantReply>>;
 
-export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint }: {
+export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint }: {
   greeting: string; autoStart?: boolean; voiceRate?: number; title?: string;
   engine?: { llm: boolean; model?: string; mock: boolean };
   /** Обработчик хода; по умолчанию — серверный диалог кабинета с записью заявки в базу */
@@ -45,6 +46,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const [phonePending, setPhonePending] = React.useState(false);
   const [typed, setTyped] = React.useState("");
   const [mic, setMic] = React.useState<MicState>("off");
+  const [ttsUnavailable, setTtsUnavailable] = React.useState(false);
   const [phase, setPhase] = React.useState<Phase>("idle");
   const [lastEngine, setLastEngine] = React.useState<{ engine: AssistantReply["engine"]; model?: string; mock?: boolean } | null>(null);
   const conv = React.useRef<string | undefined>(undefined);
@@ -90,26 +92,37 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   }, []);
 
   const speak = React.useCallback((text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !voiceOn.current) {
+    if (typeof window === "undefined" || !voiceOn.current) {
+      setCallPhase("idle"); resumeMic(); return;
+    }
+    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+      setTtsUnavailable(true);
       setCallPhase("idle"); resumeMic(); return;
     }
     // An onend from cancel() must never reopen the mic over new AI speech.
     const generation = ++speechKey.current;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "ru-RU";
-    u.rate = voiceRate;
-    const ru = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith("ru"));
-    if (ru) u.voice = ru;
+    const synth = window.speechSynthesis;
+    synth.cancel();
     pauseMic();
     setCallPhase("speaking");
     const done = () => {
       if (generation !== speechKey.current || !voiceOn.current) return;
       setCallPhase("idle"); resumeMic();
     };
-    u.onend = done;
-    u.onerror = done;
-    window.speechSynthesis.speak(u);
+    void waitForRussianVoice(synth).then((voice) => {
+      if (generation !== speechKey.current || !voiceOn.current) return;
+      if (!voice) { setTtsUnavailable(true); done(); return; }
+      const spoken = textForSpeech(text);
+      if (!spoken) { done(); return; }
+      const u = new SpeechSynthesisUtterance(spoken);
+      u.lang = "ru-RU";
+      u.voice = voice;
+      u.rate = voiceRate;
+      u.onend = done;
+      u.onerror = () => { setTtsUnavailable(true); done(); };
+      setTtsUnavailable(false);
+      try { synth.speak(u); } catch { setTtsUnavailable(true); done(); }
+    }).catch(() => { setTtsUnavailable(true); done(); });
   }, [voiceRate, resumeMic, setCallPhase]);
 
   const turnTracker = React.useRef(createTurnTracker());
@@ -251,6 +264,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     busy.current = false;
     expectingPhone.current = false;
     clearVoiceBuffer();
+    setTtsUnavailable(false);
     conv.current = undefined;
     setLastEngine(null);
     setActive(true);
@@ -334,6 +348,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
         )}
         <p className="text-xs text-fg-faint">{active ? activeHint ?? t("testAiHint") : t("voiceNote")}</p>
         {micError && <p role="alert" className="text-xs text-warning">{micError}</p>}
+        {ttsUnavailable && <p role="alert" className="text-xs text-warning">{t("ttsUnavailable")}</p>}
       </div>
       {(phase !== "idle" || mic === "listening") && <div className="glow-line" aria-hidden />}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
