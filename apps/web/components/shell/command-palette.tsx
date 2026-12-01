@@ -16,9 +16,9 @@ interface SearchResult {
   leads: { id: string; number: number; title: string }[];
 }
 
-const PAGES = ["overview", "calls", "leads", "contacts", "knowledge", "assistant", "analytics", "integrations", "team", "billing", "settings"] as const;
+const PAGES = ["overview", "calls", "leads", "inbox", "calendar", "contacts", "knowledge", "assistant", "analytics", "integrations", "team", "billing", "settings"] as const;
 const HREF: Record<(typeof PAGES)[number], string> = {
-  overview: "/app", calls: "/app/calls", leads: "/app/leads", contacts: "/app/contacts", knowledge: "/app/knowledge", assistant: "/app/assistant",
+  overview: "/app", calls: "/app/calls", leads: "/app/leads", inbox: "/app/inbox", calendar: "/app/calendar", contacts: "/app/contacts", knowledge: "/app/knowledge", assistant: "/app/assistant",
   analytics: "/app/analytics", integrations: "/app/integrations", team: "/app/team", billing: "/app/billing", settings: "/app/settings",
 };
 

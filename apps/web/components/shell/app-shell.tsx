@@ -84,19 +84,23 @@ export function AppShell(props: ShellProps) {
     if (el) { e.preventDefault(); el.focus(); }
   });
   React.useEffect(() => {
-    const map: Record<string, string> = { o: "/app", z: "/app/calls", l: "/app/leads", i: "/app/inbox", a: "/app/knowledge" };
+    const map: Record<string, { href: string; key: string }> = {
+      o: { href: "/app", key: "overview" }, z: { href: "/app/calls", key: "calls" },
+      l: { href: "/app/leads", key: "leads" }, i: { href: "/app/inbox", key: "inbox" },
+      a: { href: "/app/knowledge", key: "knowledge" },
+    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable=true]") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "g") { gPressed.current = Date.now(); return; }
-      if (Date.now() - gPressed.current < 1200 && map[e.key]) {
+      if (Date.now() - gPressed.current < 1200 && map[e.key] && !props.hidden.includes(map[e.key]!.key)) {
         e.preventDefault();
         gPressed.current = 0;
-        router.push(map[e.key]!);
+        router.push(map[e.key]!.href);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, t]);
+  }, [router, props.hidden]);
 
   const nav: NavItem[] = [
     { href: "/app", key: "overview", icon: LayoutDashboard },
