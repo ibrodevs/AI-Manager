@@ -3,12 +3,12 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { AlertOctagon, AlertTriangle, Clock, PhoneMissed, HelpCircle, PlugZap, Check, CircleDashed } from "lucide-react";
+import { AlertOctagon, AlertTriangle, Clock, PhoneMissed, HelpCircle, PlugZap, CircleDashed } from "lucide-react";
 import { Kpi, Panel, PageHeader, Pill, Button, Menu, MenuContent, MenuItem, MenuTrigger, cn, toast, EmptyState } from "@all/ui";
 import type { OverviewData } from "@/lib/data/repo";
 import { updateLead, markCallback } from "@/lib/actions";
 import { useRealtime } from "@/lib/use-realtime";
-import { relativeTime, formatPhone, formatDateTime, fmtInt } from "@/lib/format";
+import { relativeTime, formatPhone, formatDateTime, fmtInt, leadEventStatus } from "@/lib/format";
 import { STATUS_TONE, STATUSES } from "../leads/leads-view";
 
 type Data = OverviewData;
@@ -16,7 +16,7 @@ type Data = OverviewData;
 const ICON = { complaint: AlertOctagon, urgent: AlertTriangle, sla: Clock, missed: PhoneMissed, unanswered: HelpCircle, integration: PlugZap } as const;
 const TONE = { complaint: "text-danger", urgent: "text-danger", sla: "text-warning", missed: "text-warning", unanswered: "text-fg-muted", integration: "text-warning" } as const;
 
-export function Overview({ data, members, integrationCount, me, mvp = false, canKb = true }: { data: Data; members: { userId: string; name: string }[]; integrationCount: number; me: string; mvp?: boolean; canKb?: boolean }) {
+export function Overview({ data, members, integrationCount, me, mvp = false, canKb = true, canBilling = true }: { data: Data; members: { userId: string; name: string }[]; integrationCount: number; me: string; mvp?: boolean; canKb?: boolean; canBilling?: boolean }) {
   const t = useTranslations("overview");
   const tm = useTranslations("mvp");
   const te = useTranslations("enums");
@@ -40,13 +40,13 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
         {/* Ряд из 6 KPI */}
         <div className="grid shrink-0 grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
           <Kpi label={t("kpiCalls")} value={k.callsToday} delta={`${delta >= 0 ? "+" : ""}${delta}`} deltaTone={delta >= 0 ? "up" : "down"} spark={k.callsSpark} href="/app/calls?view=today" />
-          <Kpi label={t("kpiAnswered")} value={`${k.answeredPct}%`} deltaTone="neutral" href="/app/calls?outcome=missed" />
+          <Kpi label={t("kpiAnswered")} value={k.callsToday ? `${k.answeredPct}%` : "—"} deltaTone="neutral" href="/app/calls?outcome=missed" />
           <Kpi label={t("kpiNewLeads")} value={k.newLeads} hint={t("withoutOwner")} href="/app/leads?view=new" />
           <Kpi label={t("kpiMissed")} value={k.missed} hint={k.missedReason} href="/app/calls?view=missed" />
           {mvp ? (
             <Kpi label={tm("kpiProcessed")} value={data.leadStats.processed} hint={`${tm("kpiLeadsTotal")}: ${data.leadStats.total}`} href="/app/leads" />
           ) : (
-            <Kpi label={t("kpiMinutes")} value={fmtInt(k.minutesLeft)} hint={t("forecast", { count: fmtInt(k.minutesForecast) })} href="/app/billing" />
+            <Kpi label={t("kpiMinutes")} value={fmtInt(k.minutesLeft)} hint={t("forecast", { count: fmtInt(k.minutesForecast) })} href={canBilling ? "/app/billing" : undefined} />
           )}
           {canKb && <Kpi label={t("kpiKb")} value={`${k.kbIndex}%`} hint={t("unanswered", { count: k.unanswered })} href="/app/knowledge" />}
         </div>
@@ -58,8 +58,8 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
               <div className="flex flex-col gap-3 p-4">
                 <p className="text-[13px] text-fg-muted">{t("firstWeek")}</p>
                 <h3 className="text-xs font-medium uppercase tracking-[0.06em] text-fg-muted">{t("activation")}</h3>
-                {(["act1", "act2", "act3", "act4", "act5"] as const).map((a, i) => (
-                  <div key={a} className="flex items-center gap-2 text-[13px]">{i < 2 ? <Check className="size-4 text-success" /> : <CircleDashed className="size-4 text-fg-faint" />}{t(a)}</div>
+                {(["act1", "act2", "act3", "act4", "act5"] as const).map((a) => (
+                  <div key={a} className="flex items-center gap-2 text-[13px]"><CircleDashed className="size-4 text-fg-faint" />{t(a)}</div>
                 ))}
               </div>
             ) : items.length === 0 ? <EmptyState title={t("attentionEmpty")} /> : (
@@ -134,7 +134,7 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
                         <li key={e.id} className="flex h-8 items-center gap-2 border-b border-line px-3 text-[13px] last:border-b-0">
                           <span className="w-24 shrink-0 truncate whitespace-nowrap text-xs text-fg-faint">{relativeTime(e.createdAt)}</span>
                           <span className="shrink-0 text-xs text-fg-muted">{e.actorKind === "ai" ? tl("ai") : e.actorKind === "system" ? tl("system") : members.find((m) => m.userId === e.actorId)?.name ?? "—"}</span>
-                          <span className="shrink-0 text-xs text-fg-secondary">{tl(`events.${e.action}`)}{e.action === "status" ? ` → ${te(`leadStatus.${String(e.after)}` as "leadStatus.new")}` : ""}</span>
+                          <span className="shrink-0 text-xs text-fg-secondary">{tl(`events.${e.action}`)}{e.action === "status" && leadEventStatus(e.after) && te.has(`leadStatus.${leadEventStatus(e.after)}`) ? ` → ${te(`leadStatus.${leadEventStatus(e.after)}` as "leadStatus.new")}` : ""}</span>
                           <Link href={`/app/leads?open=${e.leadId}`} className="min-w-0 flex-1 truncate hover:underline"><span className="tabular-nums text-fg-faint">#{e.leadNumber}</span> {e.leadTitle}</Link>
                         </li>
                       ))}

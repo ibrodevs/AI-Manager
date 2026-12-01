@@ -12,7 +12,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const s = await requireSession();
   if (isDisabledInMvp("integrations")) return <MvpDisabled />;
   if (s.member.role === "accountant" || s.member.role === "staff") redirect("/app");
-  const members = (await getMembers(s)).filter((m) => !m.disabledAt && m.role !== "accountant");
-  return <IntegrationsView items={(await getIntegrations(s))} linked={members.filter((m) => m.telegramLinked).length} total={members.length} openKey={(await searchParams).open}
+  const [allMembers, items, params] = await Promise.all([getMembers(s), getIntegrations(s), searchParams]);
+  const members = allMembers.filter((m) => !m.disabledAt && m.role !== "accountant");
+  return <IntegrationsView items={items} linked={members.filter((m) => m.telegramLinked).length} total={members.length} openKey={params.open}
     canManage={can(s.member.role, "manage_integrations", s.member.permissions)} />;
 }

@@ -42,7 +42,7 @@ export function Banners({ data, aiMode, canToggleAi }: { data: BannerData; aiMod
       ) : data.limitPct >= 80 ? (
         <Bar tone="warning"><AlertTriangle className="size-3.5" /> {t("limit80", { pct: Math.round(data.limitPct) })}<Link href="/app/billing" className="ml-auto font-medium underline">{t("buy")}</Link></Bar>
       ) : null}
-      {data.kbLow && <Bar tone="warning"><AlertTriangle className="size-3.5" /> {t("kbLow")}<Link href="/app/knowledge" className="ml-auto font-medium underline">{t("fix")}</Link></Bar>}
+      {data.kbLow && <Bar tone="warning"><AlertTriangle className="size-3.5" /> {t(aiMode === "off" ? "kbLowOff" : "kbLow")}<Link href="/app/knowledge" className="ml-auto font-medium underline">{t("fix")}</Link></Bar>}
       {data.integrationError && <Bar tone="warning"><AlertTriangle className="size-3.5" /> {t("integrationError", { name: data.integrationError })}<Link href="/app/integrations" className="ml-auto font-medium underline">{t("fix")}</Link></Bar>}
       {data.unpaid && <Bar tone="danger"><AlertTriangle className="size-3.5" /> {t("unpaid")}<Link href="/app/billing" className="ml-auto font-medium underline">{t("pay")}</Link></Bar>}
     </>

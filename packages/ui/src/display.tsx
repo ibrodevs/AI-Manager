@@ -37,7 +37,8 @@ export function Kpi({
   );
   const cls = "flex h-16 min-w-0 flex-col justify-between rounded-[var(--radius-panel)] border border-line bg-bg px-3 py-2 text-left transition-colors hover:border-line-strong hover:bg-hover";
   if (href) return <a href={href} className={cls}>{inner}</a>;
-  return <button type="button" onClick={onClick} className={cls}>{inner}</button>;
+  if (onClick) return <button type="button" onClick={onClick} className={cls}>{inner}</button>;
+  return <div className={cls}>{inner}</div>;
 }
 
 /** Одна строка + кнопка первого действия, без иллюстраций */

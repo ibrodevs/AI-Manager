@@ -10,9 +10,10 @@ export class DjangoError extends Error {
 export const DJANGO_COOKIE = "all_django_session";
 
 /** Tokens stay in httpOnly cookies; requests to Django run only on the Next.js server. */
-export async function djangoFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function djangoFetch<T>(path: string, init?: RequestInit & { timeoutMs?: number; passDetail?: boolean }): Promise<T> {
   const store = await cookies();
-  const headers = new Headers(init?.headers);
+  const { timeoutMs = 15_000, passDetail = false, ...requestInit } = init ?? {};
+  const headers = new Headers(requestInit.headers);
   headers.set("Content-Type", "application/json");
   const token = store.get(DJANGO_COOKIE)?.value;
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -20,13 +21,15 @@ export async function djangoFetch<T>(path: string, init?: RequestInit): Promise<
   if (company) headers.set("X-Company-ID", company);
   let res: Response;
   try {
-    res = await fetch(`${env.DJANGO_API_URL}${path}`, { ...init, headers, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    res = await fetch(`${env.DJANGO_API_URL}${path}`, { ...requestInit, headers, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
   } catch {
     throw new DjangoError("Не удалось связаться с сервером. Повторите попытку.", 503);
   }
   if (!res.ok) {
     const error = await res.json().catch(() => null) as { detail?: unknown } | null;
-    const detail = res.status >= 500 ? "Сервер временно недоступен. Повторите попытку." : typeof error?.detail === "string" ? error.detail : res.status === 401 ? "Войдите снова." : res.status === 403 ? "Недостаточно прав." : res.status === 404 ? "Объект не найден." : "Проверьте введённые данные.";
+    // Only routes that opt in (AI turns) show server reasons for 409/429/503; other 5xx stay generic.
+    const honest = passDetail && [409, 429, 503].includes(res.status) && typeof error?.detail === "string";
+    const detail = honest ? error.detail as string : res.status >= 500 ? "Сервер временно недоступен. Повторите попытку." : typeof error?.detail === "string" ? error.detail : res.status === 401 ? "Войдите снова." : res.status === 403 ? "Недостаточно прав." : res.status === 404 ? "Объект не найден." : "Проверьте введённые данные.";
     throw new DjangoError(detail, res.status);
   }
   if (res.status === 204) return undefined as T;

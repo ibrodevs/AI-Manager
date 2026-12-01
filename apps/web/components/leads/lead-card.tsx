@@ -9,7 +9,7 @@ import {
 import type { Lead, LeadEvent, LeadStatus } from "@all/types";
 import { fetchLead } from "@/lib/read";
 import { commentLead, updateLead } from "@/lib/actions";
-import { formatDateTime, formatPhone, relativeTime } from "@/lib/format";
+import { formatDateTime, formatPhone, leadEventStatus, relativeTime } from "@/lib/format";
 import { CallPlayer, useCallPlayback } from "../calls/call-player";
 import { STATUSES, STATUS_TONE, useSla, type MemberLite } from "./leads-view";
 
@@ -193,7 +193,13 @@ function EventRow({ e, nameOf }: { e: LeadEvent; nameOf: (id?: string) => string
     );
   }
   let detail = "";
-  if (e.action === "status") detail = `${te(`leadStatus.${String(e.before)}` as "leadStatus.new")} → ${te(`leadStatus.${String(e.after)}` as "leadStatus.new")}${e.comment ? `: ${e.comment}` : ""}`;
+  if (e.action === "status") {
+    const before = leadEventStatus(e.before);
+    const after = leadEventStatus(e.after);
+    if (before && after && te.has(`leadStatus.${before}`) && te.has(`leadStatus.${after}`)) {
+      detail = `${te(`leadStatus.${before}` as "leadStatus.new")} → ${te(`leadStatus.${after}` as "leadStatus.new")}${e.comment ? `: ${e.comment}` : ""}`;
+    }
+  }
   if (e.action === "assignee") detail = nameOf(e.after as string) ?? t("unassigned");
   return (
     <li className="flex items-center gap-2 pl-7 text-xs text-fg-muted">

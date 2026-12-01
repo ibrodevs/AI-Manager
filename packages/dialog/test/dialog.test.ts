@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_SNAPSHOT as S, guardText, initialState, respondOffline, buildPrompt, completeness, missingRequired, allowedTools } from "../src";
+import { DEMO_SNAPSHOT as S, demoSnapshot, guardText, initialState, respondOffline, buildPrompt, completeness, missingRequired, allowedTools } from "../src";
 
 const ctx = { channel: "voice" as const, mode: "consult" as const };
 
@@ -44,6 +44,83 @@ describe("engine", () => {
     r = respondOffline(S, "0555 12 34 56", st, ctx);
     expect(r.toolCalls.some((t) => t.name === "create_lead" && t.status === "ok")).toBe(true);
     expect(r.state.fields.phone).toBe("+996555123456");
+  });
+  it("принимает короткое имя и завершает публичный сценарий без повторных вопросов", () => {
+    const snap = demoSnapshot("autoservice");
+    const demo = { channel: "voice" as const, mode: "demo" as const, phase: "1a" as const };
+    let r = respondOffline(snap, "Сколько стоит замена масла?", initialState(), demo);
+    expect(r.text).toContain("1 500 сом");
+    r = respondOffline(snap, "да", r.state, demo);
+    expect(r.text).toBe("Как к вам обращаться?");
+    r = respondOffline(snap, "айман", r.state, demo);
+    expect(r.state.fields.name).toBe("айман");
+    expect(r.text).toBe("Подскажите номер телефона для связи.");
+    r = respondOffline(snap, "+996 700 123 456", r.state, demo);
+    expect(r.text).toContain("+996700123456");
+    expect(r.state.fields.phone).toBeUndefined();
+    expect(r.state.pendingPhone).toBe("+996700123456");
+    r = respondOffline(snap, "да, верно", r.state, demo);
+    expect(r.text).toBe("Когда вам удобно приехать?");
+    r = respondOffline(snap, "завтра", r.state, demo);
+    expect(r.state.leadCreated).toBe(true);
+    expect(r.toolCalls).toContainEqual(expect.objectContaining({ name: "create_lead", status: "ok" }));
+    r = respondOffline(snap, "хорошо", r.state, demo);
+    expect(r.text).not.toContain("Как к вам обращаться");
+    expect(r.toolCalls).toHaveLength(0);
+  });
+  it("не переходит к времени, пока номер не подтверждён, и принимает исправление", () => {
+    const snap = demoSnapshot("clinic");
+    const demo = { channel: "voice" as const, mode: "demo" as const, phase: "1a" as const };
+    let r = respondOffline(snap, "Сколько стоит приём терапевта?", initialState(), demo);
+    for (const phrase of ["да", "Исхак", "+996700123456"]) r = respondOffline(snap, phrase, r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996700123456");
+    expect(r.state.fields.phone).toBeUndefined();
+    expect(r.toolCalls.some((t) => t.name === "create_lead")).toBe(false);
+
+    r = respondOffline(snap, "нет", r.state, demo);
+    expect(r.text).toMatch(/номер заново/);
+    expect(r.state.pendingPhone).toBeUndefined();
+    r = respondOffline(snap, "+996701234567", r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996701234567");
+    r = respondOffline(snap, "0 502 57 50 07:00", r.state, demo);
+    expect(r.text).toMatch(/Верно/);
+    expect(r.state.fields.preferred_time).toBeUndefined();
+    expect(r.state.leadCreated).toBe(false);
+    r = respondOffline(snap, "нет, +996701234567", r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996701234567");
+    r = respondOffline(snap, "+996700123456 нет, +996701234567", r.state, demo);
+    expect(r.state.pendingPhone).toBe("+996701234567");
+    r = respondOffline(snap, "да", r.state, demo);
+    expect(r.text).toBe("Когда вам удобно приехать?");
+    expect(r.state.fields.phone).toBe("+996701234567");
+    r = respondOffline(snap, "нет, номер неверный", r.state, demo);
+    expect(r.text).toMatch(/номер заново/);
+    expect(r.state.fields.phone).toBeUndefined();
+    r = respondOffline(snap, "+996701234567", r.state, demo);
+    r = respondOffline(snap, "да", r.state, demo);
+    r = respondOffline(snap, "завтра", r.state, demo);
+    expect(r.state.leadCreated).toBe(true);
+  });
+  it("в публичном демо не обещает реальный перевод оператору", () => {
+    const r = respondOffline(demoSnapshot("autoservice"), "Позовите администратора", initialState(), { channel: "voice", mode: "demo", phase: "1a" });
+    expect(r.text).toContain("оператор не подключён");
+    expect(r.text).toContain("заявка не сохраняется");
+    expect(r.toolCalls).toHaveLength(0);
+  });
+  it("после тестовой заявки отвечает на прощание, а не оставляет пустую реплику", () => {
+    const r = respondOffline(demoSnapshot("autoservice"), "Хорошо до свидания", { ...initialState(), wantsLead: true, leadCreated: true }, { channel: "voice", mode: "demo", phase: "1a" });
+    expect(r.text).toBe("Спасибо за обращение! Хорошего дня.");
+    expect(r.toolCalls).toContainEqual(expect.objectContaining({ name: "end_call", status: "ok" }));
+  });
+  it("понимает просьбу об услуге без явного вопроса о цене", () => {
+    const r = respondOffline(demoSnapshot("autoservice"), "Надо заменить масло", initialState(), { channel: "voice", mode: "demo", phase: "1a" });
+    expect(r.text).toContain("Замена масла");
+    expect(r.text).toContain("Записать вас?");
+  });
+  it("короткое распознанное название услуги всё равно даёт полезный ответ", () => {
+    const r = respondOffline(demoSnapshot("clinic"), "Терапевта", initialState(), { channel: "voice", mode: "demo", phase: "1a" });
+    expect(r.text).toContain("1 200 сом");
+    expect(r.text).toContain("Записать вас?");
   });
   it("промпт не содержит незаполненных переменных", () => {
     expect(buildPrompt(S, ctx)).not.toMatch(/\{\{/);

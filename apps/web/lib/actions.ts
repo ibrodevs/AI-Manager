@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import {
-  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, DEMO_ROLE_KEYS, type DemoRole,
+  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, isDemoRoleSelection, DEMO_ROLE_KEYS, type DemoRole,
 } from "@all/dialog";
 import type { AiMode, Faq, Lead, MemberRole, Service, StaffMember } from "@all/types";
 import { requireSession, startMockSession, endSession, type Session } from "./auth";
@@ -529,6 +529,7 @@ export async function testChat(message: string, state?: DialogState): Promise<Re
 
 const turnSchema = z.object({
   conversationId: z.string().uuid().optional(),
+  turnId: z.string().min(8).max(80).optional(),
   message: z.string().trim().min(1).max(1000),
   channel: z.enum(["voice", "chat"]).default("chat"),
 });
@@ -565,15 +566,36 @@ export async function demoChat(message: string, state?: DialogState, role: DemoR
     demoHits.set(ip, { n: h && now - h.at < 86400_000 ? h.n + 1 : 1, at: h && now - h.at < 86400_000 ? h.at : now });
     const text = z.string().trim().min(1).max(500).parse(message);
     const nextRole = detectDemoRole(text);
-    const switchRole = !!nextRole && (nextRole !== role || /а теперь|дава[йт]|как будто|роль|^[1-6]$/i.test(text));
-    const snapshot = demoSnapshot(nextRole ?? z.enum(DEMO_ROLE_KEYS).parse(role));
-    const r = respondOffline(snapshot, text, switchRole ? initialState() : state ?? initialState(), { channel: "voice", mode: "demo", phase: "0" });
-    if (switchRole) r.text = snapshot.style.greeting;
+    const switchRole = !!nextRole && isDemoRoleSelection(text);
+    const snapshot = demoSnapshot(switchRole ? nextRole : z.enum(DEMO_ROLE_KEYS).parse(role));
+    // The lead tool only simulates a result here; this public action never writes to CRM.
+    const r = respondOffline(snapshot, text, switchRole ? initialState() : state ?? initialState(), { channel: "voice", mode: "demo", phase: "1a" });
+    if (switchRole) {
+      r.text = snapshot.style.greeting;
+      r.state = initialState();
+      r.toolCalls = [];
+      r.sources = [];
+      r.unanswered = undefined;
+    }
+    if (r.unanswered && !state?.wantsLead) {
+      const example = snapshot.services[0]?.name.toLowerCase();
+      r.text = example
+        ? `По этому вопросу в демонстрационных данных нет проверенного ответа. Его уточнит администратор. В демо я могу ответить о цене, графике и адресе. Например: «Сколько стоит ${example}?»`
+        : "По этому вопросу в демонстрационных данных нет проверенного ответа. Его уточнит администратор. В демо я могу ответить о графике и адресе.";
+      r.state.failedAttempts = 0;
+      r.state.wantsLead = false;
+      r.handoff = undefined;
+      r.unanswered = undefined;
+    }
     if (/^(стоп|выйти из демо|выход)[.!]?$/i.test(text)) {
       r.text = "Демонстрация завершена. В реальной работе я бы сохранил карточку обращения и передал заявку администратору. Назовите другую сферу, чтобы продолжить.";
       r.state = initialState();
     }
-    if (r.toolCalls.some((t) => t.name === "create_lead" && t.status === "ok")) r.text += " (Это публичное демо: заявка не сохраняется.)";
+    if (r.toolCalls.some((t) => t.name === "create_lead" && t.status === "ok")) {
+      r.text = snapshot.company.sphere === "polyclinic"
+        ? "Спасибо! Данные для листа ожидания собраны. Это публичное демо: заявка не сохранена, талон и время приёма не подтверждены."
+        : "Спасибо! Данные для заявки собраны. Это публичное демо: заявка не сохранена. В реальном подключении администратор подтвердит время.";
+    }
     return r;
   });
 }

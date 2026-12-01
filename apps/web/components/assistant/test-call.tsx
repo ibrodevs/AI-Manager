@@ -5,17 +5,20 @@ import { useTranslations } from "next-intl";
 import { Bot, Cpu, ExternalLink, Mic, MicOff, PhoneCall, PhoneOff, RotateCcw, Send, Square } from "lucide-react";
 import { Button, Tooltip, cn } from "@all/ui";
 import { assistantMessage, type AssistantReply, type Result } from "@/lib/actions";
-import { expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
+import { createTurnTracker, sendTurn } from "@/lib/ai/turn-id";
+import { textForSpeech, waitForRussianVoice } from "@/lib/speech-output";
+import { confirmsPhone, expectsPhoneFromAssistant, isPhoneDictation, prepareSpeech, updateRecognitionDraft, recognitionDraftText, NORMAL_SPEECH_PAUSE_MS, PHONE_SPEECH_PAUSE_MS } from "@/lib/voice-input";
 
 interface Turn { speaker: "ai" | "caller"; text: string; latencyMs?: number; tools?: string[]; lead?: AssistantReply["lead"]; engine?: AssistantReply["engine"]; error?: boolean }
 
 type Recognition = {
   lang: string; continuous: boolean; interimResults: boolean;
   start: () => void; stop: () => void; abort: () => void;
+  onstart: (() => void) | null; onaudiostart: (() => void) | null;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null;
 };
-type MicState = "off" | "listening" | "denied" | "missing" | "unsupported" | "error";
+type MicState = "off" | "starting" | "listening" | "denied" | "missing" | "unsupported" | "error";
 type Phase = "idle" | "thinking" | "speaking";
 
 const SAMPLES = ["Здравствуйте, сколько стоит замена масла?", "Хочу записаться на завтра", "Меня зовут Азамат, мой номер +996 700 123 456", "До скольки вы работаете в субботу?"];
@@ -26,13 +29,15 @@ const SAMPLES = ["Здравствуйте, сколько стоит замен
  * Полудуплекс: пока AI говорит, микрофон на паузе, чтобы ассистент не слышал сам себя.
  * Это не телефония: звонок не идёт через SIP, соединения с оператором нет.
  */
-export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat" }) => Promise<Result<AssistantReply>>;
+export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat"; turnId?: string }) => Promise<Result<AssistantReply>>;
 
-export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = { llm: false, mock: false }, send = assistantMessage }: {
+export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint }: {
   greeting: string; autoStart?: boolean; voiceRate?: number; title?: string;
   engine?: { llm: boolean; model?: string; mock: boolean };
   /** Обработчик хода; по умолчанию — серверный диалог кабинета с записью заявки в базу */
   send?: SendFn;
+  /** Public demos can describe their own limits instead of promising a CRM write. */
+  activeHint?: string;
 }) {
   const t = useTranslations("assistant");
   const [active, setActive] = React.useState(false);
@@ -41,6 +46,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const [phonePending, setPhonePending] = React.useState(false);
   const [typed, setTyped] = React.useState("");
   const [mic, setMic] = React.useState<MicState>("off");
+  const [ttsUnavailable, setTtsUnavailable] = React.useState(false);
   const [phase, setPhase] = React.useState<Phase>("idle");
   const [lastEngine, setLastEngine] = React.useState<{ engine: AssistantReply["engine"]; model?: string; mock?: boolean } | null>(null);
   const conv = React.useRef<string | undefined>(undefined);
@@ -51,6 +57,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const speechKey = React.useRef(0);
   const expectingPhone = React.useRef(false);
   const speechBuffer = React.useRef("");
+  const speechInterim = React.useRef("");
   const speechTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const restartTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseRef = React.useRef<Phase>("idle");
@@ -70,49 +77,67 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const clearVoiceBuffer = React.useCallback(() => {
     clearSpeechTimer();
     speechBuffer.current = "";
+    speechInterim.current = "";
     setInterim("");
     setPhonePending(false);
   }, [clearSpeechTimer]);
   const pauseMic = () => { try { rec.current?.abort(); } catch { /* уже остановлен */ } };
   const resumeMic = React.useCallback(() => {
     if (!voiceOn.current || !rec.current || busy.current || phaseRef.current !== "idle") return;
-    try { rec.current.start(); setMic("listening"); } catch { /* already listening */ }
+    setMic("starting");
+    try { rec.current.start(); } catch (error) {
+      if (error instanceof DOMException && error.name === "InvalidStateError") setMic("listening");
+      else { voiceOn.current = false; setMic("error"); }
+    }
   }, []);
 
   const speak = React.useCallback((text: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !voiceOn.current) {
+    if (typeof window === "undefined" || !voiceOn.current) {
+      setCallPhase("idle"); resumeMic(); return;
+    }
+    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+      setTtsUnavailable(true);
       setCallPhase("idle"); resumeMic(); return;
     }
     // An onend from cancel() must never reopen the mic over new AI speech.
     const generation = ++speechKey.current;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "ru-RU";
-    u.rate = voiceRate;
-    const ru = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith("ru"));
-    if (ru) u.voice = ru;
+    const synth = window.speechSynthesis;
+    synth.cancel();
     pauseMic();
     setCallPhase("speaking");
     const done = () => {
       if (generation !== speechKey.current || !voiceOn.current) return;
       setCallPhase("idle"); resumeMic();
     };
-    u.onend = done;
-    u.onerror = done;
-    window.speechSynthesis.speak(u);
+    void waitForRussianVoice(synth).then((voice) => {
+      if (generation !== speechKey.current || !voiceOn.current) return;
+      if (!voice) { setTtsUnavailable(true); done(); return; }
+      const spoken = textForSpeech(text);
+      if (!spoken) { done(); return; }
+      const u = new SpeechSynthesisUtterance(spoken);
+      u.lang = "ru-RU";
+      u.voice = voice;
+      u.rate = voiceRate;
+      u.onend = done;
+      u.onerror = () => { setTtsUnavailable(true); done(); };
+      setTtsUnavailable(false);
+      try { synth.speak(u); } catch { setTtsUnavailable(true); done(); }
+    }).catch(() => { setTtsUnavailable(true); done(); });
   }, [voiceRate, resumeMic, setCallPhase]);
 
-  const reply = React.useCallback(async (text: string, channel: "voice" | "chat") => {
+  const turnTracker = React.useRef(createTurnTracker());
+  const reply = React.useCallback(async (text: string, channel: "voice" | "chat", displayText = text) => {
     if (busy.current || !text.trim()) return;
     const currentSession = sessionKey.current;
     busy.current = true;
     clearVoiceBuffer();
     pauseMic();
-    setTurns((ts) => [...ts, { speaker: "caller", text }]);
+    setTurns((ts) => [...ts, { speaker: "caller", text: displayText }]);
     setCallPhase("thinking");
     const t0 = performance.now();
     try {
-      const r = await send({ conversationId: conv.current, message: text, channel });
+      // Same text after a network error reuses its turnId (see lib/ai/turn-id.ts).
+      const r = await sendTurn(turnTracker.current, (turn) => send({ conversationId: conv.current, channel, ...turn }), text);
       // A stopped/restarted call must ignore late server responses.
       if (currentSession !== sessionKey.current) return;
       const latency = Math.round(performance.now() - t0);
@@ -147,12 +172,14 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   const flushVoiceBuffer = React.useCallback(() => {
     speechTimer.current = null;
     if (!voiceOn.current || busy.current || phaseRef.current !== "idle") return;
-    const prepared = prepareSpeech(speechBuffer.current, expectingPhone.current);
-    if (!prepared.text) return;
+    const spoken = speechBuffer.current;
+    const prepared = prepareSpeech(spoken, expectingPhone.current);
     if (!prepared.ready) {
       // No number is lost on pauses. Further recognition results append here.
+      speechBuffer.current = prepared.text;
       setPhonePending(true);
       setInterim(prepared.text);
+      if (!prepared.text) clearVoiceBuffer();
       return;
     }
     clearVoiceBuffer();
@@ -164,7 +191,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     if (!speechBuffer.current.trim()) return;
     setPhonePending(false);
     const phone = isPhoneDictation(speechBuffer.current, expectingPhone.current);
-    speechTimer.current = setTimeout(flushVoiceBuffer, phone ? PHONE_SPEECH_PAUSE_MS : NORMAL_SPEECH_PAUSE_MS);
+    const pause = phone && confirmsPhone(speechBuffer.current) ? 700 : phone ? PHONE_SPEECH_PAUSE_MS : NORMAL_SPEECH_PAUSE_MS;
+    speechTimer.current = setTimeout(flushVoiceBuffer, pause);
   }, [clearSpeechTimer, flushVoiceBuffer]);
 
   const startRecognition = React.useCallback(async () => {
@@ -181,19 +209,20 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     }
     const r = new Ctor();
     r.lang = "ru-RU"; r.continuous = true; r.interimResults = true;
+    const markListening = () => {
+      if (voiceOn.current && rec.current === r && phaseRef.current === "idle") setMic("listening");
+    };
+    r.onstart = markListening;
+    r.onaudiostart = markListening;
     r.onresult = (e) => {
       if (!voiceOn.current || busy.current || phaseRef.current !== "idle") return;
-      let fin = "", mid = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const res = e.results[i]!;
-        if (res.isFinal) fin += " " + res[0]!.transcript;
-        else mid += " " + res[0]!.transcript;
-      }
-      if (fin.trim()) speechBuffer.current = [speechBuffer.current, fin.trim()].filter(Boolean).join(" ");
-      setInterim([speechBuffer.current, mid.trim()].filter(Boolean).join(" "));
+      const draft = updateRecognitionDraft({ final: speechBuffer.current, interim: speechInterim.current }, e);
+      speechBuffer.current = draft.final;
+      speechInterim.current = draft.interim;
+      setInterim(recognitionDraftText(draft));
       // Interim speech means the caller is still talking; don't send the old final.
       clearSpeechTimer();
-      if (!mid.trim() && speechBuffer.current) scheduleSpeech();
+      if (!draft.interim && speechBuffer.current) scheduleSpeech();
     };
     r.onerror = (e) => {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") { voiceOn.current = false; setMic("denied"); }
@@ -203,18 +232,29 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     };
     r.onend = () => {
       if (!voiceOn.current || busy.current || phaseRef.current !== "idle") return;
+      // Some browsers stop without a final result. Keep the last interim phrase.
+      if (speechInterim.current) {
+        speechBuffer.current = recognitionDraftText({ final: speechBuffer.current, interim: speechInterim.current });
+        speechInterim.current = "";
+        setInterim(speechBuffer.current);
+      }
       // On some browsers the recognizer stops after silence, not a final event.
       if (speechBuffer.current && !speechTimer.current) scheduleSpeech();
       if (restartTimer.current) clearTimeout(restartTimer.current);
+      setMic("starting");
       restartTimer.current = setTimeout(() => {
         restartTimer.current = null;
         if (voiceOn.current && !busy.current && phaseRef.current === "idle" && rec.current === r) {
-          try { r.start(); setMic("listening"); } catch { /* browser may still be active */ }
+          try { r.start(); } catch (error) {
+            if (error instanceof DOMException && error.name === "InvalidStateError") setMic("listening");
+            else { voiceOn.current = false; setMic("error"); }
+          }
         }
       }, 200);
     };
     rec.current = r;
     voiceOn.current = true;
+    setMic("starting");
     return true;
   }, [scheduleSpeech, clearSpeechTimer]);
 
@@ -224,6 +264,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
     busy.current = false;
     expectingPhone.current = false;
     clearVoiceBuffer();
+    setTtsUnavailable(false);
     conv.current = undefined;
     setLastEngine(null);
     setActive(true);
@@ -275,7 +316,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
   React.useEffect(() => { if (autoStart) void start(false); }, [autoStart, start]);
 
   const micError = mic === "denied" ? t("micDenied") : mic === "missing" ? t("micMissing") : mic === "unsupported" ? t("sttUnsupported") : mic === "error" ? t("sttError") : null;
-  const status = phase === "thinking" ? t("thinking") : phase === "speaking" ? t("speaking") : mic === "listening" ? t("listening") : null;
+  const micActive = mic === "starting" || mic === "listening";
+  const status = phase === "thinking" ? t("thinking") : phase === "speaking" ? t("speaking") : mic === "starting" ? t("micStarting") : mic === "listening" ? t("listening") : null;
   const eng = lastEngine ?? { engine: engine.llm ? "llm" as const : "offline" as const, model: engine.model, mock: engine.mock };
 
   return (
@@ -298,14 +340,15 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
         ) : (
           <div className="flex gap-2">
             <Button variant="danger" className="h-10 flex-1 justify-center" icon={<PhoneOff />} onClick={stop} data-testid="end-call">{t("endCall")}</Button>
-            <Button className="h-10" icon={mic === "listening" ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={mic === "listening" ? t("micOff") : t("micOn")}>
-              {mic === "listening" ? t("micOff") : t("micOn")}
+            <Button className="h-10" icon={micActive ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={micActive ? t("micOff") : t("micOn")}>
+              {micActive ? t("micOff") : t("micOn")}
             </Button>
             <Button className="h-10" size="icon" icon={<RotateCcw />} aria-label={t("newDialog")} onClick={() => { stop(); void start(false); }} />
           </div>
         )}
-        <p className="text-xs text-fg-faint">{active ? t("testAiHint") : t("voiceNote")}</p>
+        <p className="text-xs text-fg-faint">{active ? activeHint ?? t("testAiHint") : t("voiceNote")}</p>
         {micError && <p role="alert" className="text-xs text-warning">{micError}</p>}
+        {ttsUnavailable && <p role="alert" className="text-xs text-warning">{t("ttsUnavailable")}</p>}
       </div>
       {(phase !== "idle" || mic === "listening") && <div className="glow-line" aria-hidden />}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
@@ -328,7 +371,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 1, title, engine = {
             </li>
           ))}
           {interim && <li className="grid grid-cols-[40px_1fr] gap-2 text-[13px] italic text-fg-muted"><span className="text-xs">Вы</span><span>{interim}…</span></li>}
-          {phonePending && <li role="status" className="text-xs text-warning">Продолжайте диктовать номер — я подожду, пока вы произнесёте все цифры.</li>}
+          {phonePending && <li role="status" className="text-xs text-warning">{t("phonePending")}</li>}
           {status && <li className="grid grid-cols-[40px_1fr] gap-2 text-xs text-fg-faint" aria-live="polite"><span />{status}</li>}
         </ol>
         {active && turns.length <= 1 && (

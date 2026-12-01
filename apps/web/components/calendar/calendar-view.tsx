@@ -3,9 +3,9 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Bot, Check, ChevronLeft, ChevronRight, Lock, Phone, Plus, Ticket as TicketIcon, UserPlus, UserX, X } from "lucide-react";
-import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
+import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, Tooltip, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
 import type { Appointment, Resource, Ticket, WaitlistEntry } from "@all/types";
-import { addToWaitlist, cancelTicket, createAppointment, moveAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
+import { addToWaitlist, cancelTicket, createAppointment, createCalendarResource, moveAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
 import { useRealtime } from "@/lib/use-realtime";
 import { formatPhone, formatTime as baseFormatTime } from "@/lib/format";
 
@@ -37,11 +37,11 @@ const SERVICE_SHADES = ["rgba(237,237,237,0.16)", "rgba(237,237,237,0.10)", "rgb
 const shadeFor = (id?: string) => SERVICE_SHADES[id ? Math.abs([...id].reduce((h, c) => h * 31 + c.charCodeAt(0), 0)) % SERVICE_SHADES.length : 0]!;
 const STATUS_TONE: Record<Appointment["status"], Tone> = { held: "warning", booked: "info", cancelled: "neutral", done: "success", no_show: "danger", blocked: "neutral" };
 
-export function CalendarView({ data, timezone = "Asia/Bishkek" }: { data: Data; timezone?: string }) {
-  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} /></TimezoneContext.Provider>;
+export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false }: { data: Data; timezone?: string; canManageResources?: boolean }) {
+  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} canManageResources={canManageResources} /></TimezoneContext.Provider>;
 }
 
-function CalendarContent({ data: initial }: { data: Data }) {
+function CalendarContent({ data: initial, canManageResources }: { data: Data; canManageResources: boolean }) {
   const { dayStart, localDate, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const router = useRouter();
@@ -53,6 +53,7 @@ function CalendarContent({ data: initial }: { data: Data }) {
   const [hidden, setHidden] = React.useState<Set<string>>(new Set());
   const [selected, setSelected] = React.useState<Appointment | null>(null);
   const [draft, setDraft] = React.useState<{ resourceId: string; startsAt: number } | null>(null);
+  const [resourceOpen, setResourceOpen] = React.useState(false);
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id); }, []);
 
@@ -83,7 +84,14 @@ function CalendarContent({ data: initial }: { data: Data }) {
         <Segmented label="Режим" value={mode} onChange={setMode} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon /> }]} />
         {mode === "appointments" && <>
           <Segmented label="Масштаб" value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "board", label: t("board") }]} />
-          <Button size="sm" variant="primary" icon={<Plus />} onClick={() => { const r = resources[0]; if (r) setDraft({ resourceId: r.id, startsAt: day + 10 * HOUR }); }}>{t("newAppt")}</Button>
+          {canManageResources && <Button size="sm" icon={<Plus />} onClick={() => { setSelected(null); setDraft(null); setResourceOpen(true); }}>{t("addResource")}</Button>}
+          {resources.length === 0 ? (
+            <Tooltip content={t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}>
+              <span><Button size="sm" variant="primary" icon={<Plus />} disabled>{t("newAppt")}</Button></span>
+            </Tooltip>
+          ) : (
+            <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setDraft({ resourceId: resources[0]!.id, startsAt: day + 10 * HOUR })}>{t("newAppt")}</Button>
+          )}
         </>}
       </PageHeader>
       {mode === "tickets" ? <TicketsMode tickets={data.tickets} waitlist={data.waitlist} /> : (
@@ -115,19 +123,23 @@ function CalendarContent({ data: initial }: { data: Data }) {
               <Button size="icon-sm" variant="ghost" aria-label="Вперёд" onClick={() => setDay((d) => d + (view === "week" ? 7 : 1) * 24 * HOUR)}><ChevronRight /></Button>
               <span className="text-[13px] font-medium">{new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(day))}</span>
             </div>
-            {view === "board" ? (
+            {resources.length === 0 ? (
+              <p className="p-6 text-sm text-fg-muted">{t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}</p>
+            ) : view === "board" ? (
               <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={setSelected}
                 onChanged={(a) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }))} />
             ) : (
               <Grid columns={columns} appointments={data.appointments} now={now} multiDay={view === "week"}
-                onSelect={setSelected} onSlot={(resourceId, startsAt) => setDraft({ resourceId, startsAt })} onMove={onMove} selectedId={selected?.id} />
+                onSelect={(a) => { setResourceOpen(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} />
             )}
           </div>
 
           {/* Справа: панель записи */}
-          {(selected || draft) && (
+          {(selected || draft || resourceOpen) && (
             <aside className="flex w-[340px] shrink-0 flex-col border-l border-line max-md:fixed max-md:inset-0 max-md:z-30 max-md:w-full max-md:bg-app">
-              {draft ? (
+              {resourceOpen ? (
+                <NewResource onClose={() => setResourceOpen(false)} onCreated={(resource) => { setData((d) => ({ ...d, resources: [...d.resources, resource] })); setResourceOpen(false); }} />
+              ) : draft ? (
                 <NewAppointment key={`${draft.resourceId}_${draft.startsAt}`} draft={draft} resources={data.resources} services={data.services} onClose={() => setDraft(null)}
                   onCreated={(a) => { setData((d) => ({ ...d, appointments: [...d.appointments.filter((x) => x.id !== a.id), a] })); setDraft(null); setSelected(a); }} />
               ) : selected ? (
@@ -318,6 +330,36 @@ function MiniCalendar({ day, onPick, appointments }: { day: number; onPick: (d: 
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function NewResource({ onClose, onCreated }: { onClose: () => void; onCreated: (resource: Resource) => void }) {
+  const t = useTranslations("calendar");
+  const tc = useTranslations("common");
+  const [name, setName] = React.useState("");
+  const [kind, setKind] = React.useState<Resource["kind"]>("staff");
+  const [error, setError] = React.useState<string>();
+  const [pending, start] = React.useTransition();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
+        <h2 className="text-[13px] font-medium">{t("addResource")}</h2>
+        <button type="button" onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
+      </div>
+      <form className="flex flex-col gap-3 p-3" onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const result = await createCalendarResource({ name, kind });
+        if (!result.ok) { setError(result.error); return; }
+        toast.success(t("resourceCreated"));
+        onCreated(result.data!);
+      }); }}>
+        <Field label={t("resourceName")} htmlFor="calendar-resource-name"><Input id="calendar-resource-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required /></Field>
+        <Field label={t("resourceKind")} htmlFor="calendar-resource-kind"><Select id="calendar-resource-kind" value={kind} onChange={(e) => setKind(e.target.value as Resource["kind"])}>
+          {(["staff", "room", "equipment"] as const).map((value) => <option key={value} value={value}>{t(`resourceKinds.${value}`)}</option>)}
+        </Select></Field>
+        {error && <p className="rounded-[10px] bg-danger-bg px-3 py-2 text-xs text-danger" role="alert">{error}</p>}
+        <Button variant="primary" loading={pending} disabled={name.trim().length < 2}>{tc("create")}</Button>
+      </form>
     </div>
   );
 }

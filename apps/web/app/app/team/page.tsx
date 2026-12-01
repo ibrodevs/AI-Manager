@@ -12,5 +12,6 @@ export default async function TeamPage() {
   const s = await requireSession();
   if (isDisabledInMvp("team")) return <MvpDisabled />;
   if (!can(s.member.role, "manage_team")) redirect("/app");
-  return <TeamView members={(await getMembers(s))} branches={(await getBranches(s)).map((b) => ({ id: b.id, name: b.name }))} />;
+  const [members, branches] = await Promise.all([getMembers(s), getBranches(s)]);
+  return <TeamView members={members} branches={branches.map((b) => ({ id: b.id, name: b.name }))} />;
 }

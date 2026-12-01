@@ -1,10 +1,10 @@
 "use client";
 import * as React from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
-  BarChart3, Bell, BookOpen, Bot, CalendarDays, ChevronsLeft, ChevronsRight, CreditCard, Inbox, LayoutDashboard,
+  BarChart3, Bell, BookOpen, Bot, CalendarDays, ChevronsLeft, ChevronsRight, CreditCard, Inbox, LayoutDashboard, LoaderCircle,
   MessagesSquare, MoreHorizontal, Phone, Plug, Search, Settings, UserCog, Users, Moon, Sun, LogOut, Keyboard, Languages, FlaskConical,
 } from "lucide-react";
 import { Avatar, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip, cn, toast } from "@all/ui";
@@ -40,6 +40,13 @@ export interface ShellProps {
 }
 
 type NavItem = { href: string; key: string; icon: React.ComponentType<{ className?: string }>; count?: number; phase1b?: boolean };
+
+function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
+  const { pending } = useLinkStatus();
+  return pending
+    ? <LoaderCircle className="size-[18px] shrink-0 animate-spin" aria-hidden />
+    : <Icon className="size-[18px] shrink-0" aria-hidden />;
+}
 
 export function AppShell(props: ShellProps) {
   const t = useTranslations();
@@ -77,19 +84,23 @@ export function AppShell(props: ShellProps) {
     if (el) { e.preventDefault(); el.focus(); }
   });
   React.useEffect(() => {
-    const map: Record<string, string> = { o: "/app", z: "/app/calls", l: "/app/leads", i: "/app/inbox", a: "/app/knowledge" };
+    const map: Record<string, { href: string; key: string }> = {
+      o: { href: "/app", key: "overview" }, z: { href: "/app/calls", key: "calls" },
+      l: { href: "/app/leads", key: "leads" }, i: { href: "/app/inbox", key: "inbox" },
+      a: { href: "/app/knowledge", key: "knowledge" },
+    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable=true]") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "g") { gPressed.current = Date.now(); return; }
-      if (Date.now() - gPressed.current < 1200 && map[e.key]) {
+      if (Date.now() - gPressed.current < 1200 && map[e.key] && !props.hidden.includes(map[e.key]!.key)) {
         e.preventDefault();
         gPressed.current = 0;
-        router.push(map[e.key]!);
+        router.push(map[e.key]!.href);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, t]);
+  }, [router, props.hidden]);
 
   const nav: NavItem[] = [
     { href: "/app", key: "overview", icon: LayoutDashboard },
@@ -151,7 +162,7 @@ export function AppShell(props: ShellProps) {
                   collapsed ? "justify-center" : "px-2",
                   active ? "bg-active text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
                   item.phase1b && "opacity-45")}>
-                <Icon className="size-[18px] shrink-0" />
+                <NavIcon icon={Icon} />
                 {!collapsed && <span className="flex-1 truncate">{label}</span>}
                 {!collapsed && item.count ? <span className="rounded-full bg-active px-1.5 text-[11px] tabular-nums text-fg-secondary">{item.count}</span> : null}
                 {collapsed && item.count ? <span className="absolute ml-5 -mt-4 size-1.5 rounded-full bg-fg" /> : null}
@@ -161,7 +172,7 @@ export function AppShell(props: ShellProps) {
           })}
         </ul>
         <div className="border-t border-line p-2">
-          {!collapsed && !props.mvp && (
+          {!collapsed && !props.mvp && !props.hidden.includes("billing") && (
             <Link href="/app/billing" className="mb-1 block rounded-[8px] px-2 py-1.5 hover:bg-hover">
               <span className="block text-[11px] text-fg-muted">{t("nav.plan", { name: props.planName })}</span>
               <span className={cn("block text-xs tabular-nums", props.minutesLeft < 150 ? "text-warning" : "text-fg-secondary")}>{t("nav.minutesLeft", { count: props.minutesLeft })}</span>
@@ -276,7 +287,8 @@ export function AppShell(props: ShellProps) {
         </Menu>
       </nav>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi}
+        canPublish={props.member.role === "owner"} hidden={props.hidden} />
       <NotificationsPanel open={notifOpen} onOpenChange={setNotifOpen} items={notifications} onRead={(ids) => setNotifications((list) => list.map((n) => (!ids || ids.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)))} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </div>

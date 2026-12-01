@@ -31,7 +31,19 @@ const NUMBER_WORDS: Record<string, { value: number; rank: number }> = {
 // Only interpret digits as *the caller's* number when they volunteer one.
  // "Подскажите номер вашего автосервиса" is an ordinary question, not a phone entry.
 const PHONE_WORD_RE = /(?:мой|моя|это|оставляю|продиктую|диктую)\s+(?:контактный\s+)?(?:номер|телефон)|(?:номер|телефон)\s*(?:\+?\d|плюс\s+)/i;
-const PHONE_REQUEST_RE = /телефон|номер\s+(?:для\s+связи|телефона)|(?:назовите|подскажите|оставьте|продиктуйте)\s+(?:свой\s+)?номер/i;
+const PHONE_REQUEST_RE = /телефон|номер\s+(?:для\s+связи|телефона)|(?:назовите|подскажите|оставьте|продиктуйте|подтвердите)\s+(?:свой\s+)?номер|записала\s+номер\s+\+?\d/i;
+const PHONE_CORRECTION_RE = /(?:^|[\s,.!?])(?:нет|неправильно|ошибка|заново|сначала|исправляю|жок|кайра)(?=$|[\s,.!?])/gi;
+
+/** A correction discards all earlier, potentially misheard digits. */
+export function latestPhoneAttempt(text: string): { text: string; corrected: boolean } {
+  let lastEnd = -1;
+  for (const match of text.matchAll(PHONE_CORRECTION_RE)) lastEnd = match.index! + match[0].length;
+  return { text: (lastEnd < 0 ? text : text.slice(lastEnd)).trim(), corrected: lastEnd >= 0 };
+}
+
+export function confirmsPhone(text: string): boolean {
+  return /^(?:да(?:,?\s+верно|,?\s+правильно)?|верно|правильно|подтверждаю|всё\s+верно|ооба)[.!?\s]*$/i.test(text.trim());
+}
 
 export function expectsPhoneFromAssistant(reply: string): boolean {
   return PHONE_REQUEST_RE.test(reply);
@@ -83,10 +95,15 @@ function phoneCandidate(text: string): { start: number; end: number; digits: str
 }
 
 export function prepareSpeech(text: string, expectingPhone: boolean): PreparedSpeech {
-  const phrase = text.trim().replace(/\s+/g, " ");
-  if (!isPhoneDictation(phrase, expectingPhone)) {
-    return { ready: true, text: phrase, collectingPhone: false };
+  const raw = text.trim().replace(/\s+/g, " ");
+  // Confirmation/correction is a dialogue turn, even while waiting for digits.
+  if (expectingPhone && (confirmsPhone(raw) || /^(?:нет|неверно|неправильно|заново|сначала|исправляю|жок|кайра)(?:[\s,.!?]+(?:заново|сначала|неправильно|нет|жок|кайра))*[.!?\s]*$/i.test(raw))) {
+    return { ready: true, text: raw, collectingPhone: false };
   }
+  if (!isPhoneDictation(raw, expectingPhone)) {
+    return { ready: true, text: raw, collectingPhone: false };
+  }
+  const phrase = latestPhoneAttempt(raw).text;
   const candidate = phoneCandidate(phrase);
   const digits = candidate?.digits ?? "";
   // A partially spoken +996 country code must not be accepted as an
@@ -99,5 +116,34 @@ export function prepareSpeech(text: string, expectingPhone: boolean): PreparedSp
   return { ready: true, text: normalized, phone, collectingPhone: false };
 }
 
-export const NORMAL_SPEECH_PAUSE_MS = 1150;
+export const NORMAL_SPEECH_PAUSE_MS = 1800;
 export const PHONE_SPEECH_PAUSE_MS = 2800;
+
+export interface RecognitionDraft { final: string; interim: string }
+export interface RecognitionResultEvent {
+  resultIndex: number;
+  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
+}
+
+/** Final results arrive once; unchanged interim results may precede resultIndex. */
+export function updateRecognitionDraft(draft: RecognitionDraft, event: RecognitionResultEvent): RecognitionDraft {
+  const finals: string[] = [];
+  const interim: string[] = [];
+  for (let i = 0; i < event.results.length; i++) {
+    const result = event.results[i];
+    if (!result) continue;
+    const text = result[0]?.transcript.trim();
+    if (!text) continue;
+    if (result.isFinal) {
+      if (i >= event.resultIndex) finals.push(text);
+    } else interim.push(text);
+  }
+  return {
+    final: [draft.final, ...finals].filter(Boolean).join(" "),
+    interim: interim.join(" "),
+  };
+}
+
+export function recognitionDraftText(draft: RecognitionDraft): string {
+  return [draft.final, draft.interim].filter(Boolean).join(" ");
+}

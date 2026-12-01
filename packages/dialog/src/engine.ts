@@ -17,6 +17,8 @@ export interface DialogState {
   failedAttempts: number;
   wantsLead: boolean;
   leadCreated: boolean;
+  /** В публичном демо номер ждёт явного подтверждения перед переходом к времени. */
+  pendingPhone?: string;
   /** Клиент просил человека, но номер ещё не известен — заявка на перезвон будет создана, когда он его назовёт */
   handoffReason?: string;
 }
@@ -58,11 +60,15 @@ const RX = {
   hours: /(график|во\s+сколько|до\s+скольки|работаете|открыт|выходн|часы\s+работы)/i,
   address: /(адрес|где\s+вы|где\s+находит|как\s+добраться|как\s+проехать|ориентир)/i,
   booking: /(запис|записать|запишите|хочу\s+на|забронир|перезвон)/i,
-  bye: /^(спасибо|до\s+свидания|всё|пока)([,.!\s]+(до\s+свидания|пока|всего\s+доброго))?[.!\s]*$/i,
+  bye: /^(?:(?:хорошо|ладно|ок)[,.!\s]+)?(спасибо|до\s+свидания|всё|пока)([,.!\s]+(до\s+свидания|пока|всего\s+доброго))?[.!\s]*$/i,
   phone: /(\+?\d[\d\s\-()]{8,}\d)/,
-  name: /(?:[Мм]еня\s+зовут|[Ээ]то)\s+([А-ЯЁ][а-яё]+)/,
+  name: /(?:^|\s)(?:меня\s+зовут|это)\s+([А-ЯЁа-яё][А-ЯЁа-яё-]+)/i,
   time: /(сегодня|завтра|послезавтра|в\s+понедельник|во\s+вторник|в\s+среду|в\s+четверг|в\s+пятницу|в\s+субботу|в\s+воскресенье)(\s+(в|к)\s+\d{1,2}([:.]\d{2})?)?|(\d{1,2}[:.]\d{2})/i,
 };
+
+const PHONE_YES = /^(?:да(?:,?\s+верно|,?\s+правильно)?|верно|правильно|подтверждаю|всё\s+верно|ооба)[.!?\s]*$/i;
+const PHONE_NO = /(?:^|[\s,.!?])(?:нет|неверно|неправильно|ошибка|заново|сначала|исправляю|жок|кайра)(?=$|[\s,.!?])/i;
+const PHONE_NO_ALL = new RegExp(PHONE_NO.source, "gi");
 
 const DAY_RU: Record<string, string> = { mon: "пн", tue: "вт", wed: "ср", thu: "чт", fri: "пт", sat: "сб", sun: "вс" };
 
@@ -84,8 +90,12 @@ function hoursText(s: KbSnapshot): string {
   return groups.join("; ");
 }
 
-function priceText(sv: KbSnapshot["services"][number]): string {
-  if (sv.priceType === "after_inspection") return `Стоимость услуги «${sv.name}» определяется после осмотра — мастер назовёт её на месте.`;
+function priceText(sv: KbSnapshot["services"][number], sphere: string): string {
+  if (sv.priceType === "after_inspection") return sphere === "autoservice"
+    ? `Стоимость услуги «${sv.name}» определяется после осмотра — мастер назовёт её на месте.`
+    : sphere === "other" ? `Точная стоимость услуги «${sv.name}» пока не указана.`
+    : `Стоимость услуги «${sv.name}» уточняется после консультации.`;
+  if (sv.priceType === "exact" && sv.priceMin === 0) return `Услуга «${sv.name}» бесплатная.`;
   if (sv.priceType === "exact" && sv.priceMin != null) return `«${sv.name}» стоит ${formatMoney(sv.priceMin, sv.currency)}.`;
   if (sv.priceMin != null && sv.priceMax != null)
     return `«${sv.name}» — от ${formatMoney(sv.priceMin, sv.currency)} до ${formatMoney(sv.priceMax, sv.currency)}, точнее скажем после уточнения деталей.`;
@@ -112,17 +122,27 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   };
   const toHuman = (reason: string, say: string): string => {
     handoff = { reason };
+    if (ctx.mode === "demo") return `${say} В публичном демо оператор не подключён и заявка не сохраняется.`;
     if (call("transfer_to_human", { reason }, { status: "queued" })) return say;
     call("create_lead", { type: "callback", fields: { phone: state.fields.phone ?? "caller_id" }, priority: "urgent" }, { id: "lead" });
     return `${say} Я передам ваш вопрос администратору, вам перезвонят.`;
   };
 
-  // Сбор полей из любой реплики: не переспрашиваем то, что клиент уже сказал
-  const phone = message.match(RX.phone)?.[1];
-  if (phone) state.fields.phone = normalizePhone(phone);
-  const name = message.match(RX.name)?.[1];
+  // В демо распознанный номер сначала показываем клиенту. До подтверждения
+  // нельзя принимать цифры следующей реплики за желаемое время записи.
+  const lastCorrection = [...message.matchAll(PHONE_NO_ALL)].at(-1);
+  const phoneText = lastCorrection ? message.slice(lastCorrection.index! + lastCorrection[0].length) : message;
+  const phone = phoneText.match(RX.phone)?.[1];
+  if (phone && ctx.mode !== "demo") state.fields.phone = normalizePhone(phone);
+  const bareName = message.trim().match(/^([А-ЯЁа-яё][А-ЯЁа-яё-]{1,39})[.!]?$/)?.[1];
+  const name = message.match(RX.name)?.[1] ?? (
+    state.wantsLead && !state.fields.name && bareName &&
+    !/^(да|нет|давайте|хорошо|ок|конечно|можно|верно|спасибо|завтра|сегодня)$/i.test(bareName)
+      ? bareName : undefined
+  );
   if (name) state.fields.name = name;
-  const time = message.match(RX.time)?.[0];
+  const correctingPhone = ctx.mode === "demo" && state.wantsLead && !!state.fields.phone && !state.leadCreated && PHONE_NO.test(message);
+  const time = !phone && !correctingPhone && !(ctx.mode === "demo" && state.pendingPhone) ? message.match(RX.time)?.[0] : undefined;
   if (time) state.fields.preferred_time = time;
   const svc = findService(s, message);
   if (svc) state.fields.service = svc.name;
@@ -145,7 +165,10 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   } else if (RX.price.test(message)) {
     const sv = svc;
     if (sv && call("get_service", { name: sv.name }, { priceType: sv.priceType, priceMin: sv.priceMin, priceMax: sv.priceMax, currency: sv.currency })) {
-      text = `${priceText(sv)} Записать вас?`;
+      const offer = ctx.mode === "demo" && s.company.sphere === "polyclinic"
+        ? "Оставить тестовую заявку в лист ожидания?"
+        : "Записать вас?";
+      text = `${priceText(sv, s.company.sphere)} ${offer}`;
       state.wantsLead = true;
     } else if (sv) {
       text = "Точную цену уточнит администратор. Оставить заявку, чтобы вам перезвонили?";
@@ -162,15 +185,40 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   } else if (RX.address.test(message)) {
     const b = s.branches[0];
     text = b ? `Мы находимся по адресу ${b.address}${b.landmarks ? `, ${b.landmarks}` : ""}.` : "Адрес уточнит администратор.";
+  } else if (RX.bye.test(message)) {
+    call("end_call", { outcome: state.leadCreated ? "lead_created" : "consultation" });
+    text = "Спасибо за обращение! Хорошего дня.";
+  } else if (ctx.mode === "demo" && (state.pendingPhone || phone || correctingPhone) && !state.leadCreated) {
+    state.wantsLead = true;
+    if (phone) {
+      state.fields.phone = undefined;
+      state.pendingPhone = normalizePhone(phone);
+      text = `Я записала номер ${state.pendingPhone}. Верно? Скажите «да» или «нет, заново».`;
+    } else if (state.pendingPhone && PHONE_YES.test(message.trim())) {
+      state.fields.phone = state.pendingPhone;
+      state.pendingPhone = undefined;
+      text = "";
+    } else if (PHONE_NO.test(message)) {
+      state.fields.phone = undefined;
+      state.pendingPhone = undefined;
+      text = "Продиктуйте номер заново или введите его текстом.";
+    } else {
+      text = `Сначала подтвердите номер ${state.pendingPhone}: «да» или «нет, заново».`;
+    }
+  } else if (state.leadCreated && /^(да|хорошо|ок|ладно|понятно|верно)[.!?\s]*$/i.test(message.trim())) {
+    text = "Спасибо! Если появятся ещё вопросы, я помогу.";
+  } else if (svc && !state.wantsLead && (message.trim().split(/\s+/).length <= 3 || /(?:^|\s)(?:надо|нужно|хочу|можно)(?:\s|$)/i.test(message))) {
+    state.wantsLead = true;
+    const offer = ctx.mode === "demo" && s.company.sphere === "polyclinic"
+      ? "Оставить тестовую заявку в лист ожидания?"
+      : "Записать вас?";
+    text = `${priceText(svc, s.company.sphere)} ${offer}`;
   } else if (
     RX.booking.test(message) || phone ||
     (state.wantsLead && (name || time || (svc && !RX.price.test(message)) || /^(да|давайте|хорошо|ок|конечно|можно|верно)(?=$|[\s,.!])/i.test(message.trim())))
   ) {
     state.wantsLead = true;
     text = "";
-  } else if (RX.bye.test(message)) {
-    call("end_call", { outcome: state.leadCreated ? "lead_created" : "consultation" });
-    text = "Спасибо за обращение! Хорошего дня.";
   } else {
     sources = searchKb(s, message);
     call("search_kb", { query: message }, sources);

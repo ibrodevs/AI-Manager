@@ -16,6 +16,7 @@
     "tryAi": "Try AI yourself",
     "browserDemoNotice": "Try the browser scenario. The demo telephone line is not connected yet.",
     "browserDemoDisclosure": "Scripted text demo · no LLM or CRM writes. Browser speech is used when supported.",
+    "browserDemoActiveHint": "Choose an industry with a number from 1–6, then ask a question. Replies are scripted and leads are not saved to the CRM.",
     "demoRoleTitle": "ALL-manager demo",
     "demoRoleGreeting": "Hello! I am an AI assistant. Choose a role: 1 auto repair, 2 clinic, 3 salon, 4 dental, 5 public clinic, 6 another business. All demo data is fictional."
   },

@@ -12,5 +12,6 @@ export default async function BillingPage() {
   const s = await requireSession();
   if (isDisabledInMvp("billing")) return <MvpDisabled />;
   if (!can(s.member.role, "view_billing")) redirect("/app");
-  return <BillingView usage={(await getUsage(s))} plan={(await getCurrentPlan(s))} plans={(await getPlans(s))} invoices={(await getInvoices(s))} canManage={s.member.role === "owner"} />;
+  const [usage, plan, plans, invoices] = await Promise.all([getUsage(s), getCurrentPlan(s), getPlans(s), getInvoices(s)]);
+  return <BillingView usage={usage} plan={plan} plans={plans} invoices={invoices} canManage={s.member.role === "owner"} />;
 }

@@ -18,8 +18,14 @@ export default async function SettingsPage({ params }: { params: Promise<{ tab: 
   if (s.member.role === "staff" || s.member.role === "accountant") redirect("/app");
   const { tab } = await params;
   if (!TABS.includes(tab as Tab)) notFound();
+  const [company, branches, numbers, members, prefs, apiKeys, audit, sessions, locale] = await Promise.all([
+    getCompany(s), getBranches(s), getNumbers(s), getMembers(s), getNotificationPrefs(s), getApiKeys(s),
+    s.member.role === "owner" ? getAudit(s) : Promise.resolve([]),
+    isDjango && tab === "security" ? djangoFetch<SessionItem[]>("/auth/sessions/") : Promise.resolve(undefined),
+    getLocale(),
+  ]);
   return (
-    <SettingsView tab={tab as Tab} company={(await getCompany(s))} branches={(await getBranches(s))} numbers={(await getNumbers(s))} members={(await getMembers(s))} prefs={(await getNotificationPrefs(s))}
-      apiKeys={(await getApiKeys(s))} audit={s.member.role === "owner" ? (await getAudit(s)) : []} sessions={isDjango && tab === "security" ? await djangoFetch<SessionItem[]>("/auth/sessions/") : undefined} me={s.member} isOwner={s.member.role === "owner"} locale={await getLocale()} />
+    <SettingsView tab={tab as Tab} company={company} branches={branches} numbers={numbers} members={members} prefs={prefs}
+      apiKeys={apiKeys} audit={audit} sessions={sessions} me={s.member} isOwner={s.member.role === "owner"} locale={locale} />
   );
 }
