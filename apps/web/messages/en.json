@@ -49,6 +49,7 @@
     "searchPlaceholder": "Name, phone or company"
   },
   "ai": {
+    "loading": "Enabling…",
     "requestFailed": "Could not change AI mode. Try again."
   }
 }

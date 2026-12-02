@@ -61,16 +61,17 @@ function notInMvp() {
 // ───────────── Переключатель AI ─────────────
 const aiMode = z.enum(["on", "leads_only", "all_human", "off"]);
 export async function setAiMode(mode: AiMode) {
-  if (isDjango) return djangoAction("setAiMode", [mode]);
+  if (isDjango) return djangoAction<AiMode>("setAiMode", [mode]);
   return run(async () => {
     const s = await guard("toggle_ai");
     const m = aiMode.parse(mode);
     if (!isSupabase && (m === "on" || m === "leads_only")) throw new UserError("Реальная телефония недоступна в локальном демо.");
-    if (isSupabase) { await sbm.setAiMode(s, m); revalidatePath("/app", "layout"); return; }
+    if (isSupabase) { await sbm.setAiMode(s, m); revalidatePath("/app", "layout"); return m; }
     const before = db.company.aiMode;
     setAiModeInternal(m);
     audit(s, "ai_mode", "Компания", `${before} → ${m}`);
     revalidatePath("/app", "layout");
+    return m;
   });
 }
 
@@ -215,13 +216,14 @@ export async function markCallback(id: string) {
 }
 
 // ───────────── Контакты ─────────────
-const contactPatch = z.object({ name: z.string().trim().max(100).optional(), phone: z.string().optional(), notes: z.string().max(2000).optional(), tags: z.array(z.string().max(30)).max(20).optional() });
+const contactPatch = z.object({ name: z.string().trim().min(1).max(100).optional(), phone: z.string().optional(), organization: z.string().trim().max(160).optional(), channels: z.array(z.enum(["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"])).min(1).max(6).optional(), notes: z.string().max(2000).optional(), tags: z.array(z.string().max(30)).max(20).optional() });
 export async function updateContact(id: string, patch: z.input<typeof contactPatch>) {
   if (isDjango) return djangoAction<Contact>("updateContact", [id, patch]);
   return run(async () => {
     const s = await guard("edit_leads");
     const p = contactPatch.parse(patch);
     if (isSupabase) {
+      if (p.organization !== undefined || p.channels !== undefined) throw new UserError("Эти поля доступны только в Django.");
       if (p.phone !== undefined) { const e = toE164(p.phone); if (!e) throw new UserError("Телефон указан неверно."); p.phone = e; }
       return sbm.updateContact(s, z.string().uuid().parse(id), p);
     }

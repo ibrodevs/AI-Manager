@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { AlertTriangle, PowerOff } from "lucide-react";
 import type { AiMode } from "@all/types";
 import { cn, toast } from "@all/ui";
-import { setAiMode } from "@/lib/actions";
+import { requestAiMode } from "@/lib/ai-mode-client";
 
 export interface BannerData {
   limitPct: number;
@@ -34,11 +34,13 @@ export function Banners({ data, aiMode, canToggleAi }: { data: BannerData; aiMod
   const [error, setError] = useState<string>();
   const busy = useRef(false);
   async function enable() {
-    if (busy.current) return;
+    if (busy.current || !canToggleAi || aiMode !== "off") return;
     busy.current = true; setPending(true); setError(undefined);
     try {
-      const result = await setAiMode("on");
+      const result = await requestAiMode("on");
+      if (!result) return;
       if (!result.ok) { setError(result.error); toast.error(result.error); return; }
+      if (result.data !== "on") { setError(ta("requestFailed")); toast.error(ta("requestFailed")); return; }
       toast(ta("applied")); router.refresh();
     } catch { setError(ta("requestFailed")); toast.error(ta("requestFailed")); }
     finally { busy.current = false; setPending(false); }
@@ -48,7 +50,7 @@ export function Banners({ data, aiMode, canToggleAi }: { data: BannerData; aiMod
       {aiMode === "off" && (
         <Bar tone="danger">
           <PowerOff className="size-3.5" /> {ta("bannerOff")}
-          {canToggleAi && <button className="ml-auto h-6 rounded-full bg-danger px-2.5 font-medium text-white" disabled={pending} aria-busy={pending} onClick={enable}>{ta("turnOn")}</button>}
+          {canToggleAi && <button className="ml-auto h-6 rounded-full bg-danger px-2.5 font-medium text-white disabled:opacity-60" disabled={pending} aria-busy={pending} onClick={enable}>{pending ? ta("loading") : ta("turnOn")}</button>}
         </Bar>
       )}
       {aiMode === "off" && error && <div role="alert" className="border-b border-line bg-danger-bg px-3 py-2 text-xs text-danger">{error}</div>}

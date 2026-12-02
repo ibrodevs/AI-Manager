@@ -1,7 +1,6 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Phone, Plus, Trash2, X, Merge, Inbox as InboxIcon, PhoneCall } from "lucide-react";
 import {
@@ -18,6 +17,8 @@ import { InlineText } from "../leads/lead-card";
 import { STATUS_TONE } from "../leads/leads-view";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof fetchContact>>>;
+type ContactChannel = NonNullable<Parameters<typeof updateContact>[1]["channels"]>[number];
+const CONTACT_METHODS = ["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"] as const;
 
 export function ContactsView({ contacts: initial, canErase, canMerge = true, open }: { contacts: Contact[]; canErase: boolean; canMerge?: boolean; open?: string }) {
   const t = useTranslations("contacts");
@@ -103,7 +104,8 @@ function ContactCard({ id, all, canErase, canMerge, onClose, onChanged, onRemove
       <div className="flex shrink-0 items-start gap-2 border-b border-line px-4 py-2.5">
         <div className="min-w-0 flex-1">
           <InlineText value={c.name ?? ""} placeholder={t("unnamed")} onSave={(v) => save({ name: v })} className="text-sm font-medium" />
-          {c.organization && <div className="text-xs text-fg-muted">{c.organization}</div>}
+          <div className="text-xs text-fg-muted">{t("organizationOptional")}</div>
+          <InlineText value={c.organization ?? ""} placeholder={t("organizationOptional")} onSave={(v) => save({ organization: v })} className="text-xs text-fg-muted" />
           <div className="flex items-center gap-2 text-xs text-fg-muted"><InlineText value={formatPhone(c.phone)} onSave={(v) => save({ phone: v })} className="w-auto text-xs tabular-nums" /></div>
         </div>
         <a href={`tel:${c.phone}`} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent px-2.5 text-xs font-medium text-accent-fg"><Phone className="size-3.5" />Позвонить</a>
@@ -117,6 +119,18 @@ function ContactCard({ id, all, canErase, canMerge, onClose, onChanged, onRemove
           </div>
         )}
         <section className="border-b border-line px-4 py-3">
+          <fieldset className="flex flex-wrap gap-3">
+            <legend className="mb-2 text-xs text-fg-muted">{t("colChannels")}</legend>
+            {([ ["phone", t("colPhone")], ["telegram", "Telegram"], ["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["widget", t("channelWidget")] ] as const).map(([value, label]) => (
+              <label key={value} className="flex items-center gap-1 text-xs">
+                <input type="checkbox" checked={c.channels.includes(value)} onChange={(e) => {
+                  const next = (e.target.checked ? [...c.channels, value] : c.channels.filter((item) => item !== value))
+                    .filter((item): item is ContactChannel => (CONTACT_METHODS as readonly string[]).includes(item));
+                  if (next.length) void save({ channels: next }); else toast.error(t("requiredFields"));
+                }} />{label}
+              </label>
+            ))}
+          </fieldset>
           <div className="flex flex-wrap items-center gap-1.5">
             {c.tags.map((x) => <Tag key={x} onRemove={() => save({ tags: c.tags.filter((y) => y !== x) })}>{x}</Tag>)}
             <form onSubmit={(e) => { e.preventDefault(); if (tag.trim()) { void save({ tags: [...c.tags, tag.trim()] }); setTag(""); } }}>
@@ -164,7 +178,6 @@ function ContactCard({ id, all, canErase, canMerge, onClose, onChanged, onRemove
 function CreateContactSheet({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; onCreated: (c: Contact) => void }) {
   const t = useTranslations("contacts");
   const tc = useTranslations("common");
-  const router = useRouter();
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [organization, setOrganization] = React.useState("");
@@ -183,14 +196,14 @@ function CreateContactSheet({ open, onOpenChange, onCreated }: { open: boolean; 
         const r = await createContact({ name, phone, organization, channels });
         if (!r.ok) { setError(r.error); return; }
         if (!r.data) { setError(t("saveFailed")); return; }
-        onCreated(r.data); onOpenChange(false); setName(""); setPhone(""); setOrganization(""); setChannels(["phone"]); toast(tc("saved")); router.refresh();
+        onCreated(r.data); onOpenChange(false); setName(""); setPhone(""); setOrganization(""); setChannels(["phone"]); toast(tc("saved"));
       } catch { setError(t("saveFailed")); }
       finally { busy.current = false; }
     });
   };
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={t("createTitle")} width={440}
-      footer={<><Button onClick={() => onOpenChange(false)}>{tc("cancel")}</Button><Button variant="primary" loading={pending} onClick={submit}>{tc("create")}</Button></>}>
+      footer={<><Button onClick={() => onOpenChange(false)} disabled={pending}>{tc("cancel")}</Button><Button variant="primary" loading={pending} onClick={submit}>{tc("create")}</Button></>}>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex flex-col gap-3">
         <Field label={t("colName")} htmlFor="contact-name"><Input id="contact-name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} autoFocus disabled={pending} /></Field>
         <Field label={t("colPhone")} htmlFor="contact-phone"><Input id="contact-phone" type="tel" required maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" disabled={pending} /></Field>
