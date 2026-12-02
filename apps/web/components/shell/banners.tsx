@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
+import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, PowerOff } from "lucide-react";
 import type { AiMode } from "@all/types";
-import { cn } from "@all/ui";
+import { cn, toast } from "@all/ui";
 import { setAiMode } from "@/lib/actions";
 
 export interface BannerData {
@@ -29,14 +30,28 @@ export function Banners({ data, aiMode, canToggleAi }: { data: BannerData; aiMod
   const t = useTranslations("banners");
   const ta = useTranslations("ai");
   const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  const busy = useRef(false);
+  async function enable() {
+    if (busy.current) return;
+    busy.current = true; setPending(true); setError(undefined);
+    try {
+      const result = await setAiMode("on");
+      if (!result.ok) { setError(result.error); toast.error(result.error); return; }
+      toast(ta("applied")); router.refresh();
+    } catch { setError(ta("requestFailed")); toast.error(ta("requestFailed")); }
+    finally { busy.current = false; setPending(false); }
+  }
   return (
     <>
       {aiMode === "off" && (
         <Bar tone="danger">
           <PowerOff className="size-3.5" /> {ta("bannerOff")}
-          {canToggleAi && <button className="ml-auto h-6 rounded-full bg-danger px-2.5 font-medium text-white" onClick={async () => { await setAiMode("on"); router.refresh(); }}>{ta("turnOn")}</button>}
+          {canToggleAi && <button className="ml-auto h-6 rounded-full bg-danger px-2.5 font-medium text-white" disabled={pending} aria-busy={pending} onClick={enable}>{ta("turnOn")}</button>}
         </Bar>
       )}
+      {aiMode === "off" && error && <div role="alert" className="border-b border-line bg-danger-bg px-3 py-2 text-xs text-danger">{error}</div>}
       {data.limitPct >= 100 ? (
         <Bar tone="danger"><AlertTriangle className="size-3.5" /> {t("limit100")}<Link href="/app/billing" className="ml-auto font-medium underline">{t("buy")}</Link></Bar>
       ) : data.limitPct >= 80 ? (

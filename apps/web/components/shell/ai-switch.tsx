@@ -20,14 +20,15 @@ export function AiSwitch({ mode, disabled }: { mode: AiMode; disabled?: boolean 
   React.useEffect(() => setCurrent(mode), [mode]);
 
   const change = (m: AiMode) => {
-    if (m === current) return;
-    const prev = current;
-    setCurrent(m);
+    if (m === current || pending || disabled) return;
     start(async () => {
-      const r = await setAiMode(m);
-      if (!r.ok) { setCurrent(prev); toast.error(r.error); return; }
-      toast(`${t("label")}: ${t(m)}`, { description: t("applied"), undo: () => { void setAiMode(prev).then(() => router.refresh()); setCurrent(prev); } });
-      router.refresh();
+      try {
+        const r = await setAiMode(m);
+        if (!r.ok) { toast.error(r.error); return; }
+        setCurrent(m);
+        toast(`${t("label")}: ${t(m)}`, { description: t("applied") });
+        router.refresh();
+      } catch { toast.error(t("requestFailed")); }
     });
   };
 

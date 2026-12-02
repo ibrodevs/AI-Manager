@@ -65,6 +65,7 @@ export async function setAiMode(mode: AiMode) {
   return run(async () => {
     const s = await guard("toggle_ai");
     const m = aiMode.parse(mode);
+    if (!isSupabase && (m === "on" || m === "leads_only")) throw new UserError("Реальная телефония недоступна в локальном демо.");
     if (isSupabase) { await sbm.setAiMode(s, m); revalidatePath("/app", "layout"); return; }
     const before = db.company.aiMode;
     setAiModeInternal(m);
@@ -238,16 +239,32 @@ export async function updateContact(id: string, patch: z.input<typeof contactPat
   });
 }
 
-export async function createContact(input: { name?: string; phone: string }) {
-  if (isDjango) return djangoAction<Contact>("createContact", [input]);
+const createContactSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  phone: z.string().trim().min(1).max(40),
+  organization: z.string().trim().max(160).optional(),
+  channels: z.array(z.enum(["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"])).min(1).max(6).default(["phone"]),
+});
+export async function createContact(input: z.input<typeof createContactSchema>): Promise<Result<Contact>> {
   return run(async () => {
     const s = await guard("edit_leads");
-    const e = toE164(z.string().parse(input.phone));
+    const v = createContactSchema.parse(input);
+    const e = toE164(v.phone);
     if (!e) throw new UserError("Телефон указан неверно. Пример: +996 555 123 456");
-    if (isSupabase) return sbm.createContact(s, e, z.string().trim().max(100).optional().parse(input.name));
+    if (isDjango) {
+      const result = await djangoAction<Contact>("createContact", [{ ...v, phone: e }]);
+      if (!result.ok) throw new UserError(result.error);
+      if (!result.data) throw new UserError("Сервер не вернул созданный контакт.");
+      return result.data;
+    }
+    if (isSupabase) {
+      if (v.organization || v.channels.length !== 1 || v.channels[0] !== "phone")
+        throw new UserError("Эти поля доступны только в Django.");
+      return sbm.createContact(s, e, v.name);
+    }
     const dupe = db.contacts.find((x) => x.phone === e);
-    if (dupe) return dupe;
-    const c = { id: `ct_${rid()}`, phone: e, name: input.name?.trim() || undefined, channels: ["phone"], tags: [], lastSeenAt: new Date().toISOString(), interactionsCount: 0, createdAt: new Date().toISOString() };
+    if (dupe) throw new UserError("Контакт с таким номером уже существует.");
+    const c = { id: `ct_${rid()}`, phone: e, name: v.name, organization: v.organization, channels: [...new Set(v.channels)], tags: [], lastSeenAt: new Date().toISOString(), interactionsCount: 0, createdAt: new Date().toISOString() };
     db.contacts.unshift(c);
     return c;
   });

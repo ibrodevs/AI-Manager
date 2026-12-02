@@ -123,6 +123,28 @@ test("Django: settings persist through UI and do not enable a phone line", async
   const r = await request.get(`${backend}/read/getCompany/`, { headers: { Authorization: `Bearer ${token}` } });
   expect((await r.json()).aiMode).toBe("off");
 });
+test("Django: manual contact persists after reload and independent API read", async ({ page, request }) => {
+  const name = `Contact ${run}`;
+  await page.goto("/app/contacts");
+  await page.getByRole("button", { name: "Создать", exact: true }).first().click();
+  await page.getByLabel("Имя", { exact: true }).fill(name);
+  await page.getByLabel("Телефон", { exact: true }).fill("+996555000309");
+  await page.getByLabel("Компания (необязательно)", { exact: true }).fill("E2E organization");
+  await page.getByRole("checkbox", { name: "Telegram" }).check();
+  await page.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  const response = await request.get(`${backend}/read/listContacts/`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(response.ok()).toBeTruthy();
+  expect((await response.json()).find((c: { name: string }) => c.name === name)).toMatchObject({ organization: "E2E organization", channels: ["phone", "telegram"] });
+});
+test("Django: unpaid line shows a concrete error without enabling AI", async ({ page }) => {
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Включить", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Необходимо оплатить" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /AI:.*Выключен/ })).toBeVisible();
+});
 test("Django: invalid password does not create a session", async ({ browser }) => {
   const ctx = await browser.newContext(); const page = await ctx.newPage();
   await page.goto("/login"); await page.getByLabel("Email", { exact: true }).fill(email); await page.getByLabel("Пароль", { exact: true }).fill("wrong-password");
