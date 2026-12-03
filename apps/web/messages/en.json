@@ -39,5 +39,17 @@
   },
   "common": {
     "cabinetLoadError": "Could not load data. Wait a moment and try again."
+  },
+  "contacts": {
+    "colOrganization": "Company",
+    "organizationOptional": "Company (optional)",
+    "channelWidget": "Widget",
+    "requiredFields": "Enter a name, phone and at least one contact method.",
+    "saveFailed": "Could not save the contact. Try again.",
+    "searchPlaceholder": "Name, phone or company"
+  },
+  "ai": {
+    "loading": "Enabling…",
+    "requestFailed": "Could not change AI mode. Try again."
   }
 }

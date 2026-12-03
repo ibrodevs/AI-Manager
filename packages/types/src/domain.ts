@@ -142,6 +142,7 @@ export interface Contact {
   id: Uuid;
   phone?: string;
   name?: string;
+  organization?: string;
   channels: string[];
   tags: string[];
   notes?: string;

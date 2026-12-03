@@ -19,6 +19,8 @@ export interface DialogState {
   leadCreated: boolean;
   /** В публичном демо номер ждёт явного подтверждения перед переходом к времени. */
   pendingPhone?: string;
+  /** A bare name is accepted only after the assistant explicitly asks for it. */
+  awaitingName?: boolean;
   /** Клиент просил человека, но номер ещё не известен — заявка на перезвон будет создана, когда он его назовёт */
   handoffReason?: string;
 }
@@ -136,13 +138,16 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   if (phone && ctx.mode !== "demo") state.fields.phone = normalizePhone(phone);
   const bareName = message.trim().match(/^([А-ЯЁа-яё][А-ЯЁа-яё-]{1,39})[.!]?$/)?.[1];
   const name = message.match(RX.name)?.[1] ?? (
-    state.wantsLead && !state.fields.name && bareName &&
+    state.awaitingName && !state.fields.name && bareName &&
     !/^(да|нет|давайте|хорошо|ок|конечно|можно|верно|спасибо|завтра|сегодня)$/i.test(bareName)
       ? bareName : undefined
   );
-  if (name) state.fields.name = name;
+  if (name) {
+    state.fields.name = name;
+    state.awaitingName = false;
+  }
   const correctingPhone = ctx.mode === "demo" && state.wantsLead && !!state.fields.phone && !state.leadCreated && PHONE_NO.test(message);
-  const time = !phone && !correctingPhone && !(ctx.mode === "demo" && state.pendingPhone) ? message.match(RX.time)?.[0] : undefined;
+  const time = !correctingPhone && !(ctx.mode === "demo" && (phone || state.pendingPhone)) ? message.match(RX.time)?.[0] : undefined;
   if (time) state.fields.preferred_time = time;
   const svc = findService(s, message);
   if (svc) state.fields.service = svc.name;
@@ -175,8 +180,14 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
       state.wantsLead = true;
     } else {
       const top = s.services.slice(0, 3).map((x) => x.name.toLowerCase());
-      text = top.length ? `Подскажите, какая услуга интересует? Например, ${top.join(", ")}.` : "Цену уточнит администратор. Оставить заявку?";
-      state.failedAttempts += sv ? 0 : 1;
+      if (ctx.mode === "demo") {
+        text = `Точной цены по этому запросу нет в демонстрационных данных. Рассчитать её я не могу.${top.length ? ` Могу показать цены на: ${top.join(", ")}.` : ""}`;
+        state.wantsLead = false;
+        state.fields.service = undefined;
+      } else {
+        text = top.length ? `Подскажите, какая услуга интересует? Например, ${top.join(", ")}.` : "Цену уточнит администратор. Оставить заявку?";
+        state.failedAttempts += 1;
+      }
     }
   } else if (RX.hours.test(message)) {
     call("get_hours", { branch: s.branches[0]?.name ?? "" }, s.branches[0]?.hours);
@@ -238,7 +249,10 @@ export function respondOffline(s: KbSnapshot, message: string, prev: DialogState
   // Сбор заявки: обязательные поля по анкете, минимум — телефон
   if (state.wantsLead && !state.leadCreated && !handoff && text === "") {
     const required = s.client.required.map((x) => x.toLowerCase());
-    if (!state.fields.name && required.some((r) => r.includes("имя"))) text = "Как к вам обращаться?";
+    if (!state.fields.name && required.some((r) => r.includes("имя"))) {
+      state.awaitingName = true;
+      text = "Как к вам обращаться?";
+    }
     else if (!state.fields.phone) text = "Подскажите номер телефона для связи.";
     else if (!state.fields.service && s.services.length) text = "На какую услугу вас записать?";
     else if (!state.fields.preferred_time) text = "Когда вам удобно приехать?";

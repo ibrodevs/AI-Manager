@@ -33,7 +33,7 @@ export type SendFn = (input: { conversationId?: string; message: string; channel
 
 export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint }: {
   greeting: string; autoStart?: boolean; voiceRate?: number; title?: string;
-  engine?: { llm: boolean; model?: string; mock: boolean };
+  engine?: { llm: boolean; model?: string; mock: boolean; pending?: boolean };
   /** Обработчик хода; по умолчанию — серверный диалог кабинета с записью заявки в базу */
   send?: SendFn;
   /** Public demos can describe their own limits instead of promising a CRM write. */
@@ -324,12 +324,12 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
     <div className="flex min-h-0 flex-1 flex-col" data-testid="test-call">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
         <h2 className="min-w-0 flex-1 truncate text-[13px] font-medium">{title ?? t("testAi")}</h2>
-        <Tooltip content={eng.engine === "llm" ? eng.model ?? "" : t("engineOfflineHint")}>
+        {(!engine.pending || lastEngine) && <Tooltip content={eng.engine === "llm" ? eng.model ?? "" : t("engineOfflineHint")}>
           <span data-testid="ai-engine" className={cn("inline-flex h-6 max-w-[62%] shrink-0 items-center gap-1 truncate whitespace-nowrap rounded-full border px-2 text-[11px]", eng.engine === "llm" ? "border-line-strong text-fg-secondary" : "border-warning/40 text-warning")}>
             {eng.engine === "llm" ? <Bot className="size-3" /> : <Cpu className="size-3" />}
             {eng.mock ? t("engineMock") : eng.engine === "llm" ? t("engineLlm", { model: eng.model ?? "LLM" }) : t("engineOffline")}
           </span>
-        </Tooltip>
+        </Tooltip>}
       </div>
       <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">
         {!active ? (

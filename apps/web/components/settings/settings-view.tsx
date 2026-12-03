@@ -130,11 +130,11 @@ function NotificationsTab({ members, prefs }: { members: Member[]; prefs: Record
 function NumbersTab({ numbers, branches }: { numbers: PhoneNumber[]; branches: Branch[] }) {
   const t = useTranslations("settings");
   const te = useTranslations("enums");
-  const ops = t.raw("forwardingOps") as Record<string, string>;
   return (
     <>
       <H>{t("tabs.numbers")}</H>
       <ul className="mb-5 rounded-[10px] border border-line">
+        {numbers.length === 0 && <li className="px-3 py-3 text-[13px] text-fg-muted">Телефонная линия пока не подключена.</li>}
         {numbers.map((n) => (
           <li key={n.id} className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2 text-[13px] last:border-b-0">
             <span className="w-40 tabular-nums">{formatPhone(n.e164)}</span>
@@ -145,7 +145,7 @@ function NumbersTab({ numbers, branches }: { numbers: PhoneNumber[]; branches: B
         ))}
       </ul>
       <H>{t("forwarding")}</H>
-      <ul className="flex flex-col gap-1.5">{Object.entries(ops).map(([k, v]) => <li key={k} className="rounded-[10px] bg-subtle px-3 py-2 font-mono text-xs">{v.replace("{number}", "0312900100")}</li>)}</ul>
+      <p className="text-[13px] text-fg-muted">Сначала нужно подключить SIP-линию и получить сервисный номер для вашей компании. После этого настройте переадресацию у оператора связи и проверьте входящий звонок. До выдачи сервисного номера переадресацию включать нельзя.</p>
     </>
   );
 }

@@ -16,6 +16,14 @@ it("treats spoken numbers and standalone role names as selections, not service q
   expect(isDemoRoleSelection("Другая сфера")).toBe(true);
   expect(isDemoRoleSelection("Сколько стоит стрижка?")).toBe(false);
   expect(isDemoRoleSelection("Что работает?")).toBe(false);
+  expect(isDemoRoleSelection("Добрый день")).toBe(false);
+});
+it("does not invent a price or start a booking for an unknown repair", () => {
+  const r = respondOffline(demoSnapshot("autoservice"), "Рассчитай стоимость капитального ремонта АКПП U760?", initialState(), { channel: "chat", mode: "demo" });
+  expect(r.text).toMatch(/нет в демонстрационных данных/);
+  expect(r.text).not.toMatch(/\d[\d\s]*сом/);
+  expect(r.state.wantsLead).toBe(false);
+  expect(r.toolCalls).not.toContainEqual(expect.objectContaining({ name: "create_lead" }));
 });
 it("medical demo roles have isolated facts and no repair prices", () => {
   for (const role of ["clinic", "dental", "polyclinic"] as const) {

@@ -2,6 +2,10 @@ packages:
   - "apps/*"
   - "packages/*"
   - "eval"
+allowBuilds:
+  '@parcel/watcher': true
+  '@swc/core': true
+  esbuild: true
 onlyBuiltDependencies:
   - esbuild
   - sharp

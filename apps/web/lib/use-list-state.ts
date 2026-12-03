@@ -46,6 +46,6 @@ export function useListState(key: string, builtinViews: SavedView[], initial?: {
 export function matchSearch(q: string, ...fields: (string | undefined | null)[]) {
   const s = q.trim().toLowerCase();
   if (!s) return true;
-  const digits = s.replace(/\D/g, "");
+  const digits = /^[+\d\s().-]+$/.test(s) ? s.replace(/\D/g, "") : "";
   return fields.some((f) => f && (f.toLowerCase().includes(s) || (digits.length >= 3 && f.replace(/\D/g, "").includes(digits))));
 }

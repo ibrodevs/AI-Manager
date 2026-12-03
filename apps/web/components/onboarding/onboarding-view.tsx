@@ -198,12 +198,8 @@ function NumberStep() {
         ))}
       </div>
       {kind === "forward" ? (
-        <ul className="flex flex-col gap-1.5 font-mono text-xs">
-          <li className="rounded-[10px] bg-subtle px-3 py-2">MegaCom: **61*0312900100*11*15#</li>
-          <li className="rounded-[10px] bg-subtle px-3 py-2">O!: **61*0312900100**15#</li>
-          <li className="rounded-[10px] bg-subtle px-3 py-2">Beeline: **61*0312900100**15#</li>
-        </ul>
-      ) : <p className="text-[13px]">Вам будет выделен номер +996 312 900 2XX после модерации.</p>}
+        <p className="text-[13px] text-fg-muted">Для подключения нужен сервисный номер, направленный на SIP-сервер. После его назначения настройте переадресацию у своего оператора связи и проверьте входящий звонок. Пока номер не назначен, переадресацию не включайте.</p>
+      ) : <p className="text-[13px] text-fg-muted">Сервисный номер появится здесь после подключения телефонной линии.</p>}
       <Field label="Режим приёма AI">
         <div className="flex gap-1.5">{(["on", "leads_only"] as const).map((m) => <Button key={m} size="sm" onClick={async () => { await setAiMode(m); toast(ta(m)); }}>{ta(m)}</Button>)}</div>
       </Field>

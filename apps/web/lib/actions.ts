@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import {
-  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, isDemoRoleSelection, DEMO_ROLE_KEYS, type DemoRole,
+  completeness, initialState, missingRequired, respondOffline, type DialogState, type EngineReply, demoSnapshot, detectDemoRole, isDemoRoleSelection, PROMPT_VERSION, type DemoRole,
 } from "@all/dialog";
 import type { AiMode, Faq, Lead, MemberRole, Service, StaffMember } from "@all/types";
 import { requireSession, startMockSession, endSession, type Session } from "./auth";
@@ -61,15 +61,17 @@ function notInMvp() {
 // ───────────── Переключатель AI ─────────────
 const aiMode = z.enum(["on", "leads_only", "all_human", "off"]);
 export async function setAiMode(mode: AiMode) {
-  if (isDjango) return djangoAction("setAiMode", [mode]);
+  if (isDjango) return djangoAction<AiMode>("setAiMode", [mode]);
   return run(async () => {
     const s = await guard("toggle_ai");
     const m = aiMode.parse(mode);
-    if (isSupabase) { await sbm.setAiMode(s, m); revalidatePath("/app", "layout"); return; }
+    if (!isSupabase && (m === "on" || m === "leads_only")) throw new UserError("Реальная телефония недоступна в локальном демо.");
+    if (isSupabase) { await sbm.setAiMode(s, m); revalidatePath("/app", "layout"); return m; }
     const before = db.company.aiMode;
     setAiModeInternal(m);
     audit(s, "ai_mode", "Компания", `${before} → ${m}`);
     revalidatePath("/app", "layout");
+    return m;
   });
 }
 
@@ -214,13 +216,14 @@ export async function markCallback(id: string) {
 }
 
 // ───────────── Контакты ─────────────
-const contactPatch = z.object({ name: z.string().trim().max(100).optional(), phone: z.string().optional(), notes: z.string().max(2000).optional(), tags: z.array(z.string().max(30)).max(20).optional() });
+const contactPatch = z.object({ name: z.string().trim().min(1).max(100).optional(), phone: z.string().optional(), organization: z.string().trim().max(160).optional(), channels: z.array(z.enum(["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"])).min(1).max(6).optional(), notes: z.string().max(2000).optional(), tags: z.array(z.string().max(30)).max(20).optional() });
 export async function updateContact(id: string, patch: z.input<typeof contactPatch>) {
   if (isDjango) return djangoAction<Contact>("updateContact", [id, patch]);
   return run(async () => {
     const s = await guard("edit_leads");
     const p = contactPatch.parse(patch);
     if (isSupabase) {
+      if (p.organization !== undefined || p.channels !== undefined) throw new UserError("Эти поля доступны только в Django.");
       if (p.phone !== undefined) { const e = toE164(p.phone); if (!e) throw new UserError("Телефон указан неверно."); p.phone = e; }
       return sbm.updateContact(s, z.string().uuid().parse(id), p);
     }
@@ -238,16 +241,32 @@ export async function updateContact(id: string, patch: z.input<typeof contactPat
   });
 }
 
-export async function createContact(input: { name?: string; phone: string }) {
-  if (isDjango) return djangoAction<Contact>("createContact", [input]);
+const createContactSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  phone: z.string().trim().min(1).max(40),
+  organization: z.string().trim().max(160).optional(),
+  channels: z.array(z.enum(["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"])).min(1).max(6).default(["phone"]),
+});
+export async function createContact(input: z.input<typeof createContactSchema>): Promise<Result<Contact>> {
   return run(async () => {
     const s = await guard("edit_leads");
-    const e = toE164(z.string().parse(input.phone));
+    const v = createContactSchema.parse(input);
+    const e = toE164(v.phone);
     if (!e) throw new UserError("Телефон указан неверно. Пример: +996 555 123 456");
-    if (isSupabase) return sbm.createContact(s, e, z.string().trim().max(100).optional().parse(input.name));
+    if (isDjango) {
+      const result = await djangoAction<Contact>("createContact", [{ ...v, phone: e }]);
+      if (!result.ok) throw new UserError(result.error);
+      if (!result.data) throw new UserError("Сервер не вернул созданный контакт.");
+      return result.data;
+    }
+    if (isSupabase) {
+      if (v.organization || v.channels.length !== 1 || v.channels[0] !== "phone")
+        throw new UserError("Эти поля доступны только в Django.");
+      return sbm.createContact(s, e, v.name);
+    }
     const dupe = db.contacts.find((x) => x.phone === e);
-    if (dupe) return dupe;
-    const c = { id: `ct_${rid()}`, phone: e, name: input.name?.trim() || undefined, channels: ["phone"], tags: [], lastSeenAt: new Date().toISOString(), interactionsCount: 0, createdAt: new Date().toISOString() };
+    if (dupe) throw new UserError("Контакт с таким номером уже существует.");
+    const c = { id: `ct_${rid()}`, phone: e, name: v.name, organization: v.organization, channels: [...new Set(v.channels)], tags: [], lastSeenAt: new Date().toISOString(), interactionsCount: 0, createdAt: new Date().toISOString() };
     db.contacts.unshift(c);
     return c;
   });
@@ -556,7 +575,7 @@ export async function assistantMessage(input: z.input<typeof turnSchema>): Promi
 
 /** Демо-линия в браузере (фаза 0): без входа, по снимку демо-роли, с ограничителем по IP */
 const demoHits = new Map<string, { n: number; at: number }>();
-export async function demoChat(message: string, state?: DialogState, role: DemoRole = "autoservice"): Promise<Result<EngineReply>> {
+export async function demoChat(message: string, state?: DialogState, role?: DemoRole): Promise<Result<EngineReply>> {
   return run(async () => {
     const { headers } = await import("next/headers");
     const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
@@ -567,7 +586,15 @@ export async function demoChat(message: string, state?: DialogState, role: DemoR
     const text = z.string().trim().min(1).max(500).parse(message);
     const nextRole = detectDemoRole(text);
     const switchRole = !!nextRole && isDemoRoleSelection(text);
-    const snapshot = demoSnapshot(switchRole ? nextRole : z.enum(DEMO_ROLE_KEYS).parse(role));
+    const selectedRole = switchRole ? nextRole : role;
+    if (!selectedRole) {
+      const hello = /^(?:здравствуйте|здравствуй|добрый\s+(?:день|вечер|утро)|привет)[!.\s]*$/i.test(text) ? "Добрый день! " : "";
+      return {
+        text: `${hello}Сначала выберите сферу: 1 — автосервис, 2 — клиника, 3 — салон, 4 — стоматология, 5 — поликлиника, 6 — другая сфера. После этого я отвечу по демонстрационным данным.`,
+        state: initialState(), toolCalls: [], sources: [], guard: [], promptVersion: PROMPT_VERSION,
+      };
+    }
+    const snapshot = demoSnapshot(selectedRole);
     // The lead tool only simulates a result here; this public action never writes to CRM.
     const r = respondOffline(snapshot, text, switchRole ? initialState() : state ?? initialState(), { channel: "voice", mode: "demo", phase: "1a" });
     if (switchRole) {

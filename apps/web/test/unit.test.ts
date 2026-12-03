@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { can, seesOnlyOwn } from "@/lib/permissions";
 import { formatDuration, formatMoney, toE164, plural, leadEventStatus } from "@/lib/format";
+import { matchSearch } from "@/lib/use-list-state";
 import ru from "@/messages/ru.json";
 
 describe("права (раздел 05)", () => {
@@ -30,6 +31,15 @@ describe("форматы", () => {
   });
   it("длительность", () => expect(formatDuration(125)).toBe("02:05"));
   it("склонение", () => expect(plural(3, "минута", "минуты", "минут")).toBe("минуты"));
+});
+
+describe("поиск в списках", () => {
+  it("не принимает цифры в запросе с названием за совпадение в имени", () => {
+    expect(matchSearch("QA Компания 03.12", "QA Контакт 03.12", "+1 202 555 0198", "")).toBe(false);
+  });
+  it("ищет телефон независимо от пробелов и скобок", () => {
+    expect(matchSearch("+1 (202) 555-0198", "+12025550198")).toBe(true);
+  });
 });
 
 describe("i18n", () => {
