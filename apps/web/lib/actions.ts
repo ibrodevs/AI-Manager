@@ -970,7 +970,8 @@ const credentials = z.object({ email: z.string().trim().toLowerCase().email().ma
 export async function loginWithPassword(input: z.input<typeof credentials>): Promise<Result<{ next: string; mfaRequired?: boolean; setupSecret?: string }>> {
   return run(async () => {
     if (isDjango) {
-      const r = await djangoFetch<{ token?: string; mfaRequired?: boolean; setupSecret?: string }>("/auth/login/", { method: "POST", body: JSON.stringify(credentials.parse(input)) });
+      // Free staging backends can take around a minute to wake after inactivity.
+      const r = await djangoFetch<{ token?: string; mfaRequired?: boolean; setupSecret?: string }>("/auth/login/", { method: "POST", body: JSON.stringify(credentials.parse(input)), timeoutMs: 75_000 });
       if (r.mfaRequired) return { next: "/login", mfaRequired: true, setupSecret: r.setupSecret };
       if (!r.token) throw new UserError("Не удалось войти.");
       (await cookies()).set(DJANGO_COOKIE, r.token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 12 * 3600 });
