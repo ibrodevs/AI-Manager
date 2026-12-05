@@ -113,5 +113,6 @@ export const DEFAULT_ASSISTANT: AssistantSettings = {
   greeting: "Здравствуйте! Я виртуальный помощник компании. Чем помочь?",
   farewell: "Спасибо за обращение, хорошего дня!", mode: "consult",
   handoffRules: "", handoffQueue: [], handoffTimeoutS: 20,
+  salesScript: "",
   noAnswerPhrase: "Сейчас все заняты. Я создала заявку, вам перезвонят.", maxCallMinutes: 10, onLimit: "leads_only",
 };
