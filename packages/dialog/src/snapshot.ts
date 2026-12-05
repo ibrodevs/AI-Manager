@@ -1,5 +1,6 @@
 import type { Currency, PriceType, Weekday } from "@all/types";
 import { BLOCKS, type FieldValues } from "./questionnaire";
+import { parseLanguages } from "./languages";
 
 /** Неизменяемый снимок опубликованной анкеты. Его держат в памяти голос и чаты. */
 export interface KbSnapshot {
@@ -77,7 +78,7 @@ export function buildSnapshot(input: SnapshotInput): KbSnapshot {
       address: str(f["style.address"]) === "name" ? "Обращайся по имени, если клиент его назвал" : "Обращайся на «вы»",
       tone: str(f["style.tone"]) || "friendly",
       words: list(f["style.words"]),
-      languages: list(f["style.languages"]).length ? list(f["style.languages"]) : ["ru"],
+      languages: parseLanguages(f["style.languages"]).length ? parseLanguages(f["style.languages"]) : ["ru"],
     },
     client: { required: list(f["client.required"]), never: list(f["client.never"]) },
     objections,

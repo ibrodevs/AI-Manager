@@ -42,6 +42,19 @@ test("анкета: тестовый чат отвечает по чернови
   await expect(page.getByText("виртуальный помощник", { exact: false }).last()).toBeVisible();
 });
 
+test("анкета: выбор языков остаётся после перезагрузки", async ({ page }) => {
+  await login(page);
+  await page.goto("/app/knowledge");
+  await page.getByRole("navigation", { name: "Блоки" }).getByRole("button", { name: /Манера речи/ }).click();
+  const languages = page.getByRole("group", { name: "Языки" });
+  await expect(languages.getByRole("checkbox", { name: "Русский" })).toBeChecked();
+  await languages.getByRole("checkbox", { name: "Кыргызский" }).check();
+  await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("navigation", { name: "Блоки" }).getByRole("button", { name: /Манера речи/ }).click();
+  await expect(page.getByRole("group", { name: "Языки" }).getByRole("checkbox", { name: "Кыргызский" })).toBeChecked();
+});
+
 test("заявки: «Взять» прямо с карточки канбана, без открытия", async ({ page }) => {
   await login(page);
   await page.goto("/app/leads");
