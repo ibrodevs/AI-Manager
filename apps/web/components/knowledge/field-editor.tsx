@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useTranslations } from "next-intl";
 import { Input, Select, Textarea, Tooltip, cn } from "@all/ui";
-import type { FieldDef } from "@all/dialog";
+import { LANGUAGE_OPTIONS, parseLanguages, type FieldDef } from "@all/dialog";
 import type { Weekday } from "@all/types";
 
 /** Поле анкеты: подпись, уровень О/Р/Д, источник автозаполнения, подсказка «Что указать» и пример */
@@ -22,7 +22,21 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
       </div>
       {def.kind === "text" && <Input id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
       {def.kind === "phones" && <Input id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
-      {(def.kind === "textarea" || def.kind === "list") && (
+      {def.key === "style.languages" ? (
+        <div id={id} role="group" aria-label={def.label} className="flex flex-wrap gap-2">
+          {[
+            ...LANGUAGE_OPTIONS,
+            ...parseLanguages(value).filter((code) => !LANGUAGE_OPTIONS.some((option) => option.code === code)).map((code) => ({ code, label: `${code} (из прежней анкеты)` })),
+          ].map(({ code, label }) => {
+            const selected = parseLanguages(value);
+            return <label key={code} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm", selected.includes(code) && "bg-active text-fg", disabled && "cursor-not-allowed opacity-60")}>
+              <input type="checkbox" value={code} disabled={disabled} checked={selected.includes(code)} onChange={(event) => onChange(event.target.checked ? [...selected, code] : selected.filter((item) => item !== code))} />
+              {label}
+            </label>;
+          })}
+        </div>
+      ) : null}
+      {(def.kind === "textarea" || (def.kind === "list" && def.key !== "style.languages")) && (
         <Textarea id={id} disabled={disabled} rows={def.kind === "list" ? 3 : 3} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.kind === "list" ? `${t("listPh")}${def.example ? `\n${def.example}` : ""}` : def.example} />
       )}
       {def.kind === "select" && (
