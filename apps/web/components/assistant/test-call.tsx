@@ -52,6 +52,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
   const conv = React.useRef<string | undefined>(undefined);
   const rec = React.useRef<Recognition | null>(null);
   const voiceOn = React.useRef(false);
+  const micRequestId = React.useRef(0);
+  const micPermissionPending = React.useRef(false);
   const busy = React.useRef(false);
   const sessionKey = React.useRef(0);
   const speechKey = React.useRef(0);
@@ -199,15 +201,25 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
     const W = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
     const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition;
     if (!Ctor) { setMic("unsupported"); return false; }
+    if (!navigator.mediaDevices?.getUserMedia) { setMic("unsupported"); return false; }
+    const requestId = ++micRequestId.current;
+    micPermissionPending.current = true;
+    setMic("starting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((tr) => tr.stop());
+      // A permission response may arrive after the call was ended or restarted.
+      if (requestId !== micRequestId.current) return false;
     } catch (e) {
+      if (requestId !== micRequestId.current) return false;
       const name = e instanceof DOMException ? e.name : "";
       setMic(name === "NotFoundError" || name === "OverconstrainedError" ? "missing" : "denied");
       return false;
+    } finally {
+      if (requestId === micRequestId.current) micPermissionPending.current = false;
     }
-    const r = new Ctor();
+    let r: Recognition;
+    try { r = new Ctor(); } catch { setMic("error"); return false; }
     r.lang = "ru-RU"; r.continuous = true; r.interimResults = true;
     const markListening = () => {
       if (voiceOn.current && rec.current === r && phaseRef.current === "idle") setMic("listening");
@@ -261,6 +273,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
   const start = React.useCallback(async (withVoice: boolean) => {
     sessionKey.current++;
     speechKey.current++;
+    micRequestId.current++;
+    micPermissionPending.current = false;
     busy.current = false;
     expectingPhone.current = false;
     clearVoiceBuffer();
@@ -275,6 +289,12 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
   }, [greeting, startRecognition, speak, clearVoiceBuffer, setCallPhase]);
 
   const toggleMic = async () => {
+    if (micPermissionPending.current) {
+      micRequestId.current++;
+      micPermissionPending.current = false;
+      setMic("off");
+      return;
+    }
     if (voiceOn.current) {
       voiceOn.current = false;
       speechKey.current++;
@@ -292,6 +312,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
   const stop = () => {
     sessionKey.current++;
     speechKey.current++;
+    micRequestId.current++;
+    micPermissionPending.current = false;
     busy.current = false;
     voiceOn.current = false;
     expectingPhone.current = false;
@@ -307,6 +329,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
   React.useEffect(() => () => {
     sessionKey.current++;
     speechKey.current++;
+    micRequestId.current++;
     voiceOn.current = false;
     clearSpeechTimer();
     if (restartTimer.current) clearTimeout(restartTimer.current);

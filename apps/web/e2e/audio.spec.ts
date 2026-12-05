@@ -39,6 +39,37 @@ test("public demos expose their availability and fit mobile", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
+test("public voice demo shows pending microphone permission and ignores a late grant", async ({ page }) => {
+  await page.addInitScript(() => {
+    class MockRecognition {
+      lang = ""; continuous = false; interimResults = false;
+      onstart = null; onaudiostart = null; onresult = null; onend = null; onerror = null;
+      start() { throw new Error("Cancelled microphone request must not start recognition"); }
+      stop() {} abort() {}
+    }
+    const w = window as typeof window & {
+      SpeechRecognition: typeof MockRecognition;
+      __resolveMic?: (stream: { getTracks: () => { stop: () => void }[] }) => void;
+    };
+    w.SpeechRecognition = MockRecognition;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: () => new Promise((resolve) => { w.__resolveMic = resolve; }) },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Открыть браузерное демо" }).click();
+  await page.getByRole("button", { name: "Начать голосовой разговор" }).click();
+  await expect(page.getByText("Подключаю микрофон…")).toBeVisible();
+  await page.getByRole("button", { name: "Выключить микрофон" }).click();
+  await page.evaluate(() => {
+    (window as typeof window & { __resolveMic: (stream: { getTracks: () => { stop: () => void }[] }) => void })
+      .__resolveMic({ getTracks: () => [{ stop() {} }] });
+  });
+  await expect(page.getByRole("button", { name: "Включить микрофон" })).toBeVisible();
+  await expect(page.getByText("Подключаю микрофон…")).toHaveCount(0);
+});
+
 test("native decoder drives time, pause, seek, speed, exclusivity and completion", async ({ page }) => {
   await page.route("**/e2e-audio.wav", (route) => {
     const wav = tone();
