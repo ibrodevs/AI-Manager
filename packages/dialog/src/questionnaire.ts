@@ -122,7 +122,7 @@ export const BLOCKS: BlockDef[] = [
       { key: "style.address", label: "Обращение", level: "recommended", kind: "select", hint: "На «вы» или по имени", options: ["vy", "name"] },
       { key: "style.tone", label: "Тон", level: "recommended", kind: "select", hint: "Как звучит ассистент", options: ["friendly", "business", "warm"] },
       { key: "style.words", label: "Слова компании", level: "optional", kind: "list", hint: "Как вы называете свои услуги" },
-      { key: "style.languages", label: "Языки", level: "required", kind: "list", hint: "Выберите один или несколько языков общения" },
+      { key: "style.languages", label: "Языки", level: "required", kind: "list", hint: "ru, ky, kk", example: "ru" },
       { key: "style.chat", label: "Стиль в чатах", level: "optional", kind: "text", hint: "Длина, эмодзи" },
     ],
   },

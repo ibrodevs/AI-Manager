@@ -46,7 +46,7 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
         </Select>
       )}
       {def.kind === "hours" && <HoursEditor id={id} value={(value as Record<Weekday, [string, string][]>) ?? {}} onChange={onChange} disabled={disabled} />}
-      <p className="text-xs leading-4 text-fg-faint">{def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-muted">{def.example}</span></> : null}</p>
+      <p className="text-xs leading-4 text-fg-faint">{def.key === "style.languages" ? "Выберите один или несколько языков общения" : def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-muted">{def.example}</span></> : null}</p>
     </div>
   );
 }
