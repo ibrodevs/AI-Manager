@@ -93,6 +93,15 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
             </section>
 
             <section className={section}>
+              <h2 className={h}>{t("salesScript")}</h2>
+              <p className="text-xs text-fg-muted">{t("salesScriptHint")}</p>
+              <Field label={t("salesScriptText")}>
+                <Textarea rows={6} maxLength={2000} value={s.salesScript ?? ""} placeholder={t("salesScriptPlaceholder")} onChange={(e) => set("salesScript", e.target.value)} />
+              </Field>
+              <p className="text-xs text-fg-faint">{(s.salesScript ?? "").length}/2000</p>
+            </section>
+
+            <section className={section}>
               <h2 className={h}>{t("mode")}</h2>
               <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
                 {(["leads", "consult", "booking", "semi"] as const).map((m) => {
