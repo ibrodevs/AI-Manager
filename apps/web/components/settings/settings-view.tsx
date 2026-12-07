@@ -170,16 +170,16 @@ function NumbersTab({ numbers, branches, canManage }: { numbers: PhoneNumber[]; 
         <table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="border-b border-line text-fg-muted"><th className="p-3">Номер</th><th className="p-3">Оператор / филиал</th><th className="p-3">Состояние и переадресация</th><th className="p-3">Действия</th></tr></thead><tbody>
           {numbers.length === 0 && <tr><td colSpan={4} className="p-4 text-fg-muted">Номеров пока нет. Добавьте номер, чтобы начать настройку линии.</td></tr>}
           {numbers.map((n) => {
-            const missing = [!n.operator && "оператор", !n.forwardingDestination && "номер назначения", !n.trunkConfigured && "SIP-линия"].filter(Boolean);
+            const missing = [!n.operator && "оператор", !n.forwardingDestination && "номер назначения", !n.trunkConfigured && "SIP-линия", !n.forwardingCommand && "подтверждённая команда оператора"].filter(Boolean);
             return <tr key={n.id} className="border-b border-line last:border-b-0 align-top"><td className="p-3 tabular-nums">{formatPhone(n.e164)}</td>
               <td className="p-3">{n.operator || "Не указан"}<br /><span className="text-fg-muted">{branches.find((b) => b.id === n.branchId)?.name || "Без филиала"}</span></td>
               <td className="p-3"><Pill tone={n.connectionStatus === "verified" ? "success" : "neutral"}>{n.connectionStatus === "verified" ? "Подключение проверено" : n.connectionStatus === "pending" ? "Настройка ожидается" : "Номер добавлен"}</Pill>
-                <p className="mt-2 text-xs text-fg-muted">{missing.length ? `Для переадресации нужны: ${missing.join(", ")}.` : `Номер назначения: ${n.forwardingDestination}. Уточните команду переадресации у оператора и сделайте входящий тестовый звонок.`}</p>
+                <p className="mt-2 text-xs text-fg-muted">{missing.length ? `Для переадресации нужны: ${missing.join(", ")}.` : `Номер назначения: ${n.forwardingDestination}. Команда: ${n.forwardingCommand}. Введите её на вашем телефоне и проверьте входящий звонок.`}</p>
               </td><td className="p-3">{canManage && <div className="flex gap-2"><Button type="button" size="sm" onClick={() => { setEditing(n.id); setPhone(n.e164); setOperator(n.operator ?? ""); setBranchId(n.branchId ?? ""); setError(""); }}>Изменить</Button><Button type="button" size="sm" disabled={busy} onClick={() => void remove(n.id)}>Удалить</Button></div>}</td></tr>;
           })}
         </tbody></table>
       </div>
-      <p className="text-sm text-fg-muted">Добавление номера не подключает телефонию. Администратор телефонии должен выдать подтверждённый номер назначения, настроить SIP/Asterisk и проверить входящий звонок. Команда оператора появится только после подтверждения её формата для выбранного оператора.</p>
+      <p className="text-sm text-fg-muted">Добавление номера не подключает телефонию. Администратор телефонии должен выдать номер назначения, настроить SIP/Asterisk и подтвердить формат команды у оператора. После настройки проверьте входящий звонок.</p>
     </>
   );
 }

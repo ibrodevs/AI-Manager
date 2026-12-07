@@ -10,6 +10,7 @@ export interface PhoneNumber {
   e164: string;
   operator?: string;
   forwardingDestination?: string;
+  forwardingCommand?: string | null;
   trunkConfigured?: boolean;
   connectionStatus?: "added" | "pending" | "verified";
   branchId?: string;
