@@ -26,6 +26,8 @@ jobs:
       DEMO_ENVIRONMENT: '0'
       PROVISION_PASSWORD: local-e2e-password-only
       E2E_MODE: django
+      # Browser automation runs many pages back-to-back; production keeps 600/min.
+      API_READ_RATE: '6000/minute'
       E2E_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +35,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 55953bd36cabbaa8ef9ce301ac702e0f7c17efd8
+          ref: 54148c0c1863d900caa18cf7b09813d5d7340bcf
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
