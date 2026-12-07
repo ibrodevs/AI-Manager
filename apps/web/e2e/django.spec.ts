@@ -265,8 +265,8 @@ test("Django: accountant UI and API cannot access CRM", async ({ browser, reques
 
 test("Django: logout revokes the backend session and cabinet access", async ({ page, request, context }) => {
   await page.goto("/app");
-  const session = await (await request.get(`${backend}/auth/session/`, { headers: { Authorization: `Bearer ${token}` } })).json();
-  await page.getByRole("button").filter({ hasText: session.member.name }).click();
+  await expect(page.getByRole("button", { name: /Демо Владелец/ })).toBeVisible();
+  await page.getByRole("button", { name: /Демо Владелец/ }).click();
   await page.getByRole("menuitem", { name: "Выйти", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect((await context.cookies()).some((c) => c.name === "all_django_session")).toBeFalsy();
