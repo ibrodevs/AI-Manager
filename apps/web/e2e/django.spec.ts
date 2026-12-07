@@ -34,6 +34,30 @@ test("Django: password + required TOTP enrolment, session survives reload", asyn
   cookies = await context.cookies(); token = cookies.find((c) => c.name === "all_django_session")!.value;
 });
 test.beforeEach(async ({ context }) => { if (cookies.length) await context.addCookies(cookies); });
+test("Django: owner manages a number and reload keeps its unverified state", async ({ page }) => {
+  const phone = `+996555${String(Date.now() % 1_000_000).padStart(6, "0")}`;
+  await page.goto("/app/settings/numbers");
+  await page.getByRole("textbox", { name: "Номер (международный формат)" }).fill(phone);
+  await page.getByRole("textbox", { name: "Оператор" }).fill("E2E operator");
+  await page.getByRole("button", { name: "Добавить номер" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "E2E operator" })).toContainText("Номер добавлен");
+  await page.reload();
+  const row = page.getByRole("row").filter({ hasText: "E2E operator" });
+  await expect(row).toContainText("номер назначения");
+  await expect(row).toContainText("SIP-линия");
+  await row.getByRole("button", { name: "Изменить" }).click();
+  await page.getByRole("textbox", { name: "Оператор" }).fill("E2E updated");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "E2E updated" })).toBeVisible();
+  await page.reload();
+  const updated = page.getByRole("row").filter({ hasText: "E2E updated" });
+  await expect(updated).toContainText("Номер добавлен");
+  page.once("dialog", (dialog) => dialog.accept());
+  await updated.getByRole("button", { name: "Удалить" }).click();
+  await expect(updated).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: "E2E updated" })).toHaveCount(0);
+});
 test("Django: integrations show verified status and requirements on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app/integrations");
