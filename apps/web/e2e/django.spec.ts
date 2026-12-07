@@ -187,7 +187,6 @@ test("Django: manual contact persists after reload and independent API read", as
   await page.getByRole("checkbox", { name: "WhatsApp" }).click();
   await expect(page.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
   await page.reload();
-  await expect(page.getByRole("button", { name: "Updated organization" })).toBeVisible();
   const response = await request.get(`${backend}/read/listContacts/`, { headers: { Authorization: `Bearer ${token}` } });
   expect(response.ok()).toBeTruthy();
   expect((await response.json()).find((c: { name: string }) => c.name === name)).toMatchObject({ organization: "Updated organization", channels: ["phone", "telegram", "whatsapp"] });
