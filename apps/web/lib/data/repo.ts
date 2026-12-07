@@ -70,7 +70,7 @@ export const getPlans = (s: Session) => isDjango ? djangoRead<ReturnType<typeof 
 
 export const getInvoices = (s: Session) => isDjango ? djangoRead<ReturnType<typeof mock.getInvoices>>("getInvoices") : Promise.resolve(mock.getInvoices());
 
-export const getIntegrations = (s: Session) => isDjango ? djangoRead<ReturnType<typeof mock.getIntegrations>>("getIntegrations") : Promise.resolve(mock.getIntegrations());
+export const getIntegrations = (s: Session) => isDjango ? djangoRead<ReturnType<typeof mock.getIntegrations>>("getIntegrations") : Promise.resolve(mock.getIntegrations().map((item) => ({ ...item, status: "not_implemented" as const, lastSyncAt: undefined, errors24h: 0 })));
 
 export const getNotificationPrefs = (s: Session) => isDjango ? djangoRead<ReturnType<typeof mock.getNotificationPrefs>>("getNotificationPrefs") : Promise.resolve(mock.getNotificationPrefs());
 

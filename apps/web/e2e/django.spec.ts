@@ -34,6 +34,16 @@ test("Django: password + required TOTP enrolment, session survives reload", asyn
   cookies = await context.cookies(); token = cookies.find((c) => c.name === "all_django_session")!.value;
 });
 test.beforeEach(async ({ context }) => { if (cookies.length) await context.addCookies(cookies); });
+test("Django: integrations show verified status and requirements on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app/integrations");
+  await expect(page.getByText("Ещё не реализована", { exact: true })).toHaveCount(12);
+  await expect(page.getByRole("button", { name: "Подключить" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Подробнее" }).first().click();
+  await expect(page.getByRole("dialog")).toContainText("токена на сервере");
+  await expect(page.getByRole("dialog")).toContainText("Данные не передаются");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
 test("Django: create lead in UI, reload, verify via independent REST read", async ({ page, request }) => {
   await page.goto("/app/leads?create=1");
   const title = `Django UI ${run}`;
