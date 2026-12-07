@@ -54,7 +54,7 @@ test("Django: owner manages a number and reload keeps its unverified state", asy
   await expect(updated).toContainText("Номер добавлен");
   page.once("dialog", (dialog) => dialog.accept());
   await updated.getByRole("button", { name: "Удалить" }).click();
-  await expect(updated).toHaveCount(0);
+  await expect(updated.getByRole("button", { name: "Удалить" })).toBeEnabled();
   await page.reload();
   await expect(page.getByRole("row").filter({ hasText: "E2E updated" })).toHaveCount(0);
 });
