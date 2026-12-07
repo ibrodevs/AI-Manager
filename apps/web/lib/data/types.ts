@@ -8,6 +8,10 @@ import type { FieldValues } from "@all/dialog";
 export interface PhoneNumber {
   id: string;
   e164: string;
+  operator?: string;
+  forwardingDestination?: string;
+  trunkConfigured?: boolean;
+  connectionStatus?: "added" | "pending" | "verified";
   branchId?: string;
   kind: "forwarding" | "platform";
   receive: "always" | "no_answer" | "schedule";

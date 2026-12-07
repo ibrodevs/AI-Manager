@@ -683,7 +683,17 @@ export async function updateAssistant(patch: z.input<typeof assistantSchema>) {
   });
 }
 
-export async function updateNumber(id: string, patch: { receive?: "always" | "no_answer" | "schedule"; noAnswerSeconds?: number }) {
+export async function createNumber(input: { e164: string; operator?: string; branchId?: string | null }) {
+  if (isDjango) return djangoAction("createNumber", [input]);
+  return run(async () => { notInMvp(); });
+}
+
+export async function deleteNumber(id: string) {
+  if (isDjango) return djangoAction("deleteNumber", [id]);
+  return run(async () => { notInMvp(); });
+}
+
+export async function updateNumber(id: string, patch: { e164?: string; operator?: string; branchId?: string | null; receive?: "always" | "no_answer" | "schedule"; noAnswerSeconds?: number }) {
   if (isDjango) return djangoAction("updateNumber", [id, patch]);
   return run(async () => {
     notInMvp();

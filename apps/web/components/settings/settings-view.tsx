@@ -7,7 +7,7 @@ import { Copy, KeyRound, ShieldCheck, Trash2, Download, Lock } from "lucide-reac
 import { Button, ConfirmDialog, Field, Input, PageHeader, Pill, Select, cn, toast } from "@all/ui";
 import type { AuditEntry, Branch, Company, Member } from "@all/types";
 import type { ApiKey, NotificationPref, PhoneNumber } from "@/lib/data/types";
-import { createApiKey, eraseByPhone, requestExport, revokeApiKey, setLocale, setNotificationPref, updateCompany } from "@/lib/actions";
+import { createApiKey, createNumber, deleteNumber, updateNumber, eraseByPhone, requestExport, revokeApiKey, setLocale, setNotificationPref, updateCompany } from "@/lib/actions";
 import { formatDateTime, formatPhone } from "@/lib/format";
 
 import { SessionList, type SessionItem } from "./session-list";
@@ -38,7 +38,7 @@ export function SettingsView(p: Props) {
             {p.tab === "company" && <CompanyTab {...p} />}
             {p.tab === "branches" && <BranchesTab branches={p.branches} />}
             {p.tab === "notifications" && <NotificationsTab members={p.isOwner ? p.members.filter((m) => !m.disabledAt) : [p.me]} prefs={p.prefs} />}
-            {p.tab === "numbers" && <NumbersTab numbers={p.numbers} branches={p.branches} />}
+            {p.tab === "numbers" && <NumbersTab numbers={p.numbers} branches={p.branches} canManage={p.me.role === "owner" || (p.me.role === "admin" && p.me.permissions?.integrations === true)} />}
             {p.tab === "api" && <ApiTab keys={p.apiKeys} canManage={p.isOwner} />}
             {p.tab === "webhooks" && <Locked text={t("webhooksPhase")} />}
             {p.tab === "data" && <DataTab canManage={p.isOwner} />}
@@ -128,25 +128,58 @@ function NotificationsTab({ members, prefs }: { members: Member[]; prefs: Record
   );
 }
 
-function NumbersTab({ numbers, branches }: { numbers: PhoneNumber[]; branches: Branch[] }) {
+function NumbersTab({ numbers, branches, canManage }: { numbers: PhoneNumber[]; branches: Branch[]; canManage: boolean }) {
   const t = useTranslations("settings");
-  const te = useTranslations("enums");
+  const router = useRouter();
+  const [phone, setPhone] = React.useState("");
+  const [operator, setOperator] = React.useState("");
+  const [branchId, setBranchId] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const [error, setError] = React.useState("");
+  async function submit(id?: string) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    const payload = { e164: phone.trim(), operator: operator.trim(), branchId: branchId || null };
+    const result = id ? await updateNumber(id, payload) : await createNumber(payload);
+    setBusy(false);
+    if (!result.ok) { setError(result.error); return; }
+    setPhone(""); setOperator(""); setBranchId(""); setEditing(null);
+    router.refresh();
+  }
+  async function remove(id: string) {
+    if (busy || !window.confirm("Удалить номер?")) return;
+    setBusy(true);
+    const result = await deleteNumber(id);
+    setBusy(false);
+    if (!result.ok) { setError(result.error); return; }
+    router.refresh();
+  }
   return (
     <>
       <H>{t("tabs.numbers")}</H>
-      <ul className="mb-5 rounded-[10px] border border-line">
-        {numbers.length === 0 && <li className="px-3 py-3 text-[13px] text-fg-muted">Телефонная линия пока не подключена.</li>}
-        {numbers.map((n) => (
-          <li key={n.id} className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2 text-[13px] last:border-b-0">
-            <span className="w-40 tabular-nums">{formatPhone(n.e164)}</span>
-            <span className="text-fg-muted">{branches.find((b) => b.id === n.branchId)?.name}</span>
-            <Pill>{n.kind === "platform" ? "номер платформы" : "переадресация"}</Pill>
-            <span className="ml-auto text-xs text-fg-muted">{te(`receive.${n.receive}`)}{n.receive === "no_answer" ? ` · ${n.noAnswerSeconds} с` : ""} · линий: {n.lines}</span>
-          </li>
-        ))}
-      </ul>
-      <H>{t("forwarding")}</H>
-      <p className="text-[13px] text-fg-muted">Сначала нужно подключить SIP-линию и получить сервисный номер для вашей компании. После этого настройте переадресацию у оператора связи и проверьте входящий звонок. До выдачи сервисного номера переадресацию включать нельзя.</p>
+      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
+      {canManage && <form className="mb-5 grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void submit(editing ?? undefined); }}>
+        <Field label="Номер (международный формат)"><Input aria-label="Номер (международный формат)" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996555123456" required /></Field>
+        <Field label="Оператор"><Input aria-label="Оператор" value={operator} onChange={(e) => setOperator(e.target.value)} placeholder="Название оператора" /></Field>
+        <Field label="Филиал"><Select aria-label="Филиал" value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">Без филиала</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
+        <div className="flex items-end gap-2"><Button variant="primary" disabled={busy}>{busy ? "Сохранение…" : editing ? "Сохранить" : "Добавить номер"}</Button>{editing && <Button type="button" onClick={() => { setEditing(null); setPhone(""); setOperator(""); setBranchId(""); }}>Отмена</Button>}</div>
+      </form>}
+      <div className="mb-5 overflow-x-auto rounded-[10px] border border-line">
+        <table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="border-b border-line text-fg-muted"><th className="p-3">Номер</th><th className="p-3">Оператор / филиал</th><th className="p-3">Состояние и переадресация</th><th className="p-3">Действия</th></tr></thead><tbody>
+          {numbers.length === 0 && <tr><td colSpan={4} className="p-4 text-fg-muted">Номеров пока нет. Добавьте номер, чтобы начать настройку линии.</td></tr>}
+          {numbers.map((n) => {
+            const missing = [!n.operator && "оператор", !n.forwardingDestination && "номер назначения", !n.trunkConfigured && "SIP-линия"].filter(Boolean);
+            return <tr key={n.id} className="border-b border-line last:border-b-0 align-top"><td className="p-3 tabular-nums">{formatPhone(n.e164)}</td>
+              <td className="p-3">{n.operator || "Не указан"}<br /><span className="text-fg-muted">{branches.find((b) => b.id === n.branchId)?.name || "Без филиала"}</span></td>
+              <td className="p-3"><Pill tone={n.connectionStatus === "verified" ? "success" : "neutral"}>{n.connectionStatus === "verified" ? "Подключение проверено" : n.connectionStatus === "pending" ? "Настройка ожидается" : "Номер добавлен"}</Pill>
+                <p className="mt-2 text-xs text-fg-muted">{missing.length ? `Для переадресации нужны: ${missing.join(", ")}.` : `Номер назначения: ${n.forwardingDestination}. Уточните команду переадресации у оператора и сделайте входящий тестовый звонок.`}</p>
+              </td><td className="p-3">{canManage && <div className="flex gap-2"><Button type="button" size="sm" onClick={() => { setEditing(n.id); setPhone(n.e164); setOperator(n.operator ?? ""); setBranchId(n.branchId ?? ""); setError(""); }}>Изменить</Button><Button type="button" size="sm" disabled={busy} onClick={() => void remove(n.id)}>Удалить</Button></div>}</td></tr>;
+          })}
+        </tbody></table>
+      </div>
+      <p className="text-sm text-fg-muted">Добавление номера не подключает телефонию. Администратор телефонии должен выдать подтверждённый номер назначения, настроить SIP/Asterisk и проверить входящий звонок. Команда оператора появится только после подтверждения её формата для выбранного оператора.</p>
     </>
   );
 }
