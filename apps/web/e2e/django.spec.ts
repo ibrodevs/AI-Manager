@@ -187,8 +187,7 @@ test("Django: manual contact persists after reload and independent API read", as
   await page.getByRole("checkbox", { name: "WhatsApp" }).click();
   await expect(page.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
   await page.reload();
-  await page.getByPlaceholder("Имя, телефон или компания").fill("Updated organization");
-  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Updated organization" })).toBeVisible();
   const response = await request.get(`${backend}/read/listContacts/`, { headers: { Authorization: `Bearer ${token}` } });
   expect(response.ok()).toBeTruthy();
   expect((await response.json()).find((c: { name: string }) => c.name === name)).toMatchObject({ organization: "Updated organization", channels: ["phone", "telegram", "whatsapp"] });
@@ -289,8 +288,9 @@ test("Django: accountant UI and API cannot access CRM", async ({ browser, reques
 
 test("Django: logout revokes the backend session and cabinet access", async ({ page, request, context }) => {
   await page.goto("/app");
-  await expect(page.getByRole("button", { name: /Демо Владелец/ })).toBeVisible();
-  await page.getByRole("button", { name: /Демо Владелец/ }).click();
+  const profile = page.getByRole("button", { name: /Демо Собственник/ });
+  await expect(profile).toBeVisible();
+  await profile.click();
   await page.getByRole("menuitem", { name: "Выйти", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect((await context.cookies()).some((c) => c.name === "all_django_session")).toBeFalsy();
