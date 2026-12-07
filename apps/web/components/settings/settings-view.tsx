@@ -53,21 +53,22 @@ export function SettingsView(p: Props) {
 const H = ({ children }: { children: React.ReactNode }) => <h2 className="mb-3 font-display text-[15px] font-medium tracking-[-0.01em]">{children}</h2>;
 function Locked({ text }: { text: string }) { return <p className="flex items-center gap-2 rounded-[10px] border border-line p-4 text-[13px] text-fg-muted"><Lock className="size-4" />{text}</p>; }
 
-function CompanyTab({ company, isOwner, locale }: Props) {
+function CompanyTab({ company, me, locale }: Props) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
   const router = useRouter();
   const [name, setName] = React.useState(company.name);
   const [tz, setTz] = React.useState(company.timezone);
   const [currency, setCurrency] = React.useState(company.currency);
+  const canEdit = me.role === "owner" || me.role === "admin";
   return (
     <form className="grid grid-cols-1 gap-3 md:grid-cols-2" onSubmit={async (e) => { e.preventDefault(); const r = await updateCompany({ name, timezone: tz, currency }); if (r.ok) { toast(tc("saved")); router.refresh(); } else toast.error(r.error); }}>
-      <Field label={t("companyName")}><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!isOwner} /></Field>
+      <Field label={t("companyName")}><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} /></Field>
       <Field label={t("sphere")}><Input value={company.sphere} disabled /></Field>
-      <Field label={t("timezone")}><Select value={tz} onChange={(e) => setTz(e.target.value)} disabled={!isOwner}>{["Asia/Bishkek", "Asia/Almaty", "Europe/Moscow", "Asia/Novosibirsk"].map((z) => <option key={z}>{z}</option>)}</Select></Field>
-      <Field label={t("currency")}><Select value={currency} onChange={(e) => setCurrency(e.target.value as Company["currency"])} disabled={!isOwner}>{["KGS", "KZT", "RUB", "USD"].map((c) => <option key={c}>{c}</option>)}</Select></Field>
+      <Field label={t("timezone")}><Select value={tz} onChange={(e) => setTz(e.target.value)} disabled={!canEdit}>{["Asia/Bishkek", "Asia/Almaty", "Europe/Moscow", "Asia/Novosibirsk"].map((z) => <option key={z}>{z}</option>)}</Select></Field>
+      <Field label={t("currency")}><Select value={currency} onChange={(e) => setCurrency(e.target.value as Company["currency"])} disabled={!canEdit}>{["KGS", "KZT", "RUB", "USD"].map((c) => <option key={c}>{c}</option>)}</Select></Field>
       <Field label={t("locale")}><Select value={locale} onChange={async (e) => { await setLocale(e.target.value as "ru"); router.refresh(); }}><option value="ru">Русский</option><option value="ky">Кыргызча</option></Select></Field>
-      <div className="md:col-span-2"><Button variant="primary" disabled={!isOwner}>{tc("save")}</Button></div>
+      <div className="md:col-span-2"><Button variant="primary" disabled={!canEdit}>{tc("save")}</Button></div>
     </form>
   );
 }

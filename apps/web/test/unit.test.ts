@@ -18,6 +18,17 @@ describe("права (раздел 05)", () => {
     expect(can("accountant", "view_ops")).toBe(false);
   });
   it("сотрудник видит своё", () => expect(seesOnlyOwn("staff")).toBe(true));
+  it("менеджер меняет только статус, а бухгалтер не редактирует CRM", () => {
+    expect(can("staff", "change_lead_status")).toBe(true);
+    expect(can("staff", "edit_leads")).toBe(false);
+    expect(can("accountant", "change_lead_status")).toBe(false);
+    for (const role of ["owner", "admin"] as const) {
+      expect(can(role, "edit_leads")).toBe(true);
+      expect(can(role, "change_lead_status")).toBe(true);
+    }
+    expect(can("admin", "manage_team")).toBe(false);
+    expect(can("admin", "view_billing")).toBe(false);
+  });
 });
 
 describe("форматы", () => {

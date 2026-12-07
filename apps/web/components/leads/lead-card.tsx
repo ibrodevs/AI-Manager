@@ -25,7 +25,7 @@ const FIELDS_BY_TYPE: Record<Lead["type"], string[]> = {
   other: ["comment"],
 };
 
-export function LeadCard({ id, members, me, onClose, onNav, onChanged }: { id: string; members: MemberLite[]; me: string; onClose: () => void; onNav: (d: 1 | -1) => void; onChanged: (l: Lead) => void }) {
+export function LeadCard({ id, members, me, canEdit, onClose, onNav, onChanged }: { id: string; members: MemberLite[]; me: string; canEdit: boolean; onClose: () => void; onNav: (d: 1 | -1) => void; onChanged: (l: Lead) => void }) {
   const tc = useTranslations("common");
   const [data, setData] = React.useState<Detail | null | undefined>(undefined);
   const [error, setError] = React.useState(false);
@@ -34,11 +34,11 @@ export function LeadCard({ id, members, me, onClose, onNav, onChanged }: { id: s
   if (error) return <ErrorState title={tc("errorTitle")} retry={load} retryLabel={tc("retry")} />;
   if (data === undefined) return <div className="flex flex-col gap-3 p-4"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-24" /><Skeleton className="h-40" /></div>;
   if (data === null) return <ErrorState title={tc("notFound")} />;
-  return <Body d={data} members={members} me={me} onClose={onClose} onNav={onNav} reload={load}
+  return <Body d={data} members={members} me={me} canEdit={canEdit} onClose={onClose} onNav={onNav} reload={load}
     onPatched={(l) => { setData({ ...data, lead: l }); onChanged(l); }} />;
 }
 
-function Body({ d, members, me, onClose, onNav, onPatched, reload }: { d: Detail; members: MemberLite[]; me: string; onClose: () => void; onNav: (d: 1 | -1) => void; onPatched: (l: Lead) => void; reload: () => void }) {
+function Body({ d, members, me, canEdit, onClose, onNav, onPatched, reload }: { d: Detail; members: MemberLite[]; me: string; canEdit: boolean; onClose: () => void; onNav: (d: 1 | -1) => void; onPatched: (l: Lead) => void; reload: () => void }) {
   const t = useTranslations("leads");
   const te = useTranslations("enums");
   const tc = useTranslations("common");
@@ -48,11 +48,10 @@ function Body({ d, members, me, onClose, onNav, onPatched, reload }: { d: Detail
   const nameOf = (id?: string) => members.find((m) => m.userId === id)?.name;
 
   const patch = async (p: Parameters<typeof updateLead>[1], ok?: string) => {
-    const prev = l;
-    onPatched({ ...l, ...p, assigneeId: p.assigneeId === null ? undefined : (p.assigneeId ?? l.assigneeId) } as Lead);
     const r = await updateLead(l.id, p);
-    if (!r.ok) { onPatched(prev); toast.error(r.error); return false; }
-    if (ok) toast(ok, { undo: () => { onPatched(prev); void updateLead(l.id, { status: prev.status, assigneeId: prev.assigneeId ?? null }); } });
+    if (!r.ok) { toast.error(r.error); reload(); return false; }
+    onPatched(r.data!);
+    if (ok) toast(ok);
     reload();
     return true;
   };
@@ -68,7 +67,7 @@ function Body({ d, members, me, onClose, onNav, onPatched, reload }: { d: Detail
               <span className="tabular-nums">#{l.number}</span>·<span>{te(`leadType.${l.type}`)}</span>·<span>{te(`leadSource.${l.source}`)}</span>
               {l.priority === "urgent" && <Pill tone="danger">{t("priority.urgent")}</Pill>}
             </div>
-            <InlineText value={l.title} onSave={(v) => patch({ title: v })} className="text-sm font-medium" />
+            <InlineText value={l.title} editable={canEdit} onSave={(v) => patch({ title: v })} className="text-sm font-medium" />
           </div>
           <div className="flex items-center gap-0.5">
             <button onClick={() => onNav(-1)} aria-label="K" className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><ChevronUp className="size-4" /></button>
@@ -81,16 +80,16 @@ function Body({ d, members, me, onClose, onNav, onPatched, reload }: { d: Detail
             <MenuTrigger className="inline-flex h-7 items-center gap-1 rounded-full hover:opacity-90"><Pill tone={STATUS_TONE[l.status]}>{te(`leadStatus.${l.status}`)}</Pill><ChevronDown className="size-3 text-fg-faint" /></MenuTrigger>
             <MenuContent align="start">{STATUSES.filter((s) => s !== "lost").map((s) => <MenuItem key={s} onSelect={() => patch({ status: s }, t("statusChanged", { status: te(`leadStatus.${s}`) }))}>{te(`leadStatus.${s}`)}</MenuItem>)}</MenuContent>
           </Menu>
-          <Menu>
+          {canEdit ? <Menu>
             <MenuTrigger className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2 text-xs hover:bg-hover">
               {l.assigneeId ? <><Avatar name={nameOf(l.assigneeId)} />{nameOf(l.assigneeId)}</> : <span className="text-fg-muted">{t("unassigned")}</span>}
             </MenuTrigger>
             <MenuContent align="start">{members.map((m) => <MenuItem key={m.userId} onSelect={() => patch({ assigneeId: m.userId }, t("assigned"))}>{m.name}</MenuItem>)}</MenuContent>
-          </Menu>
+          </Menu> : <span className="text-xs text-fg-muted">{l.assigneeId ? nameOf(l.assigneeId) : t("unassigned")}</span>}
           {st && <span className={cn("text-xs tabular-nums", st.overdue ? "text-danger" : "text-fg-muted")}>SLA: {st.overdue ? t("overdue", { time: st.label }) : st.label}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {!l.assigneeId && <Button size="sm" variant="primary" icon={<Hand />} onClick={() => patch({ assigneeId: me, status: "in_progress" }, t("assigned"))}>{t("take")}</Button>}
+          {canEdit && !l.assigneeId && <Button size="sm" variant="primary" icon={<Hand />} onClick={() => patch({ assigneeId: me, status: "in_progress" }, t("assigned"))}>{t("take")}</Button>}
           {l.contactPhone && <a href={`tel:${l.contactPhone}`} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-xs hover:bg-hover"><Phone className="size-3.5" />{t("callback")}</a>}
           <Tooltip content={tc("comingPhase")}><span><Button size="sm" disabled icon={<CalendarPlus />}>{t("book")}</Button></span></Tooltip>
           {l.status !== "won" && <Button size="sm" icon={<Check />} onClick={() => patch({ status: "won" }, t("statusChanged", { status: te("leadStatus.won") }))}>{t("closeWon")}</Button>}
@@ -105,7 +104,7 @@ function Body({ d, members, me, onClose, onNav, onPatched, reload }: { d: Detail
             {fieldKeys.map((k) => (
               <div key={k} className={cn("flex min-w-0 flex-col gap-0.5", k === "comment" && "col-span-2")}>
                 <dt className="text-xs text-fg-muted">{t.has(`payloadKeys.${k}`) ? t(`payloadKeys.${k}`) : k}</dt>
-                <dd><InlineText value={l.payload[k] ?? ""} placeholder="—" multiline={k === "comment"} onSave={(v) => patch({ payload: { ...l.payload, [k]: v } })} /></dd>
+                <dd><InlineText value={l.payload[k] ?? ""} editable={canEdit} placeholder="—" multiline={k === "comment"} onSave={(v) => patch({ payload: { ...l.payload, [k]: v } })} /></dd>
               </div>
             ))}
             {l.lostReason && <div className="col-span-2"><dt className="text-xs text-fg-muted">{t("lostReason")}</dt><dd className="text-[13px]">{l.lostReason}</dd></div>}
@@ -137,7 +136,7 @@ function Body({ d, members, me, onClose, onNav, onPatched, reload }: { d: Detail
           <ol className="flex flex-col gap-2">
             {d.events.map((e) => <EventRow key={e.id} e={e} nameOf={nameOf} />)}
           </ol>
-          <CommentBox leadId={l.id} members={members} onSent={reload} />
+          {canEdit && <CommentBox leadId={l.id} members={members} onSent={reload} />}
         </section>
       </div>
     </div>
@@ -263,11 +262,12 @@ function LostButton({ onConfirm }: { onConfirm: (reason: string) => Promise<bool
 }
 
 /** Inline-редактирование: клик → поле → Enter сохраняет, Esc отменяет */
-export function InlineText({ value, onSave, className, placeholder, multiline }: { value: string; onSave: (v: string) => unknown; className?: string; placeholder?: string; multiline?: boolean }) {
+export function InlineText({ value, onSave, editable = true, className, placeholder, multiline }: { value: string; onSave: (v: string) => unknown; editable?: boolean; className?: string; placeholder?: string; multiline?: boolean }) {
   const [editing, setEditing] = React.useState(false);
   const [v, setV] = React.useState(value);
   React.useEffect(() => setV(value), [value]);
   const commit = () => { setEditing(false); if (v.trim() !== value) void onSave(v.trim()); };
+  if (!editable) return <span className={cn("block text-[13px]", className)}>{value || <Dash />}</span>;
   if (editing) {
     const common = {
       autoFocus: true, value: v, onBlur: commit,

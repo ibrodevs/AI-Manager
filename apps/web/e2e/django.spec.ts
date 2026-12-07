@@ -180,7 +180,7 @@ test("Django: unpaid line shows a concrete error without enabling AI", async ({ 
   await page.reload();
   await expect(page.getByRole("button", { name: /AI:.*Выключен/ })).toBeVisible();
 });
-test("Django: staff keeps their contact while admin and owner can see all", async ({ browser, page, request }) => {
+test("Django: staff changes only an assigned lead status; admin and owner edit CRM", async ({ browser, page, request }) => {
   async function member(role: "staff" | "admin") {
     const address = `e2e.${role}.${run}@example.com`;
     const invited = await request.post(`${backend}/commands/inviteMember/`, {
@@ -201,21 +201,34 @@ test("Django: staff keeps their contact while admin and owner can see all", asyn
   const staff = await member("staff");
   const admin = await member("admin");
   try {
-    const staffContact = `Staff ${run}`;
-    await staff.memberPage.goto("/app/contacts");
-    await expect(staff.memberPage.getByText(`Contact ${run}`, { exact: true })).toHaveCount(0);
-    await staff.memberPage.getByRole("button", { name: "Создать", exact: true }).first().click();
-    await staff.memberPage.getByLabel("Имя", { exact: true }).fill(staffContact);
-    await staff.memberPage.getByRole("textbox", { name: "Телефон", exact: true }).fill("+996555000312");
-    await staff.memberPage.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
-    await expect(staff.memberPage.getByText(staffContact, { exact: true }).first()).toBeVisible();
+    const staffToken = (await staff.ctx.cookies()).find((c) => c.name === "all_django_session")!.value;
+    const staffSession = await (await request.get(`${backend}/auth/session/`, { headers: { Authorization: `Bearer ${staffToken}` } })).json();
+    const lead = await (await request.post(`${backend}/commands/createLead/`, {
+      headers: { Authorization: `Bearer ${token}` }, data: { args: [{ title: `Assigned ${run}`, type: "other", phone: "+996555000312" }] },
+    })).json();
+    const own = await (await request.post(`${backend}/commands/createLead/`, {
+      headers: { Authorization: `Bearer ${token}` }, data: { args: [{ title: `Owner ${run}`, type: "other", phone: "+996555000313" }] },
+    })).json();
+    const headers = { Authorization: `Bearer ${token}` };
+    expect((await request.post(`${backend}/commands/updateLead/`, { headers, data: { args: [lead.id, { assigneeId: staffSession.userId }] } })).ok()).toBeTruthy();
+    await staff.memberPage.goto(`/app/leads?open=${lead.id}`);
+    await expect(staff.memberPage.getByText(`Owner ${run}`, { exact: true })).toHaveCount(0);
+    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await expect(staff.memberPage.getByTestId("lead-card").getByText(`Assigned ${run}`, { exact: true })).toBeVisible();
+    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toHaveCount(0);
+    await staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "Новая" }).click();
+    await staff.memberPage.getByRole("menuitem", { name: "В работе" }).click();
+    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
     await staff.memberPage.reload();
-    await expect(staff.memberPage.getByText(staffContact, { exact: true }).first()).toBeVisible();
-    await admin.memberPage.goto("/app/contacts");
-    await expect(admin.memberPage.getByText(staffContact, { exact: true }).first()).toBeVisible();
-    await expect(admin.memberPage.getByText(`Contact ${run}`, { exact: true }).first()).toBeVisible();
-    await page.goto("/app/contacts");
-    await expect(page.getByText(staffContact, { exact: true }).first()).toBeVisible();
+    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
+    expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [lead.id, { status: "won", title: "Forbidden" }] } })).status()).toBe(403);
+    expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [own.id, { status: "won" }] } })).status()).toBe(404);
+    await staff.memberPage.goto("/app/contacts");
+    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await admin.memberPage.goto(`/app/leads?open=${lead.id}`);
+    await expect(admin.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toBeVisible();
+    await page.goto(`/app/leads?open=${lead.id}`);
+    await expect(page.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
   } finally { await staff.ctx.close(); await admin.ctx.close(); }
 });
 test("Django: invalid password does not create a session", async ({ browser }) => {

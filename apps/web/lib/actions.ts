@@ -87,19 +87,23 @@ const leadPatch = z.object({
 }).refine((p) => p.status !== "lost" || !!p.lostReason, { message: "lost_reason_required", path: ["lostReason"] });
 
 export async function updateLead(id: string, patch: z.input<typeof leadPatch>) {
-  if (isDjango) return djangoAction<Lead>("updateLead", [id, patch]);
   return run(async () => {
-    const s = await guard("edit_leads");
+    const s = await guard("change_lead_status");
     const p = leadPatch.parse(patch);
+    if (s.member.role === "staff" && (p.status === undefined || Object.keys(p).some((key) => key !== "status" && !(key === "lostReason" && p.status === "lost")))) throw new Forbidden();
+    if (isDjango) {
+      const r = await djangoAction<Lead>("updateLead", [id, p]);
+      if (!r.ok) throw new UserError(r.error);
+      return r.data!;
+    }
     if (isSupabase) {
-      if (s.member.role === "staff" && p.assigneeId && p.assigneeId !== s.userId) throw new Forbidden();
       const l = await sbm.updateLead(s, z.string().uuid().parse(id), p);
       if (!l) throw new UserError("Заявка не найдена или недоступна.");
       return l;
     }
     const lead = db.leads.find((l) => l.id === id);
     if (!lead) throw new UserError("Заявка не найдена или недоступна.");
-    if (s.member.role === "staff" && lead.assigneeId && lead.assigneeId !== s.userId) throw new Forbidden();
+    if (s.member.role === "staff" && lead.assigneeId !== s.userId) throw new Forbidden();
     const next: Partial<Lead> = { ...p, assigneeId: p.assigneeId === null ? undefined : p.assigneeId ?? lead.assigneeId };
     if (!("assigneeId" in p)) delete next.assigneeId;
     return patchLead(id, next, s.userId);
@@ -107,20 +111,25 @@ export async function updateLead(id: string, patch: z.input<typeof leadPatch>) {
 }
 
 export async function bulkUpdateLeads(ids: string[], patch: z.input<typeof leadPatch>) {
-  if (isDjango) return djangoAction<number>("bulkUpdateLeads", [ids, patch]);
   return run(async () => {
-    const s = await guard("edit_leads");
+    const s = await guard("change_lead_status");
     const p = leadPatch.parse(patch);
     z.array(z.string()).max(500).parse(ids);
+    if (s.member.role === "staff" && (p.status === undefined || Object.keys(p).some((key) => key !== "status" && !(key === "lostReason" && p.status === "lost")))) throw new Forbidden();
+    if (isDjango) {
+      const r = await djangoAction<number>("bulkUpdateLeads", [ids, p]);
+      if (!r.ok) throw new UserError(r.error);
+      return r.data!;
+    }
     if (isSupabase) {
-      if (s.member.role === "staff" && p.assigneeId && p.assigneeId !== s.userId) throw new Forbidden();
+      if (s.member.role === "staff") throw new Forbidden(); // No atomic bulk RPC in the Supabase MVP.
       let n = 0;
       for (const id of z.array(z.string().uuid()).parse(ids)) if (await sbm.updateLead(s, id, p, true)) n++;
       return n;
     }
     for (const id of ids) {
       const lead = db.leads.find((l) => l.id === id);
-      if (!lead) continue;
+      if (!lead || (s.member.role === "staff" && lead.assigneeId !== s.userId)) throw new Forbidden();
       const next: Partial<Lead> = { ...p, assigneeId: p.assigneeId === null ? undefined : p.assigneeId ?? lead.assigneeId };
       if (!("assigneeId" in p)) delete next.assigneeId;
       if (p.tags) next.tags = Array.from(new Set([...lead.tags, ...p.tags]));
@@ -796,7 +805,7 @@ export async function updateCompany(patch: z.input<typeof companySchema>) {
   if (isDjango) return djangoAction("updateCompany", [patch]);
   return run(async () => {
     notInMvp();
-    const s = await guard("manage_team");
+    const s = await guard("edit_leads");
     Object.assign(db.company, companySchema.parse(patch));
     audit(s, "update", "Компания", Object.keys(patch).join(", "));
     revalidatePath("/app", "layout");
