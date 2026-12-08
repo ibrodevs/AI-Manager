@@ -247,6 +247,10 @@ test("Django: staff changes only an assigned lead status; admin and owner edit C
     expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [own.id, { status: "won" }] } })).status()).toBe(404);
     await staff.memberPage.goto("/app/contacts");
     await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await staff.memberPage.goto("/app/calendar");
+    await expect(staff.memberPage.getByRole("button", { name: "Новая запись" })).toHaveCount(0);
+    await admin.memberPage.goto("/app/calendar");
+    await expect(admin.memberPage.getByRole("button", { name: "Новая запись" })).toBeVisible();
     await admin.memberPage.goto(`/app/leads?open=${lead.id}`);
     await expect(admin.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toBeVisible();
     await page.goto(`/app/leads?open=${lead.id}`);
@@ -283,6 +287,35 @@ test("Django: accountant UI and API cannot access CRM", async ({ browser, reques
     expect((await request.get(`${backend}/leads/`, { headers: { Authorization: `Bearer ${accountantToken}` } })).status()).toBe(403);
     expect((await ctx.request.get("/api/read/lead/00000000-0000-4000-8000-000000000000")).status()).toBe(403);
   } finally { await ctx.close(); }
+});
+
+test("Django: appointment request, validation, edit, confirmation and reload", async ({ page, request }) => {
+  await page.goto("/app/calendar");
+  await page.getByRole("button", { name: "Новая запись", exact: true }).click();
+  const date = page.locator('input[type="date"]');
+  const today = await date.inputValue();
+  const next = new Date(`${today}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 2);
+  await date.fill(next.toISOString().slice(0, 10));
+  await page.locator('input[type="time"]').fill("18:00");
+  await page.locator('form input:not([type])').fill(`E2E Запись ${run}`);
+  await page.locator('form input[type="tel"]').fill("ошибка");
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.locator('form [role="alert"]')).toContainText("Телефон должен быть");
+  await page.locator('form input[type="tel"]').fill("+996555009482");
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.getByText("Ожидает подтверждения")).toBeVisible();
+  await page.getByRole("button", { name: "Изменить запись" }).click();
+  await page.locator('form textarea').fill("Уточнить детали визита");
+  await page.getByRole("button", { name: "Сохранить изменения" }).click();
+  await expect(page.getByText("Ожидает подтверждения")).toBeVisible();
+  await page.getByRole("button", { name: "Подтвердить время" }).click();
+  await expect(page.getByText("Подтверждена")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await page.getByRole("button", { name: new RegExp(`E2E Запись ${run}`) }).click();
+  await expect(page.getByText("Подтверждена")).toBeVisible();
+  await expect(page.getByText("Уточнить детали визита")).toBeVisible();
 });
 
 test("Django: logout revokes the backend session and cabinet access", async ({ page, request, context }) => {

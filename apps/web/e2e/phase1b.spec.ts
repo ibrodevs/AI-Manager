@@ -43,6 +43,7 @@ test("календарь: ноль двойных записей", async ({ page
   await page.getByRole("button", { name: "Новая запись" }).click();
   // 10:00 у первого ресурса уже занято в демо-данных
   await page.getByPlaceholder("+996 555 123 456").fill("+996555777001");
+  await page.locator('form input:not([type])').fill("Тестовый клиент");
   await page.getByRole("button", { name: "Создать" }).click();
   await expect(page.getByText("Время занято", { exact: false })).toBeVisible();
 });
