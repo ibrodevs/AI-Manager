@@ -35,7 +35,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 6e56d82a369920a53546f6c9179876129e353117
+          ref: 2d00ef099ee3ed2eb2a5f9a7b424c9dd97bdc0d0
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}

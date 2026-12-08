@@ -316,6 +316,12 @@ test("Django: appointment request, validation, edit, confirmation and reload", a
   await page.getByRole("button", { name: new RegExp(`E2E Запись ${run}`) }).click();
   await expect(page.getByText("Подтверждена")).toBeVisible();
   await expect(page.getByText("Уточнить детали визита")).toBeVisible();
+  await page.getByRole("button", { name: "Отменить запись" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await expect(page.getByRole("button", { name: new RegExp(`E2E Запись ${run}`) })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Мастер Азамат.*18:00/ })).toBeEnabled();
 });
 
 test("Django: logout revokes the backend session and cabinet access", async ({ page, request, context }) => {

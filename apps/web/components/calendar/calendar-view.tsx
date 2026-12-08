@@ -45,8 +45,8 @@ function CalendarContent({ data: initial, canManageResources, canEdit }: { data:
   const { dayStart, localDate, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const router = useRouter();
-  const [data, setData] = React.useState(initial);
-  React.useEffect(() => setData(initial), [initial]);
+  const [data, setData] = React.useState(() => ({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }));
+  React.useEffect(() => setData({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }), [initial]);
   const [mode, setMode] = React.useState<"appointments" | "tickets">("appointments");
   const [view, setView] = React.useState<"day" | "week" | "board">("day");
   const [day, setDay] = React.useState(() => dayStart(Date.now()));
