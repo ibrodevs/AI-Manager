@@ -1,0 +1,49 @@
+name: Published environment smoke
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify published frontend reaches its configured Django backend
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 15 \
+            https://all-manager.vercel.app/api/deployment-status > /tmp/deployment-status.json
+          python - <<'PY'
+          import json, os
+          with open('/tmp/deployment-status.json') as f:
+              state = json.load(f)
+          assert state.get('status') == 'ready' and state.get('backendReady') is True, 'Frontend cannot reach a ready backend'
+          assert state.get('frontendCommit') == os.environ['EXPECTED_COMMIT'], 'Published frontend is not the main SHA'
+          print('Published main frontend reaches ready Django backend')
+          PY
+      - name: Verify backend liveness, database, cache, authentication and CORS
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 15 https://aimanagerbackend.pythonanywhere.com/health/ > /tmp/backend-health.json
+          curl --fail --silent --show-error --max-time 15 https://aimanagerbackend.pythonanywhere.com/ready/ > /tmp/backend-ready.json
+          python - <<'PY'
+          import json
+          with open('/tmp/backend-health.json') as f: health = json.load(f)
+          with open('/tmp/backend-ready.json') as f: ready = json.load(f)
+          assert health == {'status': 'ok'}
+          assert ready.get('status') == 'ready' and ready.get('checks') == {'database': 'ok', 'cache': 'ok'}
+          print('Public health and database/cache readiness passed')
+          PY
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 \
+            https://aimanagerbackend.pythonanywhere.com/api/v1/read/listContacts/)
+          test "$status" = 401
+          curl --fail --silent --show-error --max-time 15 -D /tmp/backend-preflight-headers -o /dev/null \
+            -X OPTIONS https://aimanagerbackend.pythonanywhere.com/api/v1/read/listContacts/ \
+            -H 'Origin: https://all-manager.vercel.app' \
+            -H 'Access-Control-Request-Method: GET' \
+            -H 'Access-Control-Request-Headers: authorization,content-type,x-company-id'
+          grep -qi '^access-control-allow-origin: \(\*\|https://all-manager.vercel.app\)' /tmp/backend-preflight-headers
+          grep -qi 'x-company-id' /tmp/backend-preflight-headers
+          echo 'Unauthenticated API denied and CORS preflight passed'
