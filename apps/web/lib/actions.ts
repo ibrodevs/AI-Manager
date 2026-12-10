@@ -659,6 +659,7 @@ const assistantSchema = z.object({
   farewell: z.string().max(200).optional(),
   mode: z.enum(["leads", "consult", "booking", "semi"]).optional(),
   handoffRules: z.string().max(2000).optional(), handoffQueue: z.array(z.string()).optional(),
+  salesScript: z.string().trim().max(2000).optional(),
   handoffTimeoutS: z.number().int().min(10).max(60).optional(), noAnswerPhrase: z.string().max(300).optional(),
   maxCallMinutes: z.number().int().min(2).max(60).optional(), onLimit: z.enum(["leads_only", "all_human"]).optional(),
 });

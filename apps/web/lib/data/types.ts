@@ -29,6 +29,7 @@ export interface AssistantSettings {
   farewell: string;
   mode: "leads" | "consult" | "booking" | "semi";
   handoffRules: string;
+  salesScript: string;
   handoffQueue: string[];
   handoffTimeoutS: number;
   noAnswerPhrase: string;
