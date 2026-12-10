@@ -20,13 +20,13 @@ type Detail = NonNullable<Awaited<ReturnType<typeof fetchContact>>>;
 type ContactChannel = NonNullable<Parameters<typeof updateContact>[1]["channels"]>[number];
 const CONTACT_METHODS = ["phone", "telegram", "whatsapp", "instagram", "facebook", "widget"] as const;
 
-export function ContactsView({ contacts: initial, canErase, canMerge = true, open }: { contacts: Contact[]; canErase: boolean; canMerge?: boolean; open?: string }) {
+export function ContactsView({ contacts: initial, canEdit, canErase, canMerge = true, open }: { contacts: Contact[]; canEdit: boolean; canErase: boolean; canMerge?: boolean; open?: string }) {
   const t = useTranslations("contacts");
   const tc = useTranslations("common");
   const [contacts, setContacts] = React.useState(initial);
   const [createOpen, setCreateOpen] = React.useState(false);
   React.useEffect(() => setContacts(initial), [initial]);
-  useHotkey("c", (e) => { e.preventDefault(); setCreateOpen(true); });
+  useHotkey("c", (e) => { if (canEdit) { e.preventDefault(); setCreateOpen(true); } });
 
   const views: SavedView[] = [
     { id: "all", label: t("views.all"), filters: {} },
@@ -60,7 +60,7 @@ export function ContactsView({ contacts: initial, canErase, canMerge = true, ope
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")} meta={<span className="tabular-nums">{filtered.length}</span>}>
-        <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setCreateOpen(true)}>{tc("create")}</Button>
+        {canEdit && <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setCreateOpen(true)}>{tc("create")}</Button>}
       </PageHeader>
       <SplitView storageKey="contacts" onClose={() => ls.setOpenId(undefined)}
         list={<>
@@ -68,18 +68,18 @@ export function ContactsView({ contacts: initial, canErase, canMerge = true, ope
             views={ls.views} activeView={ls.view} onView={ls.applyView} density={ls.density} onDensity={ls.setDensity} onSaveView={ls.saveView}
             labels={{ addFilter: tc("addFilter"), clear: tc("clearFilters"), density: tc("density"), any: tc("any"), saveView: tc("saveView") }} />
           <DataTable data={filtered} columns={columns} getRowId={(c) => c.id} activeId={ls.openId} onOpen={(c) => ls.setOpenId(c.id)} density={ls.density} storageKey="contacts:table"
-            columnsLabel={tc("columns")} empty={<EmptyState title={t("empty")} action={<Button size="sm" onClick={() => setCreateOpen(true)}>{tc("create")}</Button>} />} />
+            columnsLabel={tc("columns")} empty={<EmptyState title={t("empty")} action={canEdit ? <Button size="sm" onClick={() => setCreateOpen(true)}>{tc("create")}</Button> : undefined} />} />
         </>}
-        detail={ls.openId ? <ContactCard key={ls.openId} id={ls.openId} all={contacts} canErase={canErase} canMerge={canMerge} onClose={() => ls.setOpenId(undefined)}
+        detail={ls.openId ? <ContactCard key={ls.openId} id={ls.openId} all={contacts} canEdit={canEdit} canErase={canErase} canMerge={canMerge} onClose={() => ls.setOpenId(undefined)}
           onChanged={(c) => setContacts((list) => list.map((x) => (x.id === c.id ? c : x)))}
           onRemoved={(ids) => { setContacts((list) => list.filter((x) => !ids.includes(x.id))); }} /> : undefined}
       />
-      <CreateContactSheet open={createOpen} onOpenChange={setCreateOpen} onCreated={(c) => { setContacts((l) => [c, ...l.filter((x) => x.id !== c.id)]); ls.applyView(views[0]!); ls.setSearch(""); ls.setOpenId(c.id); }} />
+      {canEdit && <CreateContactSheet open={createOpen} onOpenChange={setCreateOpen} onCreated={(c) => { setContacts((l) => [c, ...l.filter((x) => x.id !== c.id)]); ls.applyView(views[0]!); ls.setSearch(""); ls.setOpenId(c.id); }} />}
     </div>
   );
 }
 
-function ContactCard({ id, all, canErase, canMerge, onClose, onChanged, onRemoved }: { id: string; all: Contact[]; canErase: boolean; canMerge: boolean; onClose: () => void; onChanged: (c: Contact) => void; onRemoved: (ids: string[]) => void }) {
+function ContactCard({ id, all, canEdit, canErase, canMerge, onClose, onChanged, onRemoved }: { id: string; all: Contact[]; canEdit: boolean; canErase: boolean; canMerge: boolean; onClose: () => void; onChanged: (c: Contact) => void; onRemoved: (ids: string[]) => void }) {
   const t = useTranslations("contacts");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
@@ -103,10 +103,10 @@ function ContactCard({ id, all, canErase, canMerge, onClose, onChanged, onRemove
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-start gap-2 border-b border-line px-4 py-2.5">
         <div className="min-w-0 flex-1">
-          <InlineText value={c.name ?? ""} placeholder={t("unnamed")} onSave={(v) => save({ name: v })} className="text-sm font-medium" />
+          <InlineText value={c.name ?? ""} editable={canEdit} placeholder={t("unnamed")} onSave={(v) => save({ name: v })} className="text-sm font-medium" />
           <div className="text-xs text-fg-muted">{t("organizationOptional")}</div>
-          <InlineText value={c.organization ?? ""} placeholder={t("organizationOptional")} onSave={(v) => save({ organization: v })} className="text-xs text-fg-muted" />
-          <div className="flex items-center gap-2 text-xs text-fg-muted"><InlineText value={formatPhone(c.phone)} onSave={(v) => save({ phone: v })} className="w-auto text-xs tabular-nums" /></div>
+          <InlineText value={c.organization ?? ""} editable={canEdit} placeholder={t("organizationOptional")} onSave={(v) => save({ organization: v })} className="text-xs text-fg-muted" />
+          <div className="flex items-center gap-2 text-xs text-fg-muted"><InlineText value={formatPhone(c.phone)} editable={canEdit} onSave={(v) => save({ phone: v })} className="w-auto text-xs tabular-nums" /></div>
         </div>
         <a href={`tel:${c.phone}`} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent px-2.5 text-xs font-medium text-accent-fg"><Phone className="size-3.5" />Позвонить</a>
         <button onClick={onClose} aria-label="Esc" className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
@@ -123,7 +123,7 @@ function ContactCard({ id, all, canErase, canMerge, onClose, onChanged, onRemove
             <legend className="mb-2 text-xs text-fg-muted">{t("colChannels")}</legend>
             {([ ["phone", t("colPhone")], ["telegram", "Telegram"], ["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["widget", t("channelWidget")] ] as const).map(([value, label]) => (
               <label key={value} className="flex items-center gap-1 text-xs">
-                <input type="checkbox" checked={c.channels.includes(value)} onChange={(e) => {
+                <input type="checkbox" disabled={!canEdit} checked={c.channels.includes(value)} onChange={(e) => {
                   const next = (e.target.checked ? [...c.channels, value] : c.channels.filter((item) => item !== value))
                     .filter((item): item is ContactChannel => (CONTACT_METHODS as readonly string[]).includes(item));
                   if (next.length) void save({ channels: next }); else toast.error(t("requiredFields"));
@@ -132,12 +132,12 @@ function ContactCard({ id, all, canErase, canMerge, onClose, onChanged, onRemove
             ))}
           </fieldset>
           <div className="flex flex-wrap items-center gap-1.5">
-            {c.tags.map((x) => <Tag key={x} onRemove={() => save({ tags: c.tags.filter((y) => y !== x) })}>{x}</Tag>)}
-            <form onSubmit={(e) => { e.preventDefault(); if (tag.trim()) { void save({ tags: [...c.tags, tag.trim()] }); setTag(""); } }}>
+            {c.tags.map((x) => <Tag key={x} onRemove={canEdit ? () => save({ tags: c.tags.filter((y) => y !== x) }) : undefined}>{x}</Tag>)}
+            {canEdit && <form onSubmit={(e) => { e.preventDefault(); if (tag.trim()) { void save({ tags: [...c.tags, tag.trim()] }); setTag(""); } }}>
               <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder={`+ ${t("addTag")}`} className="h-5 w-24 bg-transparent text-xs placeholder:text-fg-faint focus:outline-none" />
-            </form>
+            </form>}
           </div>
-          <Field label={t("notes")} className="mt-3"><Textarea rows={2} defaultValue={c.notes} placeholder={t("notesPh")} onBlur={(e) => { if (e.target.value !== (c.notes ?? "")) void save({ notes: e.target.value }); }} /></Field>
+          <Field label={t("notes")} className="mt-3"><Textarea rows={2} disabled={!canEdit} defaultValue={c.notes} placeholder={t("notesPh")} onBlur={(e) => { if (canEdit && e.target.value !== (c.notes ?? "")) void save({ notes: e.target.value }); }} /></Field>
         </section>
         <section className="border-b border-line px-4 py-3">
           <SectionTitle>{t("leads")}</SectionTitle>

@@ -209,7 +209,7 @@ export interface QuestionnaireVersion {
 export interface Integration {
   key: string;
   group: "channels" | "crm" | "calendars" | "sheets" | "developers";
-  status: "connected" | "error" | "reconnect" | "disabled" | "not_connected" | "plan_locked";
+  status: "connected" | "error" | "reconnect" | "disabled" | "not_connected" | "not_implemented" | "plan_locked";
   lastSyncAt?: IsoDate;
   errors24h: number;
   phase: "1a" | "1b" | "2" | "3";

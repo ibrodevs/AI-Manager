@@ -22,5 +22,5 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   if (dataResult.status === "rejected") throw dataResult.reason;
   const [leads, all] = dataResult.value ?? await Promise.all([listLeads(s), getMembers(s)]);
   const members = all.filter((m) => m.role !== "accountant" && !m.disabledAt).map((m) => ({ userId: m.userId, name: m.name }));
-  return <LeadsView leads={leads} members={members} me={s.userId} initial={{ view: sp.view, open: sp.open, status: sp.status, create: sp.create }} />;
+  return <LeadsView leads={leads} members={members} me={s.userId} role={s.member.role} initial={{ view: sp.view, open: sp.open, status: sp.status, create: sp.create }} />;
 }

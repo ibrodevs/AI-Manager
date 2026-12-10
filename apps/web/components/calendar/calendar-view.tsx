@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Bot, Check, ChevronLeft, ChevronRight, Lock, Phone, Plus, Ticket as TicketIcon, UserPlus, UserX, X } from "lucide-react";
 import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, Tooltip, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
 import type { Appointment, Resource, Ticket, WaitlistEntry } from "@all/types";
-import { addToWaitlist, cancelTicket, createAppointment, createCalendarResource, moveAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
+import { addToWaitlist, cancelTicket, createAppointment, createCalendarResource, moveAppointment, updateAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
 import { useRealtime } from "@/lib/use-realtime";
 import { formatPhone, formatTime as baseFormatTime } from "@/lib/format";
 
@@ -37,21 +37,22 @@ const SERVICE_SHADES = ["rgba(237,237,237,0.16)", "rgba(237,237,237,0.10)", "rgb
 const shadeFor = (id?: string) => SERVICE_SHADES[id ? Math.abs([...id].reduce((h, c) => h * 31 + c.charCodeAt(0), 0)) % SERVICE_SHADES.length : 0]!;
 const STATUS_TONE: Record<Appointment["status"], Tone> = { held: "warning", booked: "info", cancelled: "neutral", done: "success", no_show: "danger", blocked: "neutral" };
 
-export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false }: { data: Data; timezone?: string; canManageResources?: boolean }) {
-  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} canManageResources={canManageResources} /></TimezoneContext.Provider>;
+export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false, canEdit = false }: { data: Data; timezone?: string; canManageResources?: boolean; canEdit?: boolean }) {
+  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} canManageResources={canManageResources} canEdit={canEdit} /></TimezoneContext.Provider>;
 }
 
-function CalendarContent({ data: initial, canManageResources }: { data: Data; canManageResources: boolean }) {
+function CalendarContent({ data: initial, canManageResources, canEdit }: { data: Data; canManageResources: boolean; canEdit: boolean }) {
   const { dayStart, localDate, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const router = useRouter();
-  const [data, setData] = React.useState(initial);
-  React.useEffect(() => setData(initial), [initial]);
+  const [data, setData] = React.useState(() => ({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }));
+  React.useEffect(() => setData({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }), [initial]);
   const [mode, setMode] = React.useState<"appointments" | "tickets">("appointments");
   const [view, setView] = React.useState<"day" | "week" | "board">("day");
   const [day, setDay] = React.useState(() => dayStart(Date.now()));
   const [hidden, setHidden] = React.useState<Set<string>>(new Set());
   const [selected, setSelected] = React.useState<Appointment | null>(null);
+  const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState<{ resourceId: string; startsAt: number } | null>(null);
   const [resourceOpen, setResourceOpen] = React.useState(false);
   const [now, setNow] = React.useState(() => Date.now());
@@ -69,13 +70,12 @@ function CalendarContent({ data: initial, canManageResources }: { data: Data; ca
   const columns = days.flatMap((d) => resources.map((r) => ({ day: d, resource: r })));
 
   const onMove = async (a: Appointment, resourceId: string, startsAt: number) => {
-    const prev = a;
-    const dur = new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime();
-    const next = { ...a, resourceId, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(startsAt + dur).toISOString() };
-    setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? next : x)) }));
-    const r = await moveAppointment(a.id, { resourceId, startsAt: next.startsAt });
-    if (!r.ok) { setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? prev : x)) })); toast.error(r.error); return; }
-    toast(t("moved"), { undo: async () => { await moveAppointment(a.id, { resourceId: prev.resourceId, startsAt: prev.startsAt }); router.refresh(); } });
+    if (!canEdit) return;
+    const r = await moveAppointment(a.id, { resourceId, startsAt: new Date(startsAt).toISOString() });
+    if (!r.ok) { toast.error(r.error); return; }
+    setData((d) => ({ ...d, appointments: d.appointments.map((x) => x.id === a.id ? r.data! : x) }));
+    setSelected((selected) => selected?.id === a.id ? r.data! : selected);
+    toast(t("moved"));
   };
 
   return (
@@ -85,7 +85,7 @@ function CalendarContent({ data: initial, canManageResources }: { data: Data; ca
         {mode === "appointments" && <>
           <Segmented label="Масштаб" value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "board", label: t("board") }]} />
           {canManageResources && <Button size="sm" icon={<Plus />} onClick={() => { setSelected(null); setDraft(null); setResourceOpen(true); }}>{t("addResource")}</Button>}
-          {resources.length === 0 ? (
+          {!canEdit ? null : resources.length === 0 ? (
             <Tooltip content={t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}>
               <span><Button size="sm" variant="primary" icon={<Plus />} disabled>{t("newAppt")}</Button></span>
             </Tooltip>
@@ -126,11 +126,11 @@ function CalendarContent({ data: initial, canManageResources }: { data: Data; ca
             {resources.length === 0 ? (
               <p className="p-6 text-sm text-fg-muted">{t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}</p>
             ) : view === "board" ? (
-              <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={setSelected}
+              <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={setSelected} canEdit={canEdit}
                 onChanged={(a) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }))} />
             ) : (
               <Grid columns={columns} appointments={data.appointments} now={now} multiDay={view === "week"}
-                onSelect={(a) => { setResourceOpen(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} />
+                onSelect={(a) => { setResourceOpen(false); setEditing(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { if (!canEdit) return; setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} canEdit={canEdit} />
             )}
           </div>
 
@@ -142,8 +142,11 @@ function CalendarContent({ data: initial, canManageResources }: { data: Data; ca
               ) : draft ? (
                 <NewAppointment key={`${draft.resourceId}_${draft.startsAt}`} draft={draft} resources={data.resources} services={data.services} onClose={() => setDraft(null)}
                   onCreated={(a) => { setData((d) => ({ ...d, appointments: [...d.appointments.filter((x) => x.id !== a.id), a] })); setDraft(null); setSelected(a); }} />
+              ) : selected && editing ? (
+                <NewAppointment key={`edit_${selected.id}`} draft={{ resourceId: selected.resourceId, startsAt: Date.parse(selected.startsAt) }} existing={selected} resources={data.resources} services={data.services} onClose={() => setEditing(false)}
+                  onCreated={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => x.id === a.id ? a : x) })); setSelected(a); setEditing(false); }} />
               ) : selected ? (
-                <AppointmentPanel key={selected.id} a={data.appointments.find((x) => x.id === selected.id) ?? selected} resource={data.resources.find((r) => r.id === selected.resourceId)} onClose={() => setSelected(null)}
+                <AppointmentPanel key={selected.id} a={data.appointments.find((x) => x.id === selected.id) ?? selected} resource={data.resources.find((r) => r.id === selected.resourceId)} onClose={() => setSelected(null)} canEdit={canEdit} onEdit={() => setEditing(true)}
                   onChanged={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") })); if (a.status === "cancelled") setSelected(null); }} />
               ) : null}
             </aside>
@@ -154,8 +157,8 @@ function CalendarContent({ data: initial, canManageResources }: { data: Data; ca
   );
 }
 
-function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, selectedId }: {
-  columns: { day: number; resource: Resource }[]; appointments: Appointment[]; now: number; multiDay: boolean; selectedId?: string;
+function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, selectedId, canEdit }: {
+  columns: { day: number; resource: Resource }[]; appointments: Appointment[]; now: number; multiDay: boolean; selectedId?: string; canEdit: boolean;
   onSelect: (a: Appointment) => void; onSlot: (resourceId: string, startsAt: number) => void; onMove: (a: Appointment, resourceId: string, startsAt: number) => void;
 }) {
   const { dayStart, localDate, formatTime } = useCalendarClock();
@@ -211,7 +214,7 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
                 const busy = colAppts.some((a) => new Date(a.startsAt).getTime() < tStart + STEP * MIN && new Date(a.endsAt).getTime() > tStart);
                 const past = tStart + STEP * MIN < now;
                 return (
-                  <button key={s} type="button" disabled={busy || past} aria-label={`${c.resource.name} ${formatTime(new Date(tStart).toISOString())}`}
+                  <button key={s} type="button" disabled={!canEdit || busy || past} aria-label={`${c.resource.name} ${formatTime(new Date(tStart).toISOString())}`}
                     onClick={() => onSlot(c.resource.id, tStart)}
                     className={cn("block w-full", s % 4 === 3 ? "border-b border-line" : "border-b border-line/40", !busy && !past && "hover:bg-success-bg", past && "bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,var(--bg-hover)_4px,var(--bg-hover)_5px)]")}
                     style={{ height: ROW_PX }} />
@@ -226,7 +229,7 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
                 const h = Math.min(slots * ROW_PX - top - 2, Math.max(ROW_PX * 2, (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / MIN / STEP * ROW_PX - 2));
                 const blocked = a.status === "blocked";
                 return (
-                  <button key={a.id} type="button" draggable={!blocked && a.status === "booked"}
+                  <button key={a.id} type="button" draggable={canEdit && !blocked && ["held", "booked"].includes(a.status)}
                     onDragStart={(e) => { e.dataTransfer.setData("text/appt", a.id); e.dataTransfer.setData("text/offset", String(e.clientY - e.currentTarget.getBoundingClientRect().top)); setDrag({ id: a.id, resourceId: c.resource.id, day: c.day, slot: 0 }); }}
                     onDragEnd={() => setDrag(null)}
                     onClick={() => onSelect(a)}
@@ -254,7 +257,7 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
 type DayCol = "upcoming" | "soon" | "done" | "no_show";
 
 /** Доска дня для ресепшена: кто скоро придёт, кто пришёл, кто не пришёл — отметка одним кликом или перетаскиванием */
-function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onChanged }: { day: number; now: number; appointments: Appointment[]; resources: Resource[]; selectedId?: string; onOpen: (a: Appointment) => void; onChanged: (a: Appointment) => void }) {
+function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onChanged, canEdit }: { day: number; now: number; appointments: Appointment[]; resources: Resource[]; selectedId?: string; onOpen: (a: Appointment) => void; onChanged: (a: Appointment) => void; canEdit: boolean }) {
   const { dayStart, formatTime } = useCalendarClock();
   const t = useTranslations("calendar");
   const items = appointments.filter((a) => dayStart(new Date(a.startsAt).getTime()) === day && a.status !== "blocked" && a.status !== "cancelled")
@@ -268,16 +271,16 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
     { key: "no_show", label: t("boardCols.no_show"), tone: "danger", hint: t("boardHints.no_show") },
   ];
   const set = async (a: Appointment, status: Appointment["status"]) => {
-    const prev = a.status;
-    onChanged({ ...a, status });
+    if (!canEdit) return;
     const r = await setAppointmentStatus(a.id, status);
-    if (!r.ok) { onChanged({ ...a, status: prev }); toast.error(r.error); return; }
-    toast(t(`status.${status}`), { undo: async () => { onChanged({ ...a, status: prev }); await setAppointmentStatus(a.id, prev); } });
+    if (!r.ok) { toast.error(r.error); return; }
+    onChanged(r.data!);
+    toast(t(`status.${status}`));
   };
   return (
     <KanbanBoard columns={columns} items={items} getId={(a) => a.id} getColumn={colOf} activeId={selectedId} onOpen={onOpen} storageKey="calendar:board"
       isUrgent={(a) => a.status === "booked" && new Date(a.startsAt).getTime() < now - 10 * MIN}
-      onMove={(a, to) => set(a, to === "done" ? "done" : to === "no_show" ? "no_show" : "booked")}
+      onMove={(a, to) => { if (canEdit && a.status === "booked") void set(a, to === "done" ? "done" : to === "no_show" ? "no_show" : "booked"); }}
       renderCard={(a) => {
         const late = a.status === "booked" && new Date(a.startsAt).getTime() < now - 10 * MIN;
         return (
@@ -290,7 +293,7 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
             </div>
             <p className="mt-0.5 truncate text-[13px]">{a.serviceName}</p>
             <p className="truncate text-xs text-fg-muted">{a.contactName}</p>
-            {a.status === "booked" && (
+            {canEdit && a.status === "booked" && (
               <div className="mt-1.5 flex flex-wrap gap-1">
                 <CardAction primary onClick={() => set(a, "done")}><Check />{t("markDone")}</CardAction>
                 <CardAction onClick={() => set(a, "no_show")}><UserX />{t("markNoShow")}</CardAction>
@@ -364,55 +367,65 @@ function NewResource({ onClose, onCreated }: { onClose: () => void; onCreated: (
   );
 }
 
-function NewAppointment({ draft, resources, services, onClose, onCreated }: { draft: { resourceId: string; startsAt: number }; resources: Resource[]; services: Data["services"]; onClose: () => void; onCreated: (a: Appointment) => void }) {
-  const { dayStart, localDate } = useCalendarClock();
+function NewAppointment({ draft, existing, resources, services, onClose, onCreated }: { draft: { resourceId: string; startsAt: number }; existing?: Appointment; resources: Resource[]; services: Data["services"]; onClose: () => void; onCreated: (a: Appointment) => void }) {
+  const { localDate, fromLocal } = useCalendarClock();
   const t = useTranslations("calendar");
   const tc = useTranslations("common");
-  const [block, setBlock] = React.useState(false);
+  const [block, setBlock] = React.useState(existing?.status === "blocked");
   const [resourceId, setResourceId] = React.useState(draft.resourceId);
-  const [serviceId, setServiceId] = React.useState(services[0]?.id ?? "");
+  const [serviceId, setServiceId] = React.useState(existing?.serviceId ?? services[0]?.id ?? "");
+  const [date, setDate] = React.useState(() => localDate(draft.startsAt).toISOString().slice(0, 10));
   const [time, setTime] = React.useState(() => { const d = localDate(draft.startsAt); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; });
-  const [duration, setDuration] = React.useState(services[0]?.durationMin ?? 60);
-  const [name, setName] = React.useState("");
-  const [phone, setPhone] = React.useState("");
-  const [note, setNote] = React.useState("");
+  const [duration, setDuration] = React.useState(existing ? (Date.parse(existing.endsAt) - Date.parse(existing.startsAt)) / MIN : services[0]?.durationMin ?? 60);
+  const [name, setName] = React.useState(existing?.contactName ?? "");
+  const [phone, setPhone] = React.useState(existing?.contactPhone ?? "");
+  const [note, setNote] = React.useState(existing?.note ?? "");
   const [error, setError] = React.useState<string>();
   const [pending, start] = React.useTransition();
   const submit = () => start(async () => {
+    setError(undefined);
+    if (!block && !/^\+[1-9]\d{7,14}$/.test(phone.replace(/[\s()\-]/g, ""))) {
+      setError("Телефон должен быть в международном формате, например +996555123456.");
+      return;
+    }
+    const [year, month, day] = date.split("-").map(Number);
     const [h, mm] = time.split(":").map(Number);
-    const startsAt = dayStart(draft.startsAt) + ((h ?? 0) * 60 + (mm ?? 0)) * MIN;
-    const r = await createAppointment({ resourceId, serviceId: block ? undefined : serviceId, startsAt: new Date(startsAt).toISOString(), durationMin: Math.max(15, Math.round(duration / 15) * 15), contactName: name, contactPhone: phone, note, block });
+    const startsAt = fromLocal(Date.UTC(year!, month! - 1, day!, h!, mm!));
+    const input = { resourceId, serviceId: block ? undefined : serviceId, startsAt: new Date(startsAt).toISOString(), durationMin: duration, contactName: name.trim(), contactPhone: phone.trim(), note, block };
+    const r = existing ? await updateAppointment(existing.id, input) : await createAppointment(input);
     if (!r.ok) { setError(r.error); return; }
-    toast.success(t("created"));
+    toast.success(t(existing ? "updated" : "created"));
     onCreated(r.data!);
   });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
-        <h2 className="text-[13px] font-medium">{block ? t("block") : t("newAppt")}</h2>
+        <h2 className="text-[13px] font-medium">{existing ? t("edit") : block ? t("block") : t("newAppt")}</h2>
         <button onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
       </div>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-        <Segmented label="Тип" value={block ? "block" : "appt"} onChange={(v) => setBlock(v === "block")} items={[{ value: "appt", label: t("newAppt") }, { value: "block", label: t("block") }]} />
+        {!existing && <Segmented label="Тип" value={block ? "block" : "appt"} onChange={(v) => setBlock(v === "block")} items={[{ value: "appt", label: t("newAppt") }, { value: "block", label: t("block") }]} />}
         <Field label={t("staff")}><Select value={resourceId} onChange={(e) => setResourceId(e.target.value)}>{resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-        {!block && <Field label={t("service")}><Select value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDuration(services.find((s) => s.id === e.target.value)?.durationMin ?? 60); }}>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
+        {!block && <Field label={t("service")}><Select required value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDuration(services.find((s) => s.id === e.target.value)?.durationMin ?? 60); }}>{!serviceId && <option value="">Выберите услугу</option>}{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
         <div className="grid grid-cols-2 gap-2">
-          <Field label={t("start")}><Input type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
-          <Field label={t("duration")}><Input type="number" min={15} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></Field>
+          <Field label={t("date")}><Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label={t("start")}><Input type="time" required step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
         </div>
+        <Field label={t("duration")}><Input type="number" required min={15} max={720} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></Field>
         {!block && <>
-          <Field label={t("client")}><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label={t("phone")}><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" /></Field>
+          <Field label={t("client")}><Input required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t("phone")}><Input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" /></Field>
         </>}
         <Field label={t("note")}><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={block ? "Обед, выходной, ремонт подъёмника" : ""} /></Field>
         {error && <p className="rounded-[10px] bg-danger-bg px-3 py-2 text-xs text-danger" role="alert">{error}</p>}
-        <Button variant="primary" loading={pending} className="mt-auto justify-center">{tc("create")}</Button>
+        <p className="text-xs text-fg-muted">{t("awaitingNote")}</p>
+        <Button variant="primary" loading={pending} disabled={pending || (!block && !serviceId)} className="mt-auto justify-center">{existing ? t("save") : tc("create")}</Button>
       </form>
     </div>
   );
 }
 
-function AppointmentPanel({ a, resource, onClose, onChanged }: { a: Appointment; resource?: Resource; onClose: () => void; onChanged: (a: Appointment) => void }) {
+function AppointmentPanel({ a, resource, onClose, onChanged, onEdit, canEdit }: { a: Appointment; resource?: Resource; onClose: () => void; onChanged: (a: Appointment) => void; onEdit: () => void; canEdit: boolean }) {
   const { formatTime, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const tc = useTranslations("common");
@@ -435,15 +448,18 @@ function AppointmentPanel({ a, resource, onClose, onChanged }: { a: Appointment;
           {a.contactPhone && <><dt className="text-xs text-fg-muted">{t("phone")}</dt><dd><a href={`tel:${a.contactPhone}`} className="tabular-nums hover:underline">{formatPhone(a.contactPhone)}</a></dd></>}
           {a.note && <><dt className="text-xs text-fg-muted">{t("note")}</dt><dd>{a.note}</dd></>}
         </dl>
-        {a.status === "booked" && (
+        {canEdit && ["held", "booked"].includes(a.status) && <Button size="sm" onClick={onEdit}>{t("edit")}</Button>}
+        {canEdit && a.status === "held" && <Button size="sm" variant="primary" onClick={() => set("booked")}>{t("confirm")}</Button>}
+        {canEdit && a.status === "booked" && (
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" onClick={() => set("done")}>{t("markDone")}</Button>
             <Button size="sm" onClick={() => set("no_show")}>{t("markNoShow")}</Button>
             <Button size="sm" variant="danger" onClick={() => set("cancelled")}>{t("cancel")}</Button>
           </div>
         )}
-        {a.status === "blocked" && <Button size="sm" variant="danger" className="w-fit" onClick={() => set("cancelled")}>Снять блокировку</Button>}
-        <p className="text-[11px] text-fg-faint">{t("dragHint")}</p>
+        {canEdit && a.status === "held" && <Button size="sm" variant="danger" onClick={() => set("cancelled")}>{t("cancel")}</Button>}
+        {canEdit && a.status === "blocked" && <Button size="sm" variant="danger" className="w-fit" onClick={() => set("cancelled")}>Снять блокировку</Button>}
+        {canEdit && <p className="text-[11px] text-fg-faint">{t("dragHint")}</p>}
       </div>
     </div>
   );

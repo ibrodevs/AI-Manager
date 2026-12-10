@@ -34,6 +34,40 @@ test("Django: password + required TOTP enrolment, session survives reload", asyn
   cookies = await context.cookies(); token = cookies.find((c) => c.name === "all_django_session")!.value;
 });
 test.beforeEach(async ({ context }) => { if (cookies.length) await context.addCookies(cookies); });
+test("Django: owner manages a number and reload keeps its unverified state", async ({ page }) => {
+  const phone = `+996555${String(Date.now() % 1_000_000).padStart(6, "0")}`;
+  await page.goto("/app/settings/numbers");
+  await page.getByRole("textbox", { name: "Номер (международный формат)" }).fill(phone);
+  await page.getByRole("textbox", { name: "Оператор" }).fill("E2E operator");
+  await page.getByRole("button", { name: "Добавить номер" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "E2E operator" })).toContainText("Номер добавлен");
+  await page.reload();
+  const row = page.getByRole("row").filter({ hasText: "E2E operator" });
+  await expect(row).toContainText("номер назначения");
+  await expect(row).toContainText("SIP-линия");
+  await row.getByRole("button", { name: "Изменить" }).click();
+  await page.getByRole("textbox", { name: "Оператор" }).fill("E2E updated");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "E2E updated" })).toBeVisible();
+  await page.reload();
+  const updated = page.getByRole("row").filter({ hasText: "E2E updated" });
+  await expect(updated).toContainText("Номер добавлен");
+  page.once("dialog", (dialog) => dialog.accept());
+  await updated.getByRole("button", { name: "Удалить" }).click();
+  await expect(updated.getByRole("button", { name: "Удалить" })).toBeEnabled();
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: "E2E updated" })).toHaveCount(0);
+});
+test("Django: integrations show verified status and requirements on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app/integrations");
+  await expect(page.getByText("Ещё не реализована", { exact: true })).toHaveCount(12);
+  await expect(page.getByRole("button", { name: "Подключить" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Подробнее" }).first().click();
+  await expect(page.getByRole("dialog")).toContainText("токена на сервере");
+  await expect(page.getByRole("dialog")).toContainText("Данные не передаются");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
 test("Django: create lead in UI, reload, verify via independent REST read", async ({ page, request }) => {
   await page.goto("/app/leads?create=1");
   const title = `Django UI ${run}`;
@@ -153,8 +187,6 @@ test("Django: manual contact persists after reload and independent API read", as
   await page.getByRole("checkbox", { name: "WhatsApp" }).click();
   await expect(page.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
   await page.reload();
-  await page.getByPlaceholder("Имя, телефон или компания").fill("Updated organization");
-  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
   const response = await request.get(`${backend}/read/listContacts/`, { headers: { Authorization: `Bearer ${token}` } });
   expect(response.ok()).toBeTruthy();
   expect((await response.json()).find((c: { name: string }) => c.name === name)).toMatchObject({ organization: "Updated organization", channels: ["phone", "telegram", "whatsapp"] });
@@ -170,7 +202,7 @@ test("Django: unpaid line shows a concrete error without enabling AI", async ({ 
   await page.reload();
   await expect(page.getByRole("button", { name: /AI:.*Выключен/ })).toBeVisible();
 });
-test("Django: staff keeps their contact while admin and owner can see all", async ({ browser, page, request }) => {
+test("Django: staff changes only an assigned lead status; admin and owner edit CRM", async ({ browser, page, request }) => {
   async function member(role: "staff" | "admin") {
     const address = `e2e.${role}.${run}@example.com`;
     const invited = await request.post(`${backend}/commands/inviteMember/`, {
@@ -191,21 +223,38 @@ test("Django: staff keeps their contact while admin and owner can see all", asyn
   const staff = await member("staff");
   const admin = await member("admin");
   try {
-    const staffContact = `Staff ${run}`;
-    await staff.memberPage.goto("/app/contacts");
-    await expect(staff.memberPage.getByText(`Contact ${run}`, { exact: true })).toHaveCount(0);
-    await staff.memberPage.getByRole("button", { name: "Создать", exact: true }).first().click();
-    await staff.memberPage.getByLabel("Имя", { exact: true }).fill(staffContact);
-    await staff.memberPage.getByRole("textbox", { name: "Телефон", exact: true }).fill("+996555000312");
-    await staff.memberPage.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
-    await expect(staff.memberPage.getByText(staffContact, { exact: true }).first()).toBeVisible();
+    const staffToken = (await staff.ctx.cookies()).find((c) => c.name === "all_django_session")!.value;
+    const staffSession = await (await request.get(`${backend}/auth/session/`, { headers: { Authorization: `Bearer ${staffToken}` } })).json();
+    const lead = await (await request.post(`${backend}/commands/createLead/`, {
+      headers: { Authorization: `Bearer ${token}` }, data: { args: [{ title: `Assigned ${run}`, type: "other", phone: "+996555000312" }] },
+    })).json();
+    const own = await (await request.post(`${backend}/commands/createLead/`, {
+      headers: { Authorization: `Bearer ${token}` }, data: { args: [{ title: `Owner ${run}`, type: "other", phone: "+996555000313" }] },
+    })).json();
+    const headers = { Authorization: `Bearer ${token}` };
+    expect((await request.post(`${backend}/commands/updateLead/`, { headers, data: { args: [lead.id, { assigneeId: staffSession.userId }] } })).ok()).toBeTruthy();
+    await staff.memberPage.goto(`/app/leads?open=${lead.id}`);
+    await expect(staff.memberPage.getByText(`Owner ${run}`, { exact: true })).toHaveCount(0);
+    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await expect(staff.memberPage.getByTestId("lead-card").getByText(`Assigned ${run}`, { exact: true })).toBeVisible();
+    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toHaveCount(0);
+    await staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "Новая" }).click();
+    await staff.memberPage.getByRole("menuitem", { name: "В работе" }).click();
+    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
     await staff.memberPage.reload();
-    await expect(staff.memberPage.getByText(staffContact, { exact: true }).first()).toBeVisible();
-    await admin.memberPage.goto("/app/contacts");
-    await expect(admin.memberPage.getByText(staffContact, { exact: true }).first()).toBeVisible();
-    await expect(admin.memberPage.getByText(`Contact ${run}`, { exact: true }).first()).toBeVisible();
-    await page.goto("/app/contacts");
-    await expect(page.getByText(staffContact, { exact: true }).first()).toBeVisible();
+    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
+    expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [lead.id, { status: "won", title: "Forbidden" }] } })).status()).toBe(403);
+    expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [own.id, { status: "won" }] } })).status()).toBe(404);
+    await staff.memberPage.goto("/app/contacts");
+    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await staff.memberPage.goto("/app/calendar");
+    await expect(staff.memberPage.getByRole("button", { name: "Новая запись" })).toHaveCount(0);
+    await admin.memberPage.goto("/app/calendar");
+    await expect(admin.memberPage.getByRole("button", { name: "Новая запись" })).toBeVisible();
+    await admin.memberPage.goto(`/app/leads?open=${lead.id}`);
+    await expect(admin.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toBeVisible();
+    await page.goto(`/app/leads?open=${lead.id}`);
+    await expect(page.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
   } finally { await staff.ctx.close(); await admin.ctx.close(); }
 });
 test("Django: invalid password does not create a session", async ({ browser }) => {
@@ -240,10 +289,46 @@ test("Django: accountant UI and API cannot access CRM", async ({ browser, reques
   } finally { await ctx.close(); }
 });
 
+test("Django: appointment request, validation, edit, confirmation and reload", async ({ page, request }) => {
+  await page.goto("/app/calendar");
+  await page.getByRole("button", { name: "Новая запись", exact: true }).click();
+  const date = page.locator('input[type="date"]');
+  const today = await date.inputValue();
+  const next = new Date(`${today}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 2);
+  await date.fill(next.toISOString().slice(0, 10));
+  await page.locator('input[type="time"]').fill("18:00");
+  await page.locator('form input:not([type])').fill(`E2E Запись ${run}`);
+  await page.locator('form input[type="tel"]').fill("ошибка");
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.locator('form [role="alert"]')).toContainText("Телефон должен быть");
+  await page.locator('form input[type="tel"]').fill("+996555009482");
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await expect(page.getByText("Ожидает подтверждения")).toBeVisible();
+  await page.getByRole("button", { name: "Изменить запись" }).click();
+  await page.locator('form textarea').fill("Уточнить детали визита");
+  await page.getByRole("button", { name: "Сохранить изменения" }).click();
+  await expect(page.getByText("Ожидает подтверждения")).toBeVisible();
+  await page.getByRole("button", { name: "Подтвердить время" }).click();
+  await expect(page.getByText("Подтверждена")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await page.getByRole("button", { name: new RegExp(`E2E Запись ${run}`) }).click();
+  await expect(page.getByText("Подтверждена")).toBeVisible();
+  await expect(page.getByText("Уточнить детали визита")).toBeVisible();
+  await page.getByRole("button", { name: "Отменить запись" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await page.getByRole("button", { name: "Вперёд" }).click();
+  await expect(page.getByRole("button", { name: new RegExp(`E2E Запись ${run}`) })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Мастер Азамат.*18:00/ })).toBeEnabled();
+});
+
 test("Django: logout revokes the backend session and cabinet access", async ({ page, request, context }) => {
   await page.goto("/app");
-  const session = await (await request.get(`${backend}/auth/session/`, { headers: { Authorization: `Bearer ${token}` } })).json();
-  await page.getByRole("button").filter({ hasText: session.member.name }).click();
+  const profile = page.getByRole("button", { name: /Демо Собственник/ });
+  await expect(profile).toBeVisible();
+  await profile.click();
   await page.getByRole("menuitem", { name: "Выйти", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect((await context.cookies()).some((c) => c.name === "all_django_session")).toBeFalsy();

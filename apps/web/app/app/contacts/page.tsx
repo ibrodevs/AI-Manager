@@ -11,5 +11,5 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const s = await requireSession();
   if (s.member.role === "accountant") redirect("/app/billing");
   const sp = await searchParams;
-  return <ContactsView contacts={await listContacts(s)} canErase={can(s.member.role, "export_delete")} canMerge={!isSupabase} open={sp.open} />;
+  return <ContactsView contacts={await listContacts(s)} canEdit={s.member.role === "owner" || s.member.role === "admin"} canErase={can(s.member.role, "export_delete")} canMerge={!isSupabase && s.member.role === "owner"} open={sp.open} />;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_SNAPSHOT as S, demoSnapshot, guardText, initialState, respondOffline, buildPrompt, completeness, missingRequired, allowedTools } from "../src";
+import { DEMO_SNAPSHOT as S, demoSnapshot, guardText, initialState, respondOffline, buildPrompt, buildSnapshot, parseLanguages, completeness, missingRequired, allowedTools } from "../src";
 
 const ctx = { channel: "voice" as const, mode: "consult" as const };
 
@@ -128,6 +128,12 @@ describe("engine", () => {
 });
 
 describe("questionnaire", () => {
+  it("converts old and new language values without losing older codes", () => {
+    expect(parseLanguages("ru, ky\nkk")).toEqual(["ru", "ky", "kk"]);
+    expect(parseLanguages(["ru, ky", "en", "xx"])).toEqual(["ru", "ky", "en", "xx"]);
+    const snapshot = buildSnapshot({ version: 2, fields: { "style.languages": "ru, ky" }, branches: [], services: [], staff: [], faq: [] });
+    expect(snapshot.style.languages).toEqual(["ru", "ky"]);
+  });
   it("пустая анкета — 0% и список обязательных", () => {
     expect(completeness({}, { services: 0, staff: 0, faq: 0 })).toBe(0);
     expect(missingRequired({}, { services: 0, staff: 0, faq: 0 }).length).toBeGreaterThan(10);

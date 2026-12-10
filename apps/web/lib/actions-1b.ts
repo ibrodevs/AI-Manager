@@ -38,6 +38,12 @@ async function ops(): Promise<Session> {
   return s;
 }
 
+async function appointmentEditor(): Promise<Session> {
+  const s = await requireSession();
+  if (s.member.role !== "owner" && s.member.role !== "admin") throw new UserError("Изменять записи могут владелец и администратор.");
+  return s;
+}
+
 function conv(s: Session, id: string) {
   const c = db.conversations.find((x) => x.id === id);
   if (!c) throw new UserError("Диалог не найден.");
@@ -224,9 +230,10 @@ const apptSchema = z.object({
 export async function createAppointment(input: z.input<typeof apptSchema>) {
   if (isDjango) return djangoAction<Appointment>("createAppointment", [input]);
   return run(async () => {
-    const s = await ops();
+    const s = await appointmentEditor();
     const v = apptSchema.parse(input);
     if (!db.resources.some((r) => r.id === v.resourceId)) throw new UserError("Ресурс не найден.");
+    if (!v.block && (!v.serviceId || !v.contactName?.trim())) throw new UserError("Укажите услугу и имя клиента.");
     const start = new Date(v.startsAt).getTime();
     if (start % (15 * 60_000) !== 0) throw new UserError("Шаг записи — 15 минут.");
     let contact = undefined as (typeof db.contacts)[number] | undefined;
@@ -243,10 +250,26 @@ export async function createAppointment(input: z.input<typeof apptSchema>) {
     const appt = book({
       resourceId: v.resourceId, serviceId: sv?.id, serviceName: sv?.name, contactId: contact?.id, contactName: contact?.name ?? contact?.phone, contactPhone: contact?.phone,
       startsAt: new Date(start).toISOString(), endsAt: new Date(start + v.durationMin * 60_000).toISOString(),
-      status: v.block ? "blocked" : "booked", createdByAi: false, note: v.note,
+      status: v.block ? "blocked" : "held", createdByAi: false, note: v.note,
     });
     void s;
     return appt;
+  });
+}
+
+export async function updateAppointment(id: string, input: z.input<typeof apptSchema>) {
+  if (isDjango) return djangoAction<Appointment>("updateAppointment", [id, input]);
+  return run(async () => {
+    await appointmentEditor();
+    const v = apptSchema.parse(input);
+    if (v.block) throw new UserError("Блокировку нельзя редактировать как запись.");
+    if (!v.serviceId || !v.contactName?.trim() || !v.contactPhone) throw new UserError("Укажите услугу, клиента и телефон.");
+    const current = db.appointments.find((a) => a.id === id);
+    if (!current || !["held", "booked"].includes(current.status)) throw new UserError("Запись недоступна.");
+    const contact = db.contacts.find((c) => c.phone === toE164(v.contactPhone ?? ""));
+    const updated = move(id, { resourceId: v.resourceId, startsAt: v.startsAt, endsAt: new Date(Date.parse(v.startsAt) + v.durationMin * 60_000).toISOString() });
+    Object.assign(updated, { serviceId: v.serviceId, serviceName: db.services.find((s) => s.id === v.serviceId)?.name, contactId: contact?.id, contactName: v.contactName, contactPhone: v.contactPhone, note: v.note, status: "held" });
+    return updated;
   });
 }
 
@@ -254,7 +277,7 @@ export async function createAppointment(input: z.input<typeof apptSchema>) {
 export async function moveAppointment(id: string, patch: { resourceId?: string; startsAt: string; durationMin?: number }) {
   if (isDjango) return djangoAction<Appointment>("moveAppointment", [id, patch]);
   return run(async () => {
-    await ops();
+    await appointmentEditor();
     const a = db.appointments.find((x) => x.id === id);
     if (!a) throw new UserError("Запись не найдена.");
     if (a.status === "done" || a.status === "no_show") throw new UserError("Прошедшую запись нельзя перенести.");
@@ -267,7 +290,7 @@ export async function moveAppointment(id: string, patch: { resourceId?: string; 
 export async function setAppointmentStatus(id: string, status: Appointment["status"]) {
   if (isDjango) return djangoAction<Appointment>("setAppointmentStatus", [id, status]);
   return run(async () => {
-    await ops();
+    await appointmentEditor();
     const a = db.appointments.find((x) => x.id === id);
     if (!a) throw new UserError("Запись не найдена.");
     a.status = z.enum(["booked", "cancelled", "done", "no_show"]).parse(status);

@@ -17,7 +17,7 @@ export default async function CabinetLayout({ children }: { children: React.Reac
     getCompany(s), getBranches(s), getSidebarStats(s, role !== "staff" && role !== "accountant"),
     getNotifications(s), mockAuthAllowed ? getMembers(s) : Promise.resolve([]), getLocale(),
     isSupabase ? Promise.resolve(null) : getUsage(s),
-    isSupabase ? Promise.resolve([]) : getIntegrations(s),
+    isSupabase || (role !== "owner" && role !== "admin") ? Promise.resolve([]) : getIntegrations(s),
     isSupabase ? Promise.resolve(null) : getCurrentPlan(s),
     isSupabase || role === "accountant" ? Promise.resolve([]) : listConversations(s),
   ]);

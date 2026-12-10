@@ -7,7 +7,7 @@ import {
   Avatar, BulkBar, Button, CardAction, KanbanBoard, type KanbanColumn, DataTable, EmptyState, FilterBar, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Pill, Segmented, SplitView, Tooltip, cn, toast,
   type ColumnDef, type FilterDef, type SavedView, type Tone,
 } from "@all/ui";
-import type { Lead, LeadStatus } from "@all/types";
+import type { Lead, LeadStatus, MemberRole } from "@all/types";
 import { bulkUpdateLeads, updateLead } from "@/lib/actions";
 import { useRealtime } from "@/lib/use-realtime";
 import { useListState, matchSearch } from "@/lib/use-list-state";
@@ -33,7 +33,7 @@ export function useSla() {
   };
 }
 
-export function LeadsView({ leads: initialLeads, members, me, initial }: { leads: Lead[]; members: MemberLite[]; me: string; initial: { view?: string; open?: string; status?: string; create?: string } }) {
+export function LeadsView({ leads: initialLeads, members, me, role, initial }: { leads: Lead[]; members: MemberLite[]; me: string; role: MemberRole; initial: { view?: string; open?: string; status?: string; create?: string } }) {
   const t = useTranslations("leads");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
@@ -42,7 +42,8 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
   const [fresh, setFresh] = React.useState<Set<string>>(new Set());
   const [mode, setMode] = React.useState<"table" | "kanban">("kanban");
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
-  const [createOpen, setCreateOpen] = React.useState(initial.create === "1");
+  const canEdit = role === "owner" || role === "admin";
+  const [createOpen, setCreateOpen] = React.useState(canEdit && initial.create === "1");
   const sla = useSla();
 
   React.useEffect(() => setLeads(initialLeads), [initialLeads]);
@@ -52,13 +53,14 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
   // Новая заявка появляется у всех операторов ≤ 3 с
   useRealtime((e) => {
     if (e.type === "lead.created") {
+      if (role === "staff" && e.lead.assigneeId !== me) return;
       setLeads((list) => (list.some((l) => l.id === e.lead.id) ? list : [e.lead, ...list]));
       setFresh((s) => new Set(s).add(e.lead.id));
       setTimeout(() => setFresh((s) => { const n = new Set(s); n.delete(e.lead.id); return n; }), 3000);
     }
-    if (e.type === "lead.updated") setLeads((list) => list.map((l) => (l.id === e.lead.id ? e.lead : l)));
+    if (e.type === "lead.updated") setLeads((list) => list.filter((l) => l.id !== e.lead.id || role !== "staff" || e.lead.assigneeId === me).map((l) => (l.id === e.lead.id ? e.lead : l)));
   });
-  useHotkey("c", (e) => { e.preventDefault(); setCreateOpen(true); });
+  useHotkey("c", (e) => { if (canEdit) { e.preventDefault(); setCreateOpen(true); } });
 
   const views: SavedView[] = [
     { id: "all", label: t("views.all"), filters: { status: ["new", "in_progress", "waiting"] } },
@@ -128,7 +130,7 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
       id: "assignee", header: t("colAssignee"), size: 170, accessorFn: (l) => nameOf(l.assigneeId) ?? "",
       cell: ({ row }) => (
         <span onClick={(e) => e.stopPropagation()}>
-          <Menu>
+          {canEdit ? <Menu>
             <MenuTrigger className="flex h-6 max-w-full items-center gap-1.5 rounded-full px-1.5 text-left hover:bg-active">
               {row.original.assigneeId ? <><Avatar name={nameOf(row.original.assigneeId)} /><span className="truncate">{nameOf(row.original.assigneeId)}</span></> : <span className="text-fg-faint">{t("unassigned")}</span>}
             </MenuTrigger>
@@ -137,7 +139,7 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
               {members.map((m) => <MenuItem key={m.userId} onSelect={() => assign(row.original, m.userId)}>{m.name}</MenuItem>)}
               <MenuItem onSelect={() => assign(row.original, null)}>{t("unassigned")}</MenuItem>
             </MenuContent>
-          </Menu>
+          </Menu> : <span className="text-xs text-fg-muted">{nameOf(row.original.assigneeId) ?? t("unassigned")}</span>}
         </span>
       ),
     },
@@ -147,12 +149,12 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
     },
     { id: "created", header: t("colCreated"), size: 110, accessorFn: (l) => l.createdAt, cell: ({ row }) => <Tooltip content={formatDateTime(row.original.createdAt)}><span className="text-fg-muted">{relativeTime(row.original.createdAt)}</span></Tooltip> },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [t, te, members, me, sla]);
+  ], [t, te, members, me, sla, canEdit]);
 
   const bulk = async (patch: Parameters<typeof bulkUpdateLeads>[1], label: string) => {
     const ids = [...selected];
     const r = await bulkUpdateLeads(ids, patch);
-    if (!r.ok) { toast.error(r.error); return; }
+    if (!r.ok) { toast.error(r.error); router.refresh(); return; }
     toast(t("bulkDone", { count: ids.length }), { description: label });
     setSelected(new Set());
     router.refresh();
@@ -173,7 +175,7 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")} meta={<span className="tabular-nums">{filtered.length}</span>}>
-        <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setCreateOpen(true)}>{tc("create")}</Button>
+        {canEdit && <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setCreateOpen(true)}>{tc("create")}</Button>}
       </PageHeader>
       <SplitView storageKey="leads" onClose={() => ls.setOpenId(undefined)}
         list={
@@ -188,21 +190,21 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
               labels={{ addFilter: tc("addFilter"), clear: tc("clearFilters"), density: tc("density"), any: tc("any"), saveView: tc("saveView") }} />
             {mode === "table" ? (
               <DataTable data={filtered} columns={columns} getRowId={(l) => l.id} activeId={ls.openId} onOpen={(l) => ls.setOpenId(l.id)}
-                selectable selected={selected} onSelectedChange={setSelected} density={ls.density} storageKey="leads:table" highlightIds={fresh}
+                selectable={canEdit} selected={selected} onSelectedChange={setSelected} density={ls.density} storageKey="leads:table" highlightIds={fresh}
                 rowClassName={urgentStripe} columnsLabel={tc("columns")} empty={<EmptyState title={leads.length ? t("emptyFiltered") : t("empty")} />} />
             ) : (
-              <Kanban leads={filtered} activeId={ls.openId} onOpen={(l) => ls.setOpenId(l.id)} nameOf={nameOf} sla={sla} fresh={fresh} me={me}
+              <Kanban leads={filtered} activeId={ls.openId} onOpen={(l) => ls.setOpenId(l.id)} nameOf={nameOf} sla={sla} fresh={fresh} me={me} canEdit={canEdit}
                 onAssign={async (l, uid) => { await assign(l, uid); if (l.status === "new") { patchLocal(l.id, { status: "in_progress" }); void updateLead(l.id, { status: "in_progress" }); } toast(t("assigned")); }}
                 onMove={async (l, status) => {
                   if (status === "lost") { ls.setOpenId(l.id); toast(t("lostReason"), { description: t("lostReasonPlaceholder") }); return; }
                   const prev = l.status;
                   patchLocal(l.id, { status });
                   const r = await updateLead(l.id, { status });
-                  if (!r.ok) { patchLocal(l.id, { status: prev }); toast.error(r.error); }
+                  if (!r.ok) { patchLocal(l.id, { status: prev }); toast.error(r.error); router.refresh(); }
                   else toast(t("statusChanged", { status: te(`leadStatus.${status}`) }), { undo: () => { patchLocal(l.id, { status: prev }); void updateLead(l.id, { status: prev }); } });
                 }} />
             )}
-            <BulkBar count={selected.size} label={tc("selected", { count: selected.size })} onClear={() => setSelected(new Set())} clearLabel={tc("clearSelection")}>
+            {canEdit && <BulkBar count={selected.size} label={tc("selected", { count: selected.size })} onClear={() => setSelected(new Set())} clearLabel={tc("clearSelection")}>
               <Menu>
                 <MenuTrigger className="h-7 rounded-full px-2.5 text-xs hover:bg-hover">{t("bulkAssign")}</MenuTrigger>
                 <MenuContent>{members.map((m) => <MenuItem key={m.userId} onSelect={() => bulk({ assigneeId: m.userId }, m.name)}>{m.name}</MenuItem>)}</MenuContent>
@@ -216,23 +218,23 @@ export function LeadsView({ leads: initialLeads, members, me, initial }: { leads
                 <MenuContent>{(["complaint", "urgent", "missed", "vip"] as const).map((s) => <MenuItem key={s} onSelect={() => bulk({ tags: [s] }, te(`leadTag.${s}`))}>{te(`leadTag.${s}`)}</MenuItem>)}</MenuContent>
               </Menu>
               <button onClick={exportCsv} className="h-7 rounded-full px-2.5 text-xs hover:bg-hover">{tc("export")}</button>
-            </BulkBar>
+            </BulkBar>}
           </div>
         }
         detail={ls.openId ? (
-          <LeadCard key={ls.openId} id={ls.openId} members={members} me={me} onClose={() => ls.setOpenId(undefined)}
+          <LeadCard key={ls.openId} id={ls.openId} members={members} me={me} canEdit={canEdit} onClose={() => ls.setOpenId(undefined)}
             onNav={(d) => { const n = filtered[openIdx + d]; if (n) ls.setOpenId(n.id); }}
             onChanged={(l) => patchLocal(l.id, l)} />
         ) : undefined}
       />
-      <CreateLeadSheet open={createOpen} onOpenChange={setCreateOpen} />
+      {canEdit && <CreateLeadSheet open={createOpen} onOpenChange={setCreateOpen} />}
     </div>
   );
 }
 
-function Kanban({ leads, activeId, onOpen, onMove, nameOf, sla, fresh, me, onAssign }: {
+function Kanban({ leads, activeId, onOpen, onMove, nameOf, sla, fresh, me, canEdit, onAssign }: {
   leads: Lead[]; activeId?: string; onOpen: (l: Lead) => void; onMove: (l: Lead, s: LeadStatus) => void;
-  nameOf: (id?: string) => string | undefined; sla: ReturnType<typeof useSla>; fresh: Set<string>; me: string; onAssign: (l: Lead, userId: string) => void;
+  nameOf: (id?: string) => string | undefined; sla: ReturnType<typeof useSla>; fresh: Set<string>; me: string; canEdit: boolean; onAssign: (l: Lead, userId: string) => void;
 }) {
   const te = useTranslations("enums");
   const t = useTranslations("leads");
@@ -268,7 +270,7 @@ function Kanban({ leads, activeId, onOpen, onMove, nameOf, sla, fresh, me, onAss
             </div>
             {/* Быстрые действия без открытия карточки */}
             <div className="mt-1.5 flex flex-wrap gap-1">
-              {!l.assigneeId && l.status !== "won" && l.status !== "lost" && <CardAction primary onClick={() => onAssign(l, me)}><Hand />{t("take")}</CardAction>}
+              {canEdit && !l.assigneeId && l.status !== "won" && l.status !== "lost" && <CardAction primary onClick={() => onAssign(l, me)}><Hand />{t("take")}</CardAction>}
               {l.contactPhone && l.status !== "won" && l.status !== "lost" && <CardAction onClick={() => { window.location.href = `tel:${l.contactPhone}`; }}><Phone />{t("callback")}</CardAction>}
               {next && l.assigneeId && <CardAction onClick={() => onMove(l, next)}>{next === "won" ? <Check /> : <ArrowRight />}{te(`leadStatus.${next}`)}</CardAction>}
             </div>
