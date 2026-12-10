@@ -82,7 +82,7 @@ test("Django: owner saves and clears a company sales script without an AI provid
     const response = await request.get(`${backend}/read/getAssistant/`, { headers });
     return (await response.json()).salesScript;
   }).toBe(script);
-  await page.reload();
+  await page.reload({ waitUntil: "networkidle" });
   await expect(field).toHaveValue(script);
 
   await field.fill("");
