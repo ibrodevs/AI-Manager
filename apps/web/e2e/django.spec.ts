@@ -73,8 +73,11 @@ test("Django: owner saves and clears a company sales script without an AI provid
   const headers = { Authorization: `Bearer ${token}` };
   await page.goto("/app/assistant");
   const field = page.getByRole("textbox", { name: "Как вести разговор" });
+  const save = page.getByRole("button", { name: "Сохранить", exact: true });
   await field.fill(script);
-  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(field).toHaveValue(script);
+  await expect(save).toBeEnabled();
+  await save.click();
   await expect.poll(async () => {
     const response = await request.get(`${backend}/read/getAssistant/`, { headers });
     return (await response.json()).salesScript;
@@ -83,7 +86,9 @@ test("Django: owner saves and clears a company sales script without an AI provid
   await expect(field).toHaveValue(script);
 
   await field.fill("");
-  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(field).toHaveValue("");
+  await expect(save).toBeEnabled();
+  await save.click();
   await expect.poll(async () => {
     const response = await request.get(`${backend}/read/getAssistant/`, { headers });
     return (await response.json()).salesScript;
