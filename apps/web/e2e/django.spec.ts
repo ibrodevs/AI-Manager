@@ -68,6 +68,29 @@ test("Django: integrations show verified status and requirements on mobile", asy
   await expect(page.getByRole("dialog")).toContainText("Данные не передаются");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+test("Django: owner saves and clears a company sales script without an AI provider", async ({ page, request }) => {
+  const script = `Уточни потребность клиента и предложи оставить заявку ${run}.`;
+  const headers = { Authorization: `Bearer ${token}` };
+  await page.goto("/app/assistant");
+  const field = page.getByRole("textbox", { name: "Как вести разговор" });
+  await field.fill(script);
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect.poll(async () => {
+    const response = await request.get(`${backend}/read/getAssistant/`, { headers });
+    return (await response.json()).salesScript;
+  }).toBe(script);
+  await page.reload();
+  await expect(field).toHaveValue(script);
+
+  await field.fill("");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect.poll(async () => {
+    const response = await request.get(`${backend}/read/getAssistant/`, { headers });
+    return (await response.json()).salesScript;
+  }).toBe("");
+  await page.reload();
+  await expect(field).toHaveValue("");
+});
 test("Django: create lead in UI, reload, verify via independent REST read", async ({ page, request }) => {
   await page.goto("/app/leads?create=1");
   const title = `Django UI ${run}`;
