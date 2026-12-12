@@ -1,4 +1,5 @@
 import { ContentCards, IntakeSection, MarketingPage, PublicLink, publicMetadata } from "@/components/public/marketing-page";
+import { PublishedPlanCatalog } from "@/components/public/published-plan-catalog";
 import { UTM_KEYS } from "@/lib/marketing-constants";
 
 const intro = "Платформа для работы с клиентами, заявками, календарём и командой. Возможности голосового AI и онлайн-оплата пока не подключены.";
@@ -18,6 +19,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       ["Календарь", "Настраивайте услуги, сотрудников и время записи."],
       ["База знаний", "Редактируйте рабочие материалы отдельно от опубликованной версии."],
     ]} />
+    <section aria-labelledby="public-plan-heading" className="mt-10"><h2 id="public-plan-heading" className="text-2xl font-semibold">Публичные тарифы</h2><PublishedPlanCatalog /><PublicLink href="/pricing">Подробнее о тарифах</PublicLink></section>
     <IntakeSection source="home" />
   </MarketingPage>;
 }
