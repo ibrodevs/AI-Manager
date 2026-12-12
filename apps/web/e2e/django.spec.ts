@@ -376,12 +376,14 @@ test("Django: a widget reply is visible as local, not delivered", async ({ page,
   expect(fixture.ok()).toBeTruthy();
   const { id } = await fixture.json();
   await page.goto(`/app/inbox?open=${id}`);
-  await page.getByPlaceholder(/Ответ клиенту/).fill(`local reply ${run}`);
-  await page.getByRole("button", { name: "Отправить", exact: true }).click();
-  await expect(page.getByText("Сохранено в кабинете, не отправлено клиенту.", { exact: false })).toBeVisible();
+  const detail=page.getByRole("region",{name:"Открытый диалог"});
+  await detail.getByLabel("Ручной ответ").fill(`local reply ${run}`);
+  await detail.getByRole("button",{name:"Ответить клиенту",exact:true}).click();
+  const own=detail.getByRole("listitem").filter({hasText:`local reply ${run}`});
+  await expect(own.getByLabel("Статус доставки")).toHaveText("Сохранено в кабинете");
   await page.reload();
-  await expect(page.getByText(`local reply ${run}`, { exact: true })).toBeVisible();
-  await expect(page.getByText("Сохранено в кабинете, не отправлено клиенту.", { exact: false })).toBeVisible();
+  await expect(own.getByLabel("Статус доставки")).toHaveText("Сохранено в кабинете");
+  await expect(own.getByLabel("Статус доставки")).not.toHaveText("Доставлено");
 });
 
 test("Django: logout revokes the backend session and cabinet access", async ({ page, request, context }) => {

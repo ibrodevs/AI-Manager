@@ -1,0 +1,34 @@
+import { test, expect } from "@playwright/test";
+import { stage4SignIn } from "./stage4-fixture";
+
+test("stage 4 phone: real journal and private audio for a synthetic missed call",async({page})=>{
+  await stage4SignIn(page, "PHONE");
+  await page.goto("/app/calls");
+  await expect(page.getByRole("heading",{name:"Звонки",exact:true})).toBeVisible();
+  await page.getByRole("combobox",{name:"Исход",exact:true}).selectOption("missed");
+  await page.getByRole("button",{name:"Найти звонки"}).click();
+  const open=page.getByRole("button",{name:"Открыть звонок +12025550126",exact:true});
+  await open.click();
+  const detail=page.getByRole("region",{name:"Карточка звонка"});
+  await expect(detail).toContainText("Синтетический сценарий");
+  await expect(detail).toContainText("Пропущен");
+  await expect(detail).toContainText("human.missed");
+  await expect(detail.getByRole("link",{name:"Обратный звонок",exact:true})).toHaveCount(1);
+  const note="Тестовый комментарий "+Date.now();
+  await detail.getByLabel("Комментарий к звонку").fill(note);
+  await detail.getByRole("button",{name:"Добавить комментарий"}).click();
+  await expect(detail.getByText(note,{exact:false})).toBeVisible();
+  await detail.getByRole("button",{name:"Создать задачу на обратный звонок"}).click();
+  await expect(page.getByRole("status").filter({hasText:"Задача сохранена в CRM"})).toBeVisible();
+  await expect(detail.getByRole("link",{name:"Обратный звонок",exact:true})).toHaveCount(1);
+  const download=detail.getByRole("link",{name:"Скачать запись"});
+  const mediaUrl=await download.getAttribute("href");
+  expect(mediaUrl).toBeTruthy();
+  const response=await page.request.get(mediaUrl!);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  expect((await response.body()).subarray(0,4).toString()).toBe("RIFF");
+  await page.reload();
+  await open.click();
+  await expect(detail.getByText(note,{exact:false})).toBeVisible();
+});
