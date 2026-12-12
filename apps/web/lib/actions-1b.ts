@@ -216,6 +216,15 @@ export async function createCalendarResource(input: z.input<typeof resourceSchem
   });
 }
 
+// The calendar applies the server's returned record and listens for
+// appointment.changed. Invalidating the entire shared layout here can replace
+// an open panel with unrelated dashboard data immediately after a mutation.
+async function djangoAppointment(command: "createAppointment" | "updateAppointment" | "moveAppointment" | "setAppointmentStatus", args: unknown[]) {
+  return run(() => djangoFetch<Appointment>(`/commands/${command}/`, {
+    method: "POST", body: JSON.stringify({ args }),
+  }));
+}
+
 const apptSchema = z.object({
   resourceId: z.string(),
   serviceId: z.string().optional(),
@@ -228,7 +237,7 @@ const apptSchema = z.object({
 });
 
 export async function createAppointment(input: z.input<typeof apptSchema>) {
-  if (isDjango) return djangoAction<Appointment>("createAppointment", [input]);
+  if (isDjango) return djangoAppointment("createAppointment", [input]);
   return run(async () => {
     const s = await appointmentEditor();
     const v = apptSchema.parse(input);
@@ -258,7 +267,7 @@ export async function createAppointment(input: z.input<typeof apptSchema>) {
 }
 
 export async function updateAppointment(id: string, input: z.input<typeof apptSchema>) {
-  if (isDjango) return djangoAction<Appointment>("updateAppointment", [id, input]);
+  if (isDjango) return djangoAppointment("updateAppointment", [id, input]);
   return run(async () => {
     await appointmentEditor();
     const v = apptSchema.parse(input);
@@ -275,7 +284,7 @@ export async function updateAppointment(id: string, input: z.input<typeof apptSc
 
 /** Перенос перетаскиванием (другое время или другой ресурс) */
 export async function moveAppointment(id: string, patch: { resourceId?: string; startsAt: string; durationMin?: number }) {
-  if (isDjango) return djangoAction<Appointment>("moveAppointment", [id, patch]);
+  if (isDjango) return djangoAppointment("moveAppointment", [id, patch]);
   return run(async () => {
     await appointmentEditor();
     const a = db.appointments.find((x) => x.id === id);
@@ -288,7 +297,7 @@ export async function moveAppointment(id: string, patch: { resourceId?: string; 
 }
 
 export async function setAppointmentStatus(id: string, status: Appointment["status"]) {
-  if (isDjango) return djangoAction<Appointment>("setAppointmentStatus", [id, status]);
+  if (isDjango) return djangoAppointment("setAppointmentStatus", [id, status]);
   return run(async () => {
     await appointmentEditor();
     const a = db.appointments.find((x) => x.id === id);

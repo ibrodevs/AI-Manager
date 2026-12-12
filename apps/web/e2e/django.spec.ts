@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext } from "@playwright/test";
 import { createHmac } from "node:crypto";
 
 // Uses seed_demo (DEBUG only). No provider calls and no production credentials.
-const password = process.env.E2E_OWNER_PASSWORD ?? "local-e2e-password-only";
+const password = process.env.E2E_OWNER_PASSWORD ?? process.env.PROVISION_PASSWORD ?? "local-e2e-password-only";
 const email = process.env.E2E_OWNER_EMAIL ?? "demo.owner@example.com";
 const backend = process.env.E2E_DJANGO_URL ?? "http://127.0.0.1:8000/api/v1";
 let cookies: Awaited<ReturnType<BrowserContext["cookies"]>> = [];
@@ -101,10 +101,11 @@ test("Django: owner saves and clears a company sales script without an AI provid
 test("Django: create lead in UI, reload, verify via independent REST read", async ({ page, request }) => {
   await page.goto("/app/leads?create=1");
   const title = `Django UI ${run}`;
-  await page.getByLabel("Описание", { exact: true }).fill(title);
-  await page.getByLabel("Телефон", { exact: true }).fill("+996555000301");
-  await page.getByLabel("Имя", { exact: true }).fill("Тестовый клиент");
-  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  await page.getByLabel("Заголовок заявки", { exact: true }).fill(title);
+  await page.getByText("Добавить нового клиента вместе с заявкой", { exact: true }).click();
+  await page.getByLabel("Телефон нового клиента", { exact: true }).fill("+996555000301");
+  await page.getByLabel("Имя нового клиента", { exact: true }).fill("Тестовый клиент");
+  await page.getByRole("button", { name: "Создать заявку", exact: true }).click();
   await page.waitForURL(/open=/); await page.reload();
   await expect(page.getByText(title).first()).toBeVisible();
   const response = await request.get(`${backend}/leads/`, { headers: { Authorization: `Bearer ${token}` } });
@@ -126,11 +127,13 @@ test("Django: lead status update persists and records history", async ({ page, r
   const lead = leads.find((x: { title: string }) => x.title === `Django UI ${run}`);
   expect(lead).toBeTruthy();
   await page.goto(`/app/leads?open=${lead.id}`);
-  await page.getByTestId("lead-card").getByRole("button", { name: "Закрыть успешно", exact: true }).click();
+  const detailCard = page.getByRole("region", { name: "Карточка заявки" });
+  await detailCard.getByRole("combobox", { name:"Статус", exact: true }).selectOption("completed");
+  await detailCard.getByRole("button", { name: "Сохранить заявку" }).click();
   await expect.poll(async () => (await (await request.get(`${backend}/leads/${lead.id}/`, { headers })).json()).status).toBe("won");
   await page.reload();
   const detail = await (await request.get(`${backend}/read/getLead/?id=${lead.id}`, { headers })).json();
-  expect(detail.events.some((x: { action: string; after?: { status: string } }) => x.action === "status" && x.after?.status === "won")).toBeTruthy();
+  expect(detail.events.some((x: { action: string; after?: { status: string } }) => x.action === "status" && x.after?.status === "completed")).toBeTruthy();
 });
 test("Django: publish knowledge, keep snapshot immutable and rollback through UI", async ({ page, request }) => {
   const headers = { Authorization: `Bearer ${token}` };
@@ -197,26 +200,27 @@ test("Django: settings persist through UI and do not enable a phone line", async
 test("Django: manual contact persists after reload and independent API read", async ({ page, request }) => {
   const name = `Contact ${run}`;
   await page.goto("/app/contacts");
-  await page.getByRole("button", { name: "Создать", exact: true }).first().click();
-  await page.getByLabel("Имя", { exact: true }).fill(name);
+  await page.getByRole("link", { name: "Новый контакт", exact: true }).click();
+  await page.getByLabel("Имя контакта", { exact: true }).fill(name);
   await page.getByRole("textbox", { name: "Телефон", exact: true }).fill("+996555000309");
-  await page.getByLabel("Компания (необязательно)", { exact: true }).fill("E2E organization");
+  await page.getByLabel("Организация", { exact: true }).fill("E2E organization");
   await page.getByRole("checkbox", { name: "Telegram" }).check();
-  await page.getByRole("dialog").getByRole("button", { name: "Создать", exact: true }).click();
-  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Создать контакт", exact: true }).click();
+  const card = page.getByRole("region", { name: "Карточка клиента" });
+  await expect(card.getByRole("heading", {name,exact:true})).toBeVisible();
   await page.reload();
-  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
-  await page.getByPlaceholder("Имя, телефон или компания").fill("E2E organization");
-  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
-  await page.getByText(name, { exact: true }).first().click();
-  await page.getByRole("button", { name: "E2E organization" }).click();
-  const companyEdit = page.locator("input[value='E2E organization']:not([data-page-search])");
-  await companyEdit.fill("Updated organization");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Updated organization" })).toBeVisible();
-  await page.getByRole("checkbox", { name: "WhatsApp" }).click();
-  await expect(page.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
+  await expect(card.getByLabel("Организация", { exact: true })).toHaveValue("E2E organization");
+  await page.getByLabel("Имя, телефон, email или организация", { exact: true }).fill("E2E organization");
+  await page.getByRole("button", { name: "Найти контакты" }).click();
+  await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+  await page.getByRole("link", { name, exact: true }).click();
+  await card.getByLabel("Организация", { exact: true }).fill("Updated organization");
+  await card.getByRole("checkbox", { name: "WhatsApp" }).check();
+  await card.getByRole("button", { name: "Сохранить контакт" }).click();
+  await expect(card.getByRole("status").filter({hasText:"Контакт сохранён."})).toBeVisible();
   await page.reload();
+  await expect(card.getByLabel("Организация", { exact: true })).toHaveValue("Updated organization");
+  await expect(card.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
   const response = await request.get(`${backend}/read/listContacts/`, { headers: { Authorization: `Bearer ${token}` } });
   expect(response.ok()).toBeTruthy();
   expect((await response.json()).find((c: { name: string }) => c.name === name)).toMatchObject({ organization: "Updated organization", channels: ["phone", "telegram", "whatsapp"] });
@@ -258,26 +262,27 @@ test("Django: staff changes only an assigned lead status; admin and owner edit C
     expect((await request.post(`${backend}/commands/updateLead/`, { headers, data: { args: [lead.id, { assigneeId: staffSession.userId }] } })).ok()).toBeTruthy();
     await staff.memberPage.goto(`/app/leads?open=${lead.id}`);
     await expect(staff.memberPage.getByText(`Owner ${run}`, { exact: true })).toHaveCount(0);
-    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
-    await expect(staff.memberPage.getByTestId("lead-card").getByText(`Assigned ${run}`, { exact: true })).toBeVisible();
-    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toHaveCount(0);
-    await staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "Новая" }).click();
-    await staff.memberPage.getByRole("menuitem", { name: "В работе" }).click();
-    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
+    const card = staff.memberPage.getByRole("region", { name: "Карточка заявки" });
+    await expect(staff.memberPage.getByRole("link", { name: "Новая заявка", exact: true })).toBeVisible();
+    await expect(card.getByRole("heading", { name: `Assigned ${run}`, exact: true })).toBeVisible();
+    await expect(card.getByLabel("Заголовок заявки")).toHaveCount(0);
+    await card.getByRole("combobox", { name:"Статус", exact: true }).selectOption("in_progress");
+    await card.getByRole("button", { name: "Сохранить заявку" }).click();
+    await expect(card.getByText("Новая → В работе", { exact: false })).toBeVisible();
     await staff.memberPage.reload();
-    await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
+    await expect(card.getByRole("combobox", { name:"Статус", exact: true })).toHaveValue("in_progress");
     expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [lead.id, { status: "won", title: "Forbidden" }] } })).status()).toBe(403);
     expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [own.id, { status: "won" }] } })).status()).toBe(404);
     await staff.memberPage.goto("/app/contacts");
-    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await expect(staff.memberPage.getByRole("link", { name: "Новый контакт", exact: true })).toBeVisible();
     await staff.memberPage.goto("/app/calendar");
     await expect(staff.memberPage.getByRole("button", { name: "Новая запись" })).toHaveCount(0);
     await admin.memberPage.goto("/app/calendar");
     await expect(admin.memberPage.getByRole("button", { name: "Новая запись" })).toBeVisible();
     await admin.memberPage.goto(`/app/leads?open=${lead.id}`);
-    await expect(admin.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toBeVisible();
+    await expect(admin.memberPage.getByRole("region", {name:"Карточка заявки"}).getByLabel("Заголовок заявки")).toHaveValue(`Assigned ${run}`);
     await page.goto(`/app/leads?open=${lead.id}`);
-    await expect(page.getByTestId("lead-card").getByRole("button", { name: "В работе" })).toBeVisible();
+    await expect(page.getByRole("region",{name:"Карточка заявки"}).getByRole("combobox",{name:"Статус",exact:true})).toHaveValue("in_progress");
   } finally { await staff.ctx.close(); await admin.ctx.close(); }
 });
 test("Django: invalid password does not create a session", async ({ browser }) => {
@@ -305,37 +310,60 @@ test("Django: accountant UI and API cannot access CRM", async ({ browser, reques
   } finally { await ctx.close(); }
 });
 
-test("Django: appointment request, validation, edit, confirmation and reload", async ({ page, request }) => {
+test("Django: appointment request, validation, edit, confirmation and reload", async ({ page }) => {
   await page.goto("/app/calendar");
-  await page.getByRole("button", { name: "Новая запись", exact: true }).click();
-  const date = page.locator('input[type="date"]');
+  const createButton = page.getByRole("button", { name: "Новая запись", exact: true });
+  await expect(createButton).toBeEnabled();
+  await createButton.click();
+  // The contemporary slot finder has its own date; assert only the legacy
+  // create/edit entry launched by the actual calendar button.
+  const createForm = page.getByRole("form", { name: "Новая запись", exact: true });
+  const date = createForm.getByLabel("Дата", { exact: true });
+  await expect(date).toBeVisible();
   const today = await date.inputValue();
-  const next = new Date(`${today}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 2);
+  const next = new Date(`${today}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 2);
+  // The fixture has a real Mon–Sat 09:00–19:00 branch schedule.
+  const advanceDays = next.getUTCDay() === 0 ? 3 : 2;
+  if (advanceDays === 3) next.setUTCDate(next.getUTCDate() + 1);
+  const advance = async () => {
+    for (let n=0; n<advanceDays; n++) await page.getByRole("button", { name: "Вперёд" }).click();
+  };
+  const prior = new Date(`${today}T00:00:00Z`); prior.setUTCDate(prior.getUTCDate() - 1);
   await date.fill(next.toISOString().slice(0, 10));
-  await page.locator('input[type="time"]').fill("18:00");
-  await page.locator('form input:not([type])').fill(`E2E Запись ${run}`);
-  await page.locator('form input[type="tel"]').fill("ошибка");
-  await page.getByRole("button", { name: "Создать", exact: true }).click();
-  await expect(page.locator('form [role="alert"]')).toContainText("Телефон должен быть");
-  await page.locator('form input[type="tel"]').fill("+996555009482");
-  await page.getByRole("button", { name: "Создать", exact: true }).click();
-  await expect(page.getByText("Ожидает подтверждения")).toBeVisible();
-  await page.getByRole("button", { name: "Изменить запись" }).click();
-  await page.locator('form textarea').fill("Уточнить детали визита");
-  await page.getByRole("button", { name: "Сохранить изменения" }).click();
-  await expect(page.getByText("Ожидает подтверждения")).toBeVisible();
+  await createForm.getByLabel("Начало", { exact: true }).fill("18:00");
+  await createForm.getByLabel("Клиент", { exact: true }).fill(`E2E Запись ${run}`);
+  const phone = createForm.getByLabel("Телефон", { exact: true });
+  const submitCreate = createForm.getByRole("button", { name: "Создать", exact: true });
+  await phone.fill("ошибка");
+  await submitCreate.click();
+  await expect(createForm.getByRole("alert")).toContainText("Телефон должен быть");
+  await phone.fill("+996555009482");
+  await date.fill(prior.toISOString().slice(0, 10));
+  await submitCreate.click();
+  await expect(createForm.getByRole("alert")).toContainText("будущие дату и время");
+  await date.fill(next.toISOString().slice(0, 10));
+  await submitCreate.click();
+  await expect(page.getByText("Ожидает подтверждения", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Подтвердить время" }).click();
-  await expect(page.getByText("Подтверждена")).toBeVisible();
+  await expect(page.getByText("Подтверждена", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Изменить запись" }).click();
+  const editForm = page.getByRole("form", { name: "Изменить запись", exact: true });
+  await editForm.getByLabel("Комментарий", { exact: true }).fill("Уточнить детали визита");
+  await editForm.getByRole("button", { name: "Сохранить изменения" }).click();
+  await expect(page.getByText("Подтверждена", { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Вперёд" }).click();
-  await page.getByRole("button", { name: "Вперёд" }).click();
+  await advance();
   await page.getByRole("button", { name: new RegExp(`E2E Запись ${run}`) }).click();
-  await expect(page.getByText("Подтверждена")).toBeVisible();
+  await expect(page.getByText("Подтверждена", { exact: true })).toBeVisible();
   await expect(page.getByText("Уточнить детали визита")).toBeVisible();
-  await page.getByRole("button", { name: "Отменить запись" }).click();
+  const cancel = page.getByRole("button", { name: "Отменить запись", exact: true });
+  await cancel.click();
+  // The panel closes only after the server has acknowledged cancellation.
+  // Reloading before that promise settles aborts the browser request.
+  await expect(cancel).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Вперёд" }).click();
-  await page.getByRole("button", { name: "Вперёд" }).click();
+  await advance();
   await expect(page.getByRole("button", { name: new RegExp(`E2E Запись ${run}`) })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Мастер Азамат.*18:00/ })).toBeEnabled();
 });

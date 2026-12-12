@@ -26,6 +26,7 @@ jobs:
       DEMO_ENVIRONMENT: '0'
       PROVISION_PASSWORD: local-e2e-password-only
       STAGE2_SYNTHETIC_ONLY: '1'
+      STAGE3_SYNTHETIC_ONLY: '1'
       E2E_MODE: django
       # Browser automation runs many pages back-to-back; production keeps 600/min.
       API_READ_RATE: '6000/minute'
@@ -37,7 +38,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 5b84e722ff57544cb8aa8483aab5d9635a950536
+          ref: d72539d15c50f21fca32a06eb6aaf5bac404796a
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -60,13 +61,15 @@ jobs:
       - run: pnpm typecheck && pnpm test && pnpm build
       - run: pnpm --filter @all/web exec tsx ../../scripts/export-backend-questionnaire.ts --output ../../.backend/core/questionnaire.json --check
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform
+      - name: Create private ephemeral test authenticators
+        run: python .backend/scripts/ci-business-fixture-env.py
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture
       - name: Prepare unprivileged API role
         run: |
           python .backend/scripts/ci-runtime-db.py
           DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py check_runtime_db
       - run: |
-          REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py runserver 127.0.0.1:8000 --noreload > /tmp/django.log 2>&1 &
+          REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager gunicorn --chdir .backend config.wsgi:application --bind 127.0.0.1:8000 --workers 4 --threads 16 --keep-alive 12 --backlog 200 --timeout 80 > /tmp/django.log 2>&1 &
           pnpm --filter @all/web exec next start -H 127.0.0.1 -p 3000 > /tmp/web.log 2>&1 &
           ready=0
           for attempt in $(seq 1 60); do

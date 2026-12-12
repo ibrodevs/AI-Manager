@@ -20,11 +20,18 @@ export async function djangoFetch<T>(path: string, init?: RequestInit & { timeou
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const company = companyId === undefined ? store.get("company")?.value : companyId;
   if (company) headers.set("X-Company-ID", company);
+  // A recycled upstream socket may close before the first read. Only retry reads,
+  // once, under the same deadline. Never replay a write or an HTTP response.
+  const method = (requestInit.method ?? "GET").toUpperCase();
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const signal = requestInit.signal ? AbortSignal.any([deadline, requestInit.signal]) : deadline;
+  const once = () => fetch(`${env.DJANGO_API_URL}${path}`, { ...requestInit, headers, cache: "no-store", signal });
+  const unavailable = () => new DjangoError("Не удалось связаться с сервером. Повторите попытку.", 503);
   let res: Response;
-  try {
-    res = await fetch(`${env.DJANGO_API_URL}${path}`, { ...requestInit, headers, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
-  } catch {
-    throw new DjangoError("Не удалось связаться с сервером. Повторите попытку.", 503);
+  try { res = await once(); }
+  catch {
+    if (signal.aborted || (method !== "GET" && method !== "HEAD")) throw unavailable();
+    try { res = await once(); } catch { throw unavailable(); }
   }
   if (!res.ok) {
     const error = await res.json().catch(() => null) as { detail?: unknown; code?: unknown } | null;
@@ -47,7 +54,9 @@ export const djangoRead = <T>(name: string, id?: string, days?: number) => readC
 export async function djangoAction<T = undefined>(name: string, args: unknown[]): Promise<{ ok: true; data?: T } | { ok: false; error: string }> {
   try {
     const data = await djangoFetch<T>(`/commands/${name}/`, { method: "POST", body: JSON.stringify({ args }) });
-    if (name !== "setField") revalidatePath("/app", "layout");
+    // Knowledge readers already refresh the current no-store page after successful
+    // publication. Invalidating the whole shell can duplicate its unrelated reads.
+    if (!["setField", "publishQuestionnaire", "rollbackQuestionnaire"].includes(name)) revalidatePath("/app", "layout");
     return { ok: true, data };
   } catch (e) {
     return { ok: false, error: e instanceof DjangoError ? e.message : "Не удалось связаться с сервером. Повторите попытку." };

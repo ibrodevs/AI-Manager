@@ -75,6 +75,7 @@ export function CompanyForm({ company, onSaved }: { company?: OrgCompany; onSave
   }
   return <section className={`${panel} space-y-4`}>
     <h2 className="font-display text-lg">{company ? "Реквизиты компании" : "Создание компании"}</h2>
+    {company && !readOnly && <Link href="/onboarding" className="inline-block text-sm underline">Продолжить пошаговую настройку компании</Link>}
     {company?.organization && <p className={caption}>Организация сети: {company.organization.name}</p>}
     {readOnly && <p className={caption}>Редактирование этих реквизитов доступно собственнику активной компании.</p>}
     {!company && <p className={caption}>Сначала подтвердите контакт и двухфакторный вход в <Link href="/account" className="underline">настройках аккаунта</Link>.</p>}

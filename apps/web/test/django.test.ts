@@ -47,6 +47,27 @@ describe("Django transport errors never produce successful actions", () => {
     expect((await djangoAction("createLead", [{}])).ok).toBe(false);
     expect(revalidate).not.toHaveBeenCalled();
   });
+  it("retries one interrupted GET with the same deadline, but does not retry an HTTP response", async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(new TypeError("socket closed")).mockResolvedValueOnce(Response.json({ id: "saved" }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(djangoFetch("/read/getCompany/")).resolves.toEqual({ id: "saved" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0]?.[1].signal).toBe(fetch.mock.calls[1]?.[1].signal);
+    fetch.mockClear().mockResolvedValueOnce(Response.json({ detail: "unavailable" }, { status: 503 }));
+    await expect(djangoFetch("/read/getCompany/")).rejects.toMatchObject({ status: 503 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("caps failing reads at two attempts and never replays a failed write", async () => {
+    const fetch = vi.fn().mockRejectedValue(new TypeError("socket closed")); vi.stubGlobal("fetch", fetch);
+    await expect(djangoFetch("/read/getCompany/")).rejects.toMatchObject({ status: 503 }); expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockClear();
+    expect((await djangoAction("publishQuestionnaire", [])).ok).toBe(false); expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("does not invalidate unrelated cabinet routes after publishing accepted knowledge", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(2)));
+    await expect(djangoAction("publishQuestionnaire", [])).resolves.toEqual({ ok: true, data: 2 });
+    expect(revalidate).not.toHaveBeenCalled();
+  });
   it("rejects malformed successful responses", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("upstream HTML")));
     expect((await djangoAction("createLead", [{}])).ok).toBe(false);

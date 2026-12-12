@@ -352,6 +352,8 @@ const serviceSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(2).max(120),
   synonyms: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  description: z.string().max(5000).optional(),
+  knowledgeDetails: z.object({limits:z.string().max(1000),upsell:z.string().max(1000),exclusions:z.string().max(1000)}).optional(),
   priceType: z.enum(["exact", "range", "after_inspection"]),
   priceMin: z.number().int().nonnegative().optional(),
   priceMax: z.number().int().nonnegative().optional(),
@@ -367,7 +369,11 @@ const serviceSchema = z.object({
 });
 
 export async function upsertServices(rows: z.input<typeof serviceSchema>[]) {
-  if (isDjango) return djangoAction<Service[]>("upsertServices", [rows]);
+  if (isDjango) return djangoAction<Service[]>("upsertServices", [rows.map(row=>({
+    ...row,
+    ...(row.priceType==="after_inspection" && row.priceMin===undefined ? {priceMin:null} : {}),
+    ...(row.priceType!=="range" && row.priceMax===undefined ? {priceMax:null} : {}),
+  }))]);
   return run(async () => {
     const s = await guardKb();
     const parsed = z.array(serviceSchema).max(500).parse(rows);

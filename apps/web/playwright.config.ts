@@ -7,7 +7,7 @@ const supabase = process.env.E2E_MODE === "supabase";
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: django ? ["django.spec.ts", "stage2-*.spec.ts"] : supabase ? ["mvp.spec.ts", "audio.spec.ts", "voice-phone.spec.ts"] : ["cabinet.spec.ts", "phase1b.spec.ts", "audio.spec.ts"],
+  testMatch: django ? ["django.spec.ts", "stage2-*.spec.ts", "stage3-*.spec.ts"] : supabase ? ["mvp.spec.ts", "audio.spec.ts", "voice-phone.spec.ts"] : ["cabinet.spec.ts", "phase1b.spec.ts", "audio.spec.ts"],
   timeout: 60_000,
   // This serial suite enrolls TOTP once in a persistent database; retrying the
   // entire suite cannot re-display the one-time enrollment secret.
