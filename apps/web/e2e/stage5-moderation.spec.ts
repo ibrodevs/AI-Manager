@@ -1,5 +1,6 @@
 import { expect,test } from "@playwright/test";
 import { stage5SignIn } from "./stage5-fixture";
+test.use({actionTimeout:25000});
 test("Platform moderation: owner submits, moderator returns, owner fixes and resubmits, independent department denied",async({page,browser,baseURL})=>{
   test.setTimeout(180000);const reviewer=await browser.newContext({baseURL});const denied=await browser.newContext({baseURL});
   try{
@@ -23,12 +24,12 @@ test("Platform moderation: owner submits, moderator returns, owner fixes and res
     await m.getByRole("button",{name:"Открыть очередь модерации"}).click();await lab.click();
     await expect(m.getByRole("region",{name:"Материалы проверки"})).toContainText("updated.moderation@example.invalid");
     for(const box of await m.getByRole("checkbox").all())await box.check();
-    await m.getByLabel("Решение",{exact:true}).selectOption("approved");await m.getByLabel("Комментарий собственнику").fill("Проверены сведения и опубликованная версия базы знаний.");
+    await m.getByRole("region",{name:"Материалы проверки"}).getByRole("combobox",{name:"Решение",exact:true}).selectOption("approved");await m.getByLabel("Комментарий собственнику").fill("Проверены сведения и опубликованная версия базы знаний.");
     await m.getByRole("button",{name:"Записать решение"}).click();await expect(m.getByTestId("moderation-state")).toHaveText("Одобрено");
     await page.reload();await expect(page.getByTestId("moderation-state")).toHaveText("Одобрено");
     const hist=page.getByRole("region",{name:"История модерации"});await expect(hist).toContainText("заменён");await expect(hist).toContainText("Проверены сведения");await expect(hist).toContainText("внешняя доставка не подтверждена");
     const x=await denied.newPage();await stage5SignIn(x,"MOD_DENIED");
     const status=await x.evaluate(async()=> (await fetch("/api/platform-management/moderation/queue/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:"Sales department check"})})).status);
     expect(status).toBe(403);
-  }finally{await reviewer.close();await denied.close();}
+  }finally{await Promise.allSettled([reviewer.close(),denied.close()]);}
 });
