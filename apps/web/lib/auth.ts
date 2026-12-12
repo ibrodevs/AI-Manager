@@ -17,6 +17,7 @@ export interface Session {
 }
 
 import { djangoFetch, DJANGO_COOKIE, DjangoError } from "./django";
+import { DJANGO_REFRESH_COOKIE } from "./django-session-cookies";
 
 const COOKIE = "all_session";
 
@@ -30,7 +31,10 @@ export const getSession = cache(async (): Promise<Session | null> => {
   const store = await cookies();
   if (isDjango) {
     if (!store.has(DJANGO_COOKIE)) return null;
-    try { return await djangoFetch<Session>("/auth/session/"); }
+    try {
+      const session = await djangoFetch<Session>("/auth/session/");
+      return session?.companyId && session.member ? session : null;
+    }
     catch (e) { if (e instanceof DjangoError && [401, 403, 404].includes(e.status)) return null; throw e; }
   }
   if (env.DATA_SOURCE === "supabase") {
@@ -74,8 +78,19 @@ export const getSession = cache(async (): Promise<Session | null> => {
 
 export async function requireSession(): Promise<Session> {
   const s = await getSession();
-  if (!s) redirect("/login");
-  return s;
+  if (s) return s;
+  if (isDjango && (await cookies()).has(DJANGO_COOKIE)) {
+    // A signed-in account may have no active membership, or may have lost the
+    // selected tenant while using the cabinet. Distinguish that from logout.
+    try {
+      await djangoFetch("/auth/profile/", { companyId: null });
+    } catch (error) {
+      if (error instanceof DjangoError && [401, 403].includes(error.status)) redirect("/login");
+      throw error;
+    }
+    redirect("/workspaces");
+  }
+  redirect("/login");
 }
 
 export async function startMockSession(userId: string) {
@@ -88,7 +103,8 @@ export async function endSession() {
   const store = await cookies();
   if (isDjango) {
     try { await djangoFetch("/auth/session/", { method: "DELETE" }); }
-    finally { store.delete(DJANGO_COOKIE); }
+    catch (error) { if (!(error instanceof DjangoError) || ![401, 403, 404].includes(error.status)) throw error; }
+    finally { store.delete(DJANGO_COOKIE); store.delete(DJANGO_REFRESH_COOKIE); store.delete("company"); }
   }
   if (env.DATA_SOURCE === "supabase") {
     const sb = await createServerSupabase();

@@ -14,6 +14,7 @@ import { SessionList, type SessionItem } from "./session-list";
 import { TABS, type Tab } from "./tabs";
 
 interface Props {
+  organizationPanel?: React.ReactNode;
   sessions?: SessionItem[];
   tab: Tab; company: Company; branches: Branch[]; numbers: PhoneNumber[]; members: Member[]; prefs: Record<string, NotificationPref[]>;
   apiKeys: ApiKey[]; audit: AuditEntry[]; me: Member; isOwner: boolean; locale: string;
@@ -35,8 +36,8 @@ export function SettingsView(p: Props) {
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="max-w-[960px] px-4 py-4 xl:px-6">
-            {p.tab === "company" && <CompanyTab {...p} />}
-            {p.tab === "branches" && <BranchesTab branches={p.branches} />}
+            {p.tab === "company" && (p.organizationPanel ?? <CompanyTab {...p} />)}
+            {p.tab === "branches" && (p.organizationPanel ?? <BranchesTab branches={p.branches} />)}
             {p.tab === "notifications" && <NotificationsTab members={p.isOwner ? p.members.filter((m) => !m.disabledAt) : [p.me]} prefs={p.prefs} />}
             {p.tab === "numbers" && <NumbersTab numbers={p.numbers} branches={p.branches} canManage={p.me.role === "owner" || (p.me.role === "admin" && p.me.permissions?.integrations === true)} />}
             {p.tab === "api" && <ApiTab keys={p.apiKeys} canManage={p.isOwner} />}

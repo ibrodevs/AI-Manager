@@ -25,9 +25,11 @@ jobs:
       DJANGO_API_URL: http://127.0.0.1:8000/api/v1
       DEMO_ENVIRONMENT: '0'
       PROVISION_PASSWORD: local-e2e-password-only
+      STAGE2_SYNTHETIC_ONLY: '1'
       E2E_MODE: django
       # Browser automation runs many pages back-to-back; production keeps 600/min.
       API_READ_RATE: '6000/minute'
+      API_ANON_RATE: '120/minute' # synthetic parallel browser suite; per-account limits remain active
       E2E_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +37,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 9504814692fa4811a641f01581211e3e2cb5adc4
+          ref: 6f298c67ab695aa8be078fae0ee99660a5d19885
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -55,15 +57,17 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '24', cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck && pnpm test
+      - run: pnpm typecheck && pnpm test && pnpm build
       - run: pnpm --filter @all/web exec tsx ../../scripts/export-backend-questionnaire.ts --output ../../.backend/core/questionnaire.json --check
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform
       - name: Prepare unprivileged API role
-        run: python .backend/scripts/ci-runtime-db.py
+        run: |
+          python .backend/scripts/ci-runtime-db.py
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py check_runtime_db
       - run: |
-          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py runserver 127.0.0.1:8000 --noreload > /tmp/django.log 2>&1 &
-          pnpm --filter @all/web dev > /tmp/web.log 2>&1 &
+          REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py runserver 127.0.0.1:8000 --noreload > /tmp/django.log 2>&1 &
+          pnpm --filter @all/web exec next start -H 127.0.0.1 -p 3000 > /tmp/web.log 2>&1 &
           ready=0
           for attempt in $(seq 1 60); do
             if curl -fsS http://localhost:8000/health/ && curl -fsS http://localhost:3000/login > /dev/null; then ready=1; break; fi
@@ -73,12 +77,6 @@ jobs:
             cat /tmp/django.log /tmp/web.log
             exit 1
           fi
-          pnpm --filter @all/web e2e
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: django-browser-traces
-          path: |
-            apps/web/test-results
-            /tmp/django.log
-            /tmp/web.log
+          pnpm --filter @all/web e2e --workers=2
+      # Playwright error-context files can contain a synthetic enrollment secret.
+      # Do not publish DOM snapshots, traces or raw auth service logs.

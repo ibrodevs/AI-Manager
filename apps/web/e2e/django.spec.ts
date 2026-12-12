@@ -19,13 +19,15 @@ function totp(secret: string) {
 test.describe.configure({ mode: "serial" });
 test("Django: password + required TOTP enrolment, session survives reload", async ({ page, context }) => {
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel(/Email|почта|телефон/i).first().fill(email);
   await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const otp = page.getByLabel("Код из приложения аутентификации");
   await expect(otp).toBeVisible();
   const secret = process.env.E2E_TOTP_SECRET ?? await page.locator("code").textContent();
   expect(secret).toBeTruthy();
+  const remaining = 30_000 - Date.now() % 30_000;
+  if (remaining < 6500) await new Promise((resolve) => setTimeout(resolve, remaining + 250));
   await otp.fill(totp(secret!.trim()));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await expect(page).toHaveURL(/\/app$/, { timeout: 20_000 });
@@ -184,10 +186,10 @@ test("Django: assistant either reports missing provider or saves a real lead", a
 });
 test("Django: settings persist through UI and do not enable a phone line", async ({ page, request }) => {
   await page.goto("/app/settings/company");
-  const form = page.locator("form").first();
-  const name = form.locator("input").first();
+  const name = page.getByLabel("Название компании", { exact: true });
   await name.fill(`Демо Мотор ${run}`);
-  await form.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await page.getByRole("button", { name: "Сохранить реквизиты", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: /сохран/i }).first()).toBeVisible();
   await page.reload(); await expect(name).toHaveValue(`Демо Мотор ${run}`);
   const r = await request.get(`${backend}/read/getCompany/`, { headers: { Authorization: `Bearer ${token}` } });
   expect((await r.json()).aiMode).toBe("off");
@@ -232,20 +234,13 @@ test("Django: unpaid line shows a concrete error without enabling AI", async ({ 
 });
 test("Django: staff changes only an assigned lead status; admin and owner edit CRM", async ({ browser, page, request }) => {
   async function member(role: "staff" | "admin") {
-    const address = `e2e.${role}.${run}@example.com`;
-    const invited = await request.post(`${backend}/commands/inviteMember/`, {
-      headers: { Authorization: `Bearer ${token}` }, data: { args: [{ contact: address, role }] },
-    });
-    expect(invited.ok()).toBeTruthy();
-    const inviteToken = (await invited.json()).inviteUrl.split("/invite/")[1];
-    const accepted = await request.post(`${backend}/auth/accept-invite/`, { data: { token: inviteToken, password, name: `E2E ${role}` } });
-    expect(accepted.status()).toBe(201);
+    const address = `s2.legacy.${role}@example.invalid`;
     const ctx = await browser.newContext(); const memberPage = await ctx.newPage();
     await memberPage.goto("/login");
-    await memberPage.getByLabel("Email", { exact: true }).fill(address);
+    await memberPage.getByLabel(/Email|почта|телефон/i).first().fill(address);
     await memberPage.getByLabel("Пароль", { exact: true }).fill(password);
     await memberPage.getByRole("button", { name: "Войти", exact: true }).click();
-    await expect(memberPage).toHaveURL(/\/app$/, { timeout: 20_000 });
+    await expect(memberPage).toHaveURL(role === "staff" ? /\/app\/leads$/ : /\/app$/, { timeout: 20_000 });
     return { ctx, memberPage };
   }
   const staff = await member("staff");
@@ -287,26 +282,19 @@ test("Django: staff changes only an assigned lead status; admin and owner edit C
 });
 test("Django: invalid password does not create a session", async ({ browser }) => {
   const ctx = await browser.newContext(); const page = await ctx.newPage();
-  await page.goto("/login"); await page.getByLabel("Email", { exact: true }).fill(email); await page.getByLabel("Пароль", { exact: true }).fill("wrong-password");
+  await page.goto("/login"); await page.getByLabel(/Email|почта|телефон/i).first().fill(email); await page.getByLabel("Пароль", { exact: true }).fill("wrong-password");
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await expect(page.getByTestId("login-error")).toHaveText("Неверный email или пароль.");
+  await expect(page.getByTestId("login-error")).toHaveText("Неверный контакт или пароль.");
   expect((await ctx.cookies()).some((c) => c.name === "all_django_session")).toBeFalsy();
   await ctx.close();
 });
 
 test("Django: accountant UI and API cannot access CRM", async ({ browser, request }) => {
-  const invitedEmail = `e2e.accountant.${run}@example.com`;
-  const invitation = await request.post(`${backend}/commands/inviteMember/`, {
-    headers: { Authorization: `Bearer ${token}` }, data: { args: [{ contact: invitedEmail, role: "accountant" }] },
-  });
-  expect(invitation.ok()).toBeTruthy();
-  const inviteToken = (await invitation.json()).inviteUrl.split("/invite/")[1];
-  const accepted = await request.post(`${backend}/auth/accept-invite/`, { data: { token: inviteToken, password, name: "E2E Accountant" } });
-  expect(accepted.status()).toBe(201);
+  const invitedEmail = "s2.legacy.accountant@example.invalid";
   const ctx = await browser.newContext(); const page = await ctx.newPage();
   try {
     await page.goto("/login");
-    await page.getByLabel("Email", { exact: true }).fill(invitedEmail);
+    await page.getByLabel(/Email|почта|телефон/i).first().fill(invitedEmail);
     await page.getByLabel("Пароль", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Войти", exact: true }).click();
     await expect(page).toHaveURL(/\/app\/billing$/);

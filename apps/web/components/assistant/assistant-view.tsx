@@ -17,7 +17,7 @@ const VOICES = [
 ];
 
 export function AssistantView({ settings, numbers, plan, members, canEdit, canBilling, autoTest, engine }: {
-  settings: AssistantSettings; numbers: PhoneNumber[]; plan: Plan; members: { userId: string; name: string }[]; canEdit: boolean; canBilling: boolean; autoTest: boolean;
+  settings: AssistantSettings; numbers: PhoneNumber[]; plan: Pick<Plan, "modes">; members: { userId: string; name: string }[]; canEdit: boolean; canBilling: boolean; autoTest: boolean;
   engine: { llm: boolean; model?: string; mock: boolean; pending?: boolean };
 }) {
   const t = useTranslations("assistant");

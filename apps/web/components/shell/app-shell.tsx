@@ -28,6 +28,7 @@ export interface ShellProps {
   counts: { leads: number; unanswered: number; chats: number };
   notifications: AppNotification[];
   banners: BannerData;
+  django?: boolean;
   mock: boolean;
   /** Hackathon MVP на Supabase: без тарифа и минут в навигации */
   mvp: boolean;
@@ -145,6 +146,7 @@ export function AppShell(props: ShellProps) {
             </MenuTrigger>
             <MenuContent align="start">
               <MenuLabel>{props.company.name}</MenuLabel>
+              {props.django && <MenuItem onSelect={() => router.push("/workspaces")}>{t("nav.myCompanies")}</MenuItem>}
               <MenuItem>{t("nav.allBranches")}</MenuItem>
               {props.company.branches.map((b) => <MenuItem key={b.id}>{b.name}</MenuItem>)}
             </MenuContent>
@@ -215,6 +217,7 @@ export function AppShell(props: ShellProps) {
                   </>
                 )}
                 <MenuSeparator />
+                {props.django && <MenuItem icon={<UserCog />} onSelect={() => router.push("/app/account")}>{t("nav.myAccount")}</MenuItem>}
                 <MenuItem icon={<LogOut />} onSelect={async () => { await logout(); router.push("/login"); router.refresh(); }}>{t("nav.logout")}</MenuItem>
               </MenuContent>
             </Menu>
@@ -280,6 +283,8 @@ export function AppShell(props: ShellProps) {
             <MoreHorizontal className="size-5" />{t("nav.more")}
           </MenuTrigger>
           <MenuContent>
+            {props.django && <MenuItem onSelect={() => router.push("/workspaces")}>{t("nav.myCompanies")}</MenuItem>}
+            {props.django && <MenuItem onSelect={() => router.push("/app/account")}>{t("nav.myAccount")}</MenuItem>}
             {nav.filter((n) => !["overview", "leads", "contacts", props.hidden.includes("inbox") ? "assistant" : "inbox", "calendar"].includes(n.key)).map((n) => (
               <MenuItem key={n.key} onSelect={() => router.push(n.href)}>{t(`nav.${n.key}`)}</MenuItem>
             ))}
