@@ -1,5 +1,11 @@
 export const crmStages = ["new", "in_progress", "awaiting_reply", "scheduled", "completed", "cancelled", "closed"] as const;
 export type CRMStage = typeof crmStages[number];
+export type CRMTransitions = Record<CRMStage, CRMStage[]>;
+
+export function allowedCRMStages(current: CRMStage, transitions: CRMTransitions): CRMStage[] {
+  return crmStages.filter(stage => stage === current || transitions[current]?.includes(stage));
+}
+
 export type CRMRole = "owner" | "admin" | "staff";
 export type Page<T> = { count: number; next: string | null; previous: string | null; results: T[] };
 export type Contact = {

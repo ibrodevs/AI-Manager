@@ -14,6 +14,7 @@ import type { QuestionnaireState } from "@/lib/data/types";
 import { relativeTime } from "@/lib/format";
 import { compareKnowledge, getQuestionnaireExport, importQuestionnaire, setKnowledgeApplicability } from "@/lib/knowledge-business-actions";
 import type { Compare } from "@/lib/knowledge-business-types";
+import { StaffTransferForm } from "./staff-transfer-form";
 import { FaqTemplate } from "./faq-template";
 import { AiPreview } from "./ai-preview";
 import { FieldEditor } from "./field-editor";
@@ -224,6 +225,7 @@ function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey
       )}
       {block.table ? (
         <><TableBlockSummary table={block.table} count={counts[block.table]} q={q} />
+        {django&&block.table==="staff"&&<StaffTransferForm staff={q.staff} initial={q.staffTransfer??{}} canEdit={canEdit}/>}
         {django&&block.table==="faq"&&<FaqTemplate sphere={q.sphere??"other"} faq={q.faq} skipped={fields["faq.templateSkipped"]} canEdit={canEdit} onSkip={v=>onChange("faq.templateSkipped",v)} />}</>
       ) : (
         <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">

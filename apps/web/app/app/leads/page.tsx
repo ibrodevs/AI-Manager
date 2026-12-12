@@ -5,7 +5,7 @@ import { isDjango } from "@/lib/env";
 import { DjangoError } from "@/lib/django";
 import { CRMLeads } from "@/components/business/crm";
 import { crmFetch, crmQuery, validCRMId } from "@/lib/business-crm";
-import type { Assignee, Contact, CRMStage, Lead, LeadDetail, Page } from "@/lib/business-crm-types";
+import type { Assignee, Contact, CRMStage, CRMTransitions, Lead, LeadDetail, Page } from "@/lib/business-crm-types";
 import { LeadsView } from "@/components/leads/leads-view";
 
 export const metadata = { title: "Заявки" };
@@ -23,14 +23,14 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     };
     const [page, options, workflow, selected, people, linked] = await Promise.all([
       crmFetch<Page<Lead>>("leads/?"+crmQuery(q)), crmFetch<{items:Assignee[]}>("assignees/"),
-      crmFetch<{labels:Record<CRMStage,string>}>("statuses/"),
+      crmFetch<{labels:Record<CRMStage,string>;transitions:CRMTransitions}>("statuses/"),
       selectedLead ? crmFetch<LeadDetail>(`leads/${selectedLead}/`).catch(optional) : null,
       crmFetch<Page<Contact>>("contacts/?limit=100"),
       selectedContact ? crmFetch<Contact>(`contacts/${selectedContact}/`).catch(optional) : null,
     ]);
     const choices = new Map(people.results.map(p => [p.id, p]));
     for (const person of [linked, selected?.contact]) if (person) choices.set(person.id, person);
-    return <CRMLeads page={page} selected={selected} people={options.items} contacts={[...choices.values()]} role={s.member.role} me={s.userId} labels={workflow.labels} q={q}/>;
+    return <CRMLeads page={page} selected={selected} people={options.items} contacts={[...choices.values()]} role={s.member.role} me={s.userId} labels={workflow.labels} transitions={workflow.transitions} q={q}/>;
   }
   const sp = q;
   const [leads, all] = await Promise.all([listLeads(s), getMembers(s)]);

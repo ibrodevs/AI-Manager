@@ -22,7 +22,8 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
         </Tooltip>
         {source && source !== "manual" && <span className="text-[10px] text-fg-faint">{t("source", { source: t(`sources.${source}` as "sources.manual") })}</span>}
       </div>
-      {def.kind === "text" && <Input id={id} disabled={locked} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
+      {def.kind === "text" && def.key!=="promo.dates" && <Input id={id} disabled={locked} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
+      {def.key==="promo.dates" && <PromoDates id={id} value={String(value??"")} onChange={onChange} disabled={locked} />}
       {def.kind === "phones" && <Input id={id} disabled={locked} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
       {def.key === "style.languages" ? (
         <div id={id} role="group" aria-label={def.label} className="flex flex-wrap gap-2">
@@ -78,7 +79,7 @@ export function HoursEditor({ id, value, onChange, disabled }: { id: string; val
         return (
           <div key={d} className="flex flex-col gap-1 border-line p-2 max-sm:border-b sm:border-r sm:last:border-r-0">
             <div className="flex items-center justify-between text-xs"><span className="font-medium">{te(d)}</span>
-              <button disabled={disabled} onClick={() => set(d, closed ? [["09:00", "18:00"]] : [])} className="text-[10px] text-fg-faint hover:text-fg">{closed ? "+" : "×"}</button>
+              <button type="button" aria-label={`${te(d)}: ${closed ? "добавить рабочие часы" : "удалить рабочие часы"}`} disabled={disabled} onClick={() => set(d, closed ? [["09:00", "18:00"]] : [])} className="text-[10px] text-fg-faint hover:text-fg">{closed ? "+" : "×"}</button>
             </div>
             {closed ? <span className="text-xs text-fg-faint">{t("hoursClosed")}</span> : ranges.map((r, i) => (
               <div key={i} className="flex flex-col gap-0.5">
@@ -93,3 +94,20 @@ export function HoursEditor({ id, value, onChange, disabled }: { id: string; val
   );
 }
 
+
+function PromoDates({id,value,onChange,disabled}:{id:string;value:string;onChange:(value:string)=>void;disabled:boolean}) {
+  const pair = value.match(/^(\d{4}-\d{2}-\d{2})\s+(?:—|–|до)\s+(\d{4}-\d{2}-\d{2})$/);
+  const [from,setFrom]=React.useState(pair?.[1]??"");
+  const [to,setTo]=React.useState(pair?.[2]??"");
+  function changed(start:string,end:string) {
+    setFrom(start);setTo(end);
+    if(!start&&!end) onChange("");
+    else if(start&&end&&start<=end) onChange(`${start} — ${end}`);
+  }
+  return <div id={id} className="flex flex-wrap items-center gap-2 text-xs">
+    <label>Начало акции <Input type="date" aria-label="Начало акции" value={from} disabled={disabled} onChange={e=>changed(e.target.value,to)}/></label>
+    <label>Окончание акции <Input type="date" aria-label="Окончание акции" value={to} min={from||undefined} disabled={disabled} onChange={e=>changed(from,e.target.value)}/></label>
+    {value&&!pair&&<p role="note">Старый срок не распознан. Выберите обе даты перед публикацией.</p>}
+    {from&&to&&from>to&&<p role="alert">Окончание не может быть раньше начала.</p>}
+  </div>;
+}

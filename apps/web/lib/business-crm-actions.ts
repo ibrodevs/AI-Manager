@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { DjangoError } from "./django";
 import { crmFetch, crmQuery } from "./business-crm";
-import type { Contact, Lead, CRMStage, Query } from "./business-crm-types";
+import type { Contact, Lead, CRMStage, CRMTransitions, Query } from "./business-crm-types";
 
 function identifier(value: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) throw new DjangoError("Некорректный идентификатор.", 400);
@@ -55,8 +55,8 @@ export async function crmMergePreview(primaryId: string, duplicateId: string) {
 export async function crmMerge(confirmation: string) {
   return withResult(() => crmFetch<Contact>("contacts/merge/", "POST", { confirmation }), true);
 }
-export async function crmSetLabels(labels: Partial<Record<CRMStage, string>>) {
-  return withResult(() => crmFetch("statuses/", "PATCH", { labels }), true);
+export async function crmSetWorkflow(labels: Record<CRMStage, string>, transitions: CRMTransitions) {
+  return withResult(() => crmFetch("statuses/", "PATCH", { labels, transitions }), true);
 }
 
 export async function crmFindDuplicates(search: string) {

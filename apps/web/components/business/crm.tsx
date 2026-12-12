@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button, Input } from "@all/ui";
 import { archiveCRMContact, crmAddFile, crmComment, crmExport, crmFindDuplicates, crmImport, crmImportPreview, crmMerge, crmMergePreview,
-  crmSetLabels, restoreCRMContact, saveCRMContact, saveCRMLead } from "@/lib/business-crm-actions";
-import { crmStages, type Assignee, type Contact, type ContactDetail, type ContactHistory, type CRMRole, type CRMStage,
-  type Lead, type LeadDetail, type Page, type Query } from "@/lib/business-crm-types";
+  crmSetWorkflow, restoreCRMContact, saveCRMContact, saveCRMLead } from "@/lib/business-crm-actions";
+import { allowedCRMStages, crmStages, type Assignee, type Contact, type ContactDetail, type ContactHistory, type CRMRole, type CRMStage,
+  type CRMTransitions, type Lead, type LeadDetail, type Page, type Query } from "@/lib/business-crm-types";
 
 const control = "w-full rounded-md border border-line bg-surface px-3 py-2 text-sm";
 const card = "min-w-0 rounded-xl border border-line bg-surface p-4 space-y-3";
@@ -215,7 +215,7 @@ function PaginationData({page,q,path,children}: {page:Page<unknown>;q:Query;path
   return <section className={card}>{page.results.length?children:<p className="text-sm text-fg-muted">Нет результатов.</p>}<Paging page={page} path={path} q={q}/></section>;
 }
 
-function LeadForm({ row, role, me, people, contacts, labels, q }: {row?: Lead; role:CRMRole;me:string;people:Assignee[];contacts:Contact[];labels:Record<CRMStage,string>;q:Query}) {
+function LeadForm({ row, role, me, people, contacts, labels, transitions, q }: {row?: Lead; role:CRMRole;me:string;people:Assignee[];contacts:Contact[];labels:Record<CRMStage,string>;transitions:CRMTransitions;q:Query}) {
   const isStaffEdit=!!row&&role==="staff";
   const router=useRouter();const [msg,setMsg]=useState<Msg>({});const [busy,start]=useTransition();
   return <form className={card} onSubmit={e=>{
@@ -243,7 +243,7 @@ function LeadForm({ row, role, me, people, contacts, labels, q }: {row?: Lead; r
         <F label="Метки через запятую"><Input name="tags" defaultValue={row?.tags.join(", ")} maxLength={400}/></F>
       </>}
       <Assignees list={people} value={row?.assigneeId} role={role} me={me}/>
-      <F label="Статус"><select name="status" className={control} defaultValue={row?.status||"new"}>{crmStages.map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></F>
+      <F label="Статус"><select name="status" className={control} defaultValue={row?.status||"new"}>{allowedCRMStages(row?.status||"new",transitions).map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></F>
     </div>
     {!row&&<details className={card}><summary>Добавить нового клиента вместе с заявкой</summary>
       <p className="text-sm text-fg-muted">Заполните имя и телефон или email, если не выбран существующий контакт.</p>
@@ -268,9 +268,14 @@ function LeadFileForm({ id }: { id:string }) {
     <Button type="submit" loading={busy}>Добавить файл</Button><Feedback msg={msg}/>
   </form>;
 }
-function DragBoard({page, labels, q}: {page:Page<Lead>;labels:Record<CRMStage,string>;q:Query}) {
+function DragBoard({page, labels, transitions, q}: {page:Page<Lead>;labels:Record<CRMStage,string>;transitions:CRMTransitions;q:Query}) {
   const router=useRouter();const [msg,setMsg]=useState<Msg>({});const [busy,start]=useTransition();
   function move(id:string,status:CRMStage){
+    const lead = page.results.find(row=>row.id===id);
+    if (!lead || status===lead.status) return;
+    if (!allowedCRMStages(lead.status,transitions).includes(status)) {
+      setMsg({error:"Этот переход не настроен для вашей компании."}); return;
+    }
     start(async()=>{const r=await saveCRMLead(id,{status});if(!r.ok){setMsg({error:r.error});return;}
       setMsg({note:`Статус сохранён: ${labels[status]}.`});router.refresh();});
   }
@@ -281,25 +286,41 @@ function DragBoard({page, labels, q}: {page:Page<Lead>;labels:Record<CRMStage,st
       {page.results.filter(r=>r.status===status).map(r=><article key={r.id} className={card} draggable onDragStart={e=>e.dataTransfer.setData("application/crm-id",r.id)}>
         <Link href={href("/app/leads",q,{open:r.id})} className="break-words">{r.title}</Link>
         <label className="block text-xs">Переместить заявку<select aria-label={`Переместить ${r.title}`} className={control} value={r.status} disabled={busy} onChange={e=>move(r.id,e.target.value as CRMStage)}>
-          {crmStages.map(k=><option key={k} value={k}>{labels[k]}</option>)}
+          {allowedCRMStages(r.status,transitions).map(k=><option key={k} value={k}>{labels[k]}</option>)}
         </select></label>
       </article>)}
     </section>)}
   </div><Feedback msg={msg}/></>;
 }
-function StatusSettings({ labels }: {labels:Record<CRMStage,string>}) {
+function StatusSettings({ labels, transitions }: {labels:Record<CRMStage,string>;transitions:CRMTransitions}) {
   const router=useRouter();const [msg,setMsg]=useState<Msg>({});const [busy,start]=useTransition();
-  return <details className={card}><summary>Настроить названия статусов</summary><form className="grid gap-2 sm:grid-cols-2" onSubmit={e=>{
-    e.preventDefault();const f=new FormData(e.currentTarget);
-    start(async()=>{const r=await crmSetLabels(Object.fromEntries(crmStages.map(k=>[k,text(f,k)])));if(!r.ok){setMsg({error:r.error});return;}setMsg({note:"Названия сохранены."});router.refresh();});
-  }}>
-    {crmStages.map(k=><F key={k} label={labels[k]}><Input name={k} required maxLength={45} defaultValue={labels[k]}/></F>)}
-    <Button loading={busy} type="submit">Сохранить названия</Button><Feedback msg={msg}/>
-  </form></details>;
+  return <details className={card}><summary>Настроить статусы и переходы</summary>
+    <p className="text-sm text-fg-muted">Отметьте, куда можно переместить заявку из каждого статуса. Все статусы должны быть достижимы из новой заявки; из каждого должен существовать путь к завершению.</p>
+    <form className="space-y-3" onSubmit={e=>{
+      e.preventDefault();const f=new FormData(e.currentTarget);
+      const labelsEdited = Object.fromEntries(crmStages.map(k=>[k,text(f,k)])) as Record<CRMStage,string>;
+      const graph = Object.fromEntries(crmStages.map(k=>[k,crmStages.filter(t=>f.getAll(`transition-${k}`).includes(t))])) as CRMTransitions;
+      start(async()=>{const r=await crmSetWorkflow(labelsEdited,graph);if(!r.ok){setMsg({error:r.error});return;}setMsg({note:"Статусы и переходы сохранены."});router.refresh();});
+    }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {crmStages.map(k=><fieldset key={k} className={card}>
+          <legend className="font-medium">{labels[k]}</legend>
+          <F label={`Название: ${labels[k]}`}><Input name={k} required maxLength={45} defaultValue={labels[k]}/></F>
+          <p className="text-xs text-fg-muted">Разрешить переходы в:</p>
+          <div className="flex flex-wrap gap-2 text-sm">
+            {crmStages.filter(t=>t!==k).map(t=><label className="inline-flex items-center gap-1" key={t}>
+              <input type="checkbox" name={`transition-${k}`} value={t} defaultChecked={transitions[k].includes(t)}/> {labels[t]}
+            </label>)}
+          </div>
+        </fieldset>)}
+      </div>
+      <Button loading={busy} type="submit">Сохранить настройки статусов</Button><Feedback msg={msg}/>
+    </form>
+  </details>;
 }
 
-export function CRMLeads({ page, selected, people, contacts, role, me, labels, q }: {
-  page:Page<Lead>;selected:LeadDetail|null;people:Assignee[];contacts:Contact[];role:CRMRole;me:string;labels:Record<CRMStage,string>;q:Query;
+export function CRMLeads({ page, selected, people, contacts, role, me, labels, transitions, q }: {
+  page:Page<Lead>;selected:LeadDetail|null;people:Assignee[];contacts:Contact[];role:CRMRole;me:string;labels:Record<CRMStage,string>;transitions:CRMTransitions;q:Query;
 }) {
   return <div className="min-w-0 space-y-4">
     <div className={top}><h1 className="font-display text-2xl">Заявки</h1><Link className="rounded-md border border-line px-3 py-2 text-sm" href={href("/app/leads",q,{create:"1",open:undefined})}>Новая заявка</Link></div>
@@ -313,15 +334,15 @@ export function CRMLeads({ page, selected, people, contacts, role, me, labels, q
     </form>
     <nav className="flex gap-4 text-sm" aria-label="Вид заявок"><Link href={href("/app/leads",q,{view:undefined})}>Таблица</Link><Link href={href("/app/leads",q,{view:"kanban"})}>Канбан</Link></nav>
     <PaginationData page={page} q={q} path="/app/leads">
-      {q.view==="kanban"?<DragBoard page={page} q={q} labels={labels}/>:<div className="overflow-x-auto"><table className="w-full table-auto text-left text-sm"><thead><tr><th>Номер и название</th><th>Статус</th><th>Ответственный</th><th>Приоритет</th></tr></thead>
+      {q.view==="kanban"?<DragBoard page={page} q={q} labels={labels} transitions={transitions}/>:<div className="overflow-x-auto"><table className="w-full table-auto text-left text-sm"><thead><tr><th>Номер и название</th><th>Статус</th><th>Ответственный</th><th>Приоритет</th></tr></thead>
         <tbody>{page.results.map(r=><tr className="border-t border-line" key={r.id}><td className="py-2"><Link className="underline-offset-4 hover:underline" href={href("/app/leads",q,{open:r.id,create:undefined})}>#{r.number} {r.title}</Link></td><td>{labels[r.status]}</td><td>{people.find(p=>p.id===r.assigneeId)?.name||"Не указан"}</td><td>{r.priority==="urgent"?"Срочный":"Обычный"}</td></tr>)}</tbody></table></div>}
     </PaginationData>
-    {q.create&&<LeadForm contacts={contacts} people={people} role={role} me={me} labels={labels} q={q}/>}
+    {q.create&&<LeadForm contacts={contacts} people={people} role={role} me={me} labels={labels} transitions={transitions} q={q}/>}
     {selected&&<section key={selected.id} className={card} aria-label="Карточка заявки">
       <div className={top}><h2 className="font-display text-xl">{selected.title}</h2><span className="font-medium">{labels[selected.status]}</span></div>
       <p className="text-sm text-fg-muted">#{selected.number} · {systemSources[selected.source]||selected.source}</p>
       {selected.contact&&<Link href={href("/app/contacts",{open:selected.contact.id})}>Контакт: {selected.contact.name}</Link>}
-      <LeadForm row={selected} contacts={contacts} people={people} role={role} me={me} labels={labels} q={q}/>
+      <LeadForm row={selected} contacts={contacts} people={people} role={role} me={me} labels={labels} transitions={transitions} q={q}/>
       <h3 className="font-medium">Файлы</h3>
       <ul>{selected.files.map(f=><li key={f.id}><a href={`/api/business/crm/leads/${selected.id}/files/${f.id}`} download>{f.name}</a></li>)}</ul>
       <LeadFileForm id={selected.id}/>
@@ -333,6 +354,6 @@ export function CRMLeads({ page, selected, people, contacts, role, me, labels, q
             : ({ created:"Заявка создана", field:"Изменены поля", file:"Добавлен файл" } as Record<string,string>)[ev.action]||ev.action)}
       </li>)}</ul><Comment id={selected.id} resource="leads"/>
     </section>}
-    {role==="owner"&&<><StatusSettings labels={labels}/><ExportButton resource="leads" q={q}/></>}
+    {role==="owner"&&<><StatusSettings labels={labels} transitions={transitions}/><ExportButton resource="leads" q={q}/></>}
   </div>;
 }

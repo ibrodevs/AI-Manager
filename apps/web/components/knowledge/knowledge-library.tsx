@@ -17,6 +17,7 @@ export function KnowledgeLibrary({entries,page,next,count,filters,history,canEdi
   const [editing,setEditing]=useState<Entry|null>(null);
   const [entry,setEntry]=useState<EntryInput>(blank);
   const [tags,setTags]=useState("");
+  const [period,setPeriod]=useState({from:"",to:""});
   const [file,setFile]=useState<File>();
   const [preview,setPreview]=useState<Preview>();
   const [format,setFormat]=useState<"document"|"dialogue">("document");
@@ -47,9 +48,9 @@ export function KnowledgeLibrary({entries,page,next,count,filters,history,canEdi
     event.preventDefault();
     start(async()=>{
       setError("");setNotice("");
-      const r=await putKnowledgeEntry({...entry,tags:tags.split(",").map(x=>x.trim()).filter(Boolean)},editing?.id);
+      const r=await putKnowledgeEntry({...entry,promotionPeriod:entry.kind==="promotion"?`${period.from} — ${period.to}`:undefined,tags:tags.split(",").map(x=>x.trim()).filter(Boolean)},editing?.id);
       if(!r.ok){setError(r.error);return;}
-      applySaved(r.data);setNotice("Черновик сохранён.");setEditing(null);setEntry(blank);setTags("");
+      applySaved(r.data);setNotice("Черновик сохранён.");setEditing(null);setEntry(blank);setTags("");setPeriod({from:"",to:""});
     });
   };
   const doFile=(action:"preview"|"save"|"services")=>{
@@ -100,7 +101,7 @@ export function KnowledgeLibrary({entries,page,next,count,filters,history,canEdi
           <p className="text-xs">{item.sourceName&&`Файл: ${item.sourceName} · `}{item.status==="ready"?"Текст готов":"Обработка не завершена"} · {item.assistantAllowed?"Разрешена для следующей публикации":"Не разрешена для ассистента"}</p>
           <details><summary className="text-xs">Текст записи</summary><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs">{item.body}</pre></details>
           {canEdit&&<div className="mt-2 flex gap-2">
-            {!item.archived&&<Button type="button" size="sm" onClick={()=>{setEditing(item);setEntry(item);setTags(item.tags.join(", "));}}>Редактировать</Button>}
+            {!item.archived&&<Button type="button" size="sm" onClick={()=>{setEditing(item);setEntry(item);setTags(item.tags.join(", "));const [from="",to=""]=(item.promotionPeriod??"").split(" — ");setPeriod({from,to});}}>Редактировать</Button>}
             <Button type="button" size="sm" loading={busy} onClick={()=>start(async()=>{
               setError("");const r=await discardKnowledgeEntry(item.id,"archive");if(!r.ok)setError(r.error);else remove(item.id);
             })}>{item.archived?"Восстановить":"Архивировать"}</Button>
@@ -118,11 +119,15 @@ export function KnowledgeLibrary({entries,page,next,count,filters,history,canEdi
           <h2 className="font-semibold">{editing?"Редактирование записи":"Новая запись"}</h2>
           <Field label="Название записи" htmlFor="kb-entry-title"><Input id="kb-entry-title" required maxLength={160} value={entry.title} onChange={e=>setEntry({...entry,title:e.target.value})}/></Field>
           <Field label="Вид записи" htmlFor="kb-entry-kind"><Select id="kb-entry-kind" value={entry.kind} onChange={e=>setEntry({...entry,kind:e.target.value as KnowledgeKind})}>{titles.map(([kind,label])=><option key={kind} value={kind}>{label}</option>)}</Select></Field>
+          {entry.kind==="promotion"&&<div className="flex flex-wrap gap-2">
+            <Field label="Начало акции" htmlFor="kb-promo-from"><Input id="kb-promo-from" type="date" value={period.from} required onChange={e=>setPeriod({...period,from:e.target.value})}/></Field>
+            <Field label="Окончание акции" htmlFor="kb-promo-to"><Input id="kb-promo-to" type="date" min={period.from||undefined} value={period.to} required onChange={e=>setPeriod({...period,to:e.target.value})}/></Field>
+          </div>}
           <Field label="Категория записи" htmlFor="kb-entry-category"><Input id="kb-entry-category" maxLength={80} value={entry.category} onChange={e=>setEntry({...entry,category:e.target.value})}/></Field>
           <Field label="Теги через запятую" htmlFor="kb-entry-tags"><Input id="kb-entry-tags" maxLength={500} value={tags} onChange={e=>setTags(e.target.value)}/></Field>
           <Field label="Содержание" htmlFor="kb-entry-body"><Textarea id="kb-entry-body" maxLength={40000} rows={6} value={entry.body} onChange={e=>setEntry({...entry,body:e.target.value})}/></Field>
           <label className="text-sm"><input type="checkbox" checked={entry.assistantAllowed} onChange={e=>setEntry({...entry,assistantAllowed:e.target.checked})}/> Разрешить для опубликованной базы</label>
-          <div className="flex gap-2"><Button variant="primary" loading={busy}>Сохранить запись</Button>{editing&&<Button type="button" onClick={()=>{setEditing(null);setEntry(blank);setTags("");}}>Отмена</Button>}</div>
+          <div className="flex gap-2"><Button variant="primary" loading={busy}>Сохранить запись</Button>{editing&&<Button type="button" onClick={()=>{setEditing(null);setEntry(blank);setTags("");setPeriod({from:"",to:""});}}>Отмена</Button>}</div>
         </form>
         <section className="grid gap-3 rounded-lg border border-line p-4">
           <h2 className="font-semibold">Документы и табличный импорт</h2>

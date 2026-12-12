@@ -1,7 +1,7 @@
 "use server";
 import { djangoFetch, DjangoError } from "@/lib/django";
 import { isDjango } from "@/lib/env";
-import type { Entry, EntryInput, Preview, Compare } from "./knowledge-business-types";
+import type { Entry, EntryInput, Preview, Compare, StaffTransfer } from "./knowledge-business-types";
 
 async function run<T>(path:string, method="GET", data?:unknown):Promise<{ok:true;data:T}|{ok:false;error:string}> {
   if (!isDjango) return {ok:false,error:"Функция доступна только в Django."};
@@ -29,4 +29,9 @@ export async function setKnowledgeApplicability(field:string,notApplicable:boole
 export async function compareKnowledge(version:number) {
   if(!Number.isSafeInteger(version)||version<1) return {ok:false as const,error:"Неверная версия."};
   return run<Compare>(`compare/${version}/`);
+}
+
+export async function saveStaffTransfer(staffId:string,value:StaffTransfer) {
+  if(!idOk(staffId)) return {ok:false as const,error:"Неверный сотрудник."};
+  return run<StaffTransfer>(`staff/${staffId}/transfer/`,"PUT",value);
 }
