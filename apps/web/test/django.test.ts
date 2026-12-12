@@ -10,13 +10,31 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("Django transport errors never produce successful actions", () => {
   it("forwards the session and tenant through server headers without caching", async () => {
-    const fetch = vi.fn().mockResolvedValue(Response.json({ id: "saved" })); vi.stubGlobal("fetch", fetch);
+    const fetch = vi.fn().mockImplementation(async () => Response.json({ id: "saved" })); vi.stubGlobal("fetch", fetch);
     expect(await djangoFetch("/read/getCompany/")).toEqual({ id: "saved" });
     const init = fetch.mock.calls[0]![1];
     expect(init.headers.get("Authorization")).toBe("Bearer test-session");
     expect(init.headers.get("X-Company-ID")).toBe("test-company");
     expect(init.cache).toBe("no-store");
   });
+  it("uses the company captured by the page rather than a later tab's selection", async () => {
+    const fetch = vi.fn().mockImplementation(async () => Response.json({ id: "saved" })); vi.stubGlobal("fetch", fetch);
+    await djangoFetch("/org/company/", { method: "PATCH", companyId: "page-company", body: JSON.stringify({ name: "Synthetic company" }) });
+    expect(fetch.mock.calls[0]![1].headers.get("X-Company-ID")).toBe("page-company");
+    await djangoFetch("/org/companies/", { companyId: null });
+    expect(fetch.mock.calls[1]![1].headers.has("X-Company-ID")).toBe(false);
+  });
+
+  it("leaves multipart content type and boundary to fetch while retaining tenant authorization", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ hasLogo: true })); vi.stubGlobal("fetch", fetch);
+    const body = new FormData();
+    body.set("logo", new File(["synthetic fixture"], "logo.png", { type: "image/png" }));
+    await djangoFetch("/org/company/logo/", { method: "POST", companyId: "page-company", body });
+    expect(fetch.mock.calls[0]![1].headers.has("Content-Type")).toBe(false);
+    expect(fetch.mock.calls[0]![1].headers.get("X-Company-ID")).toBe("page-company");
+    expect(fetch.mock.calls[0]![1].body).toBe(body);
+  });
+
   it.each([401, 403, 404, 409, 500, 503])("rejects HTTP %s without success or revalidation", async (status) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ detail: "test error" }, { status })));
     const result = await djangoAction("createLead", [{}]);

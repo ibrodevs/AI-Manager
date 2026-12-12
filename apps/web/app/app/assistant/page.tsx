@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/permissions";
+import { djangoRead } from "@/lib/django";
+import type { Plan } from "@all/types";
 import { getAssistant, getNumbers, getCurrentPlan, getMembers } from "@/lib/data/repo";
 import { isSupabase, isDjango, llmConfig } from "@/lib/env";
 import { AssistantView } from "@/components/assistant/assistant-view";
@@ -11,7 +13,7 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   const s = await requireSession();
   if (s.member.role === "accountant" || s.member.role === "staff") redirect("/app");
   const sp = await searchParams;
-  const [settings, numbers, plan, members] = await Promise.all([getAssistant(s), getNumbers(s), getCurrentPlan(s), getMembers(s)]);
+  const [settings, numbers, plan, members] = await Promise.all([getAssistant(s), getNumbers(s), isDjango ? djangoRead<Pick<Plan, "modes">>("getOperationalPlan") : getCurrentPlan(s), getMembers(s)]);
   const llm = llmConfig();
   return (
     <AssistantView settings={settings} numbers={numbers} plan={plan} canEdit={can(s.member.role, "publish")} canBilling={can(s.member.role, "view_billing")} autoTest={sp.test === "1"}

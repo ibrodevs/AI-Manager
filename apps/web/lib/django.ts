@@ -5,19 +5,20 @@ import { revalidatePath } from "next/cache";
 import { env } from "./env";
 
 export class DjangoError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public code?: string) { super(message); }
 }
-export const DJANGO_COOKIE = "all_django_session";
+import { DJANGO_COOKIE } from "./django-session-cookies";
+export { DJANGO_COOKIE } from "./django-session-cookies";
 
 /** Tokens stay in httpOnly cookies; requests to Django run only on the Next.js server. */
-export async function djangoFetch<T>(path: string, init?: RequestInit & { timeoutMs?: number; passDetail?: boolean }): Promise<T> {
+export async function djangoFetch<T>(path: string, init?: RequestInit & { timeoutMs?: number; passDetail?: boolean; companyId?: string | null }): Promise<T> {
   const store = await cookies();
-  const { timeoutMs = 15_000, passDetail = false, ...requestInit } = init ?? {};
+  const { timeoutMs = 15_000, passDetail = false, companyId, ...requestInit } = init ?? {};
   const headers = new Headers(requestInit.headers);
-  headers.set("Content-Type", "application/json");
+  if (!(requestInit.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const token = store.get(DJANGO_COOKIE)?.value;
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const company = store.get("company")?.value;
+  const company = companyId === undefined ? store.get("company")?.value : companyId;
   if (company) headers.set("X-Company-ID", company);
   let res: Response;
   try {
@@ -26,11 +27,11 @@ export async function djangoFetch<T>(path: string, init?: RequestInit & { timeou
     throw new DjangoError("Не удалось связаться с сервером. Повторите попытку.", 503);
   }
   if (!res.ok) {
-    const error = await res.json().catch(() => null) as { detail?: unknown } | null;
+    const error = await res.json().catch(() => null) as { detail?: unknown; code?: unknown } | null;
     // Only routes that opt in (AI turns) show server reasons for 409/429/503; other 5xx stay generic.
     const honest = passDetail && [409, 429, 503].includes(res.status) && typeof error?.detail === "string";
     const detail = honest ? error.detail as string : res.status >= 500 ? "Сервер временно недоступен. Повторите попытку." : typeof error?.detail === "string" ? error.detail : res.status === 401 ? "Войдите снова." : res.status === 403 ? "Недостаточно прав." : res.status === 404 ? "Объект не найден." : "Проверьте введённые данные.";
-    throw new DjangoError(detail, res.status);
+    throw new DjangoError(detail, res.status, typeof error?.code === "string" ? error.code : undefined);
   }
   if (res.status === 204) return undefined as T;
   try { return await res.json() as T; }

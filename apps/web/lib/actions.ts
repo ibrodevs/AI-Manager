@@ -16,7 +16,7 @@ import { KbError, draftSnapshot as sbDraftSnapshot } from "./data/sb/kb";
 import { createServerSupabase } from "./supabase/server";
 import { assistantTurn, TurnError, type TurnReply } from "./ai/turn";
 
-import { djangoAction, djangoFetch, DJANGO_COOKIE, DjangoError } from "./django";
+import { djangoAction, DjangoError } from "./django";
 import type { Contact, Member } from "@all/types";
 
 export type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string; fields?: string[] };
@@ -989,13 +989,6 @@ const credentials = z.object({ email: z.string().trim().toLowerCase().email().ma
  */
 export async function loginWithPassword(input: z.input<typeof credentials>): Promise<Result<{ next: string; mfaRequired?: boolean; setupSecret?: string }>> {
   return run(async () => {
-    if (isDjango) {
-      const r = await djangoFetch<{ token?: string; mfaRequired?: boolean; setupSecret?: string }>("/auth/login/", { method: "POST", body: JSON.stringify(credentials.parse(input)) });
-      if (r.mfaRequired) return { next: "/login", mfaRequired: true, setupSecret: r.setupSecret };
-      if (!r.token) throw new UserError("Не удалось войти.");
-      (await cookies()).set(DJANGO_COOKIE, r.token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 12 * 3600 });
-      return { next: "/app" };
-    }
     if (!isSupabase) throw new UserError("Вход по паролю работает с DATA_SOURCE=supabase.");
     const v = credentials.safeParse(input);
     if (!v.success) throw new UserError("Введите email и пароль.");

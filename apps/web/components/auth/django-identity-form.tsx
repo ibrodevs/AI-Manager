@@ -1,0 +1,126 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useState, useTransition } from "react";
+import { Button, Field, Input } from "@all/ui";
+import { startGoogleIdentity } from "@/lib/django-google-actions";
+import { runIdentityFlow } from "@/lib/django-identity-actions";
+import { identityLink } from "@/lib/identity-return";
+import type { IdentityChannels } from "@/lib/identity-types";
+
+type Mode = "password" | "code" | "register" | "reset";
+type Step = "start" | "challenge" | "totp";
+
+export function DjangoIdentityForm({ initialMode, next, channels, googleError }: { initialMode: Mode; next: string; channels: IdentityChannels; googleError?: "google" | "google_terms_required" }) {
+  const t = useTranslations("authCore");
+  const auth = useTranslations("auth");
+  const router = useRouter();
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [step, setStep] = useState<Step>("start");
+  const [contact, setContact] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [challenge, setChallenge] = useState<string>();
+  const [secret, setSecret] = useState<string>();
+  const [code, setCode] = useState("");
+  const [resetMfa, setResetMfa] = useState(false);
+  const [resetOtp, setResetOtp] = useState("");
+  const [error, setError] = useState<string | undefined>(googleError === "google_terms_required" ? t("googleTermsRequired") : googleError ? t("googleFailed") : undefined);
+  const [status, setStatus] = useState<string>();
+  const [pending, start] = useTransition();
+  const channelAvailable = contact.trim().startsWith("+") ? channels.sms : contact.trim() ? channels.email : channels.sms || channels.email;
+  const startDisabled = !contact.trim() || (mode !== "password" && !channelAvailable) || (mode === "register" && !consent);
+
+  function changeMode(nextMode: Mode) {
+    setMode(nextMode); setStep("start"); setChallenge(undefined); setSecret(undefined);
+    setResetMfa(false); setResetOtp(""); setCode(""); setError(undefined); setStatus(undefined); setPassword(""); setConsent(false);
+  }
+
+  function submit() {
+    start(async () => {
+      setError(undefined);
+      setStatus(undefined);
+      const result = await runIdentityFlow({ mode, step, contact, password, name, consent, challenge, code, otp: resetOtp });
+      if (!result.ok) {
+        if (mode === "reset" && result.code === "mfa_required") { setResetMfa(true); return; }
+        setError(result.code === "mfa_recovery_required" ? t("mfaRecoveryRequired") : result.error); return;
+      }
+      if (result.kind === "session") { router.replace(next); router.refresh(); return; }
+      if (result.kind === "completed") {
+        changeMode("password");
+        setStatus(result.reason === "reset" ? t("passwordReset") : t("registrationDone"));
+        return;
+      }
+      setChallenge(result.challenge);
+      setCode("");
+      if (result.kind === "totp") {
+        setStep("totp"); setSecret(result.setupSecret); setPassword(""); return;
+      }
+      setStep("challenge");
+      setStatus(t("deliveryConditional"));
+      if (mode !== "register") setPassword("");
+    });
+  }
+
+  const title = mode === "register" ? auth("signupTitle") : mode === "reset" ? auth("resetTitle") : auth("loginTitle");
+  return (
+    <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); submit(); }} data-testid="login-form">
+      <h1 className="font-display text-2xl font-medium tracking-[-0.03em]">{title}</h1>
+      {step === "start" && (
+        <>
+          {mode === "register" && <Field label={auth("inviteName")} htmlFor="name"><Input id="name" required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>}
+          <Field label={mode === "password" ? auth("email") : auth("contact")} htmlFor="email">
+            <Input id="email" name="email" type="text" maxLength={254} autoComplete="username" autoFocus required value={contact} onChange={(e) => setContact(e.target.value)}
+              placeholder={auth("contactPh")} className="h-10" aria-invalid={!!error} aria-describedby={mode === "password" ? "login-contact-hint" : undefined} />
+          </Field>
+          {mode === "password" && <p id="login-contact-hint" className="text-xs text-fg-muted">{t("phoneLoginHint")}</p>}
+          {(mode === "password" || mode === "register") &&
+            <Field label={auth("password")} htmlFor="password"><Input id="password" name="password" type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={mode === "register" ? 8 : undefined} maxLength={200} required value={password} onChange={(e) => setPassword(e.target.value)} className="h-10" /></Field>}
+          {mode === "register" && <div className="flex items-start gap-2 text-xs">
+            <input type="checkbox" id="agreements" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <label htmlFor="agreements">{t("agreements")} <Link href="/legal/offer" className="underline" target="_blank" rel="noopener noreferrer">{t("offer")}</Link> · <Link href="/legal/privacy" className="underline" target="_blank" rel="noopener noreferrer">{t("privacy")}</Link></label>
+          </div>}
+          {(mode === "register" || mode === "reset" || mode === "code") && !channelAvailable &&
+            <p className="text-xs text-fg-muted" role="note">{contact.trim() ? t("channelDisabled") : t("channelOptions", { email: channels.email ? t("available") : t("unavailable"), sms: channels.sms ? t("available") : t("unavailable") })}</p>}
+        </>
+      )}
+      {step !== "start" && (
+        <>
+          <Field label={step === "totp" ? auth("totpCode") : t("contactCode")} htmlFor="identity-code">
+            <Input id="identity-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} minLength={6} pattern="[0-9]{6}" autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />
+          </Field>
+          {step === "challenge" && mode === "reset" &&
+            <Field label={t("newPassword")} htmlFor="password"><Input id="password" type="password" autoComplete="new-password" minLength={8} maxLength={200} required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
+          {step === "challenge" && mode === "reset" && resetMfa &&
+            <Field label={auth("totpCode")} htmlFor="reset-mfa"><Input id="reset-mfa" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} autoFocus value={resetOtp} onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ""))} required /></Field>}
+          {secret && step === "totp" && <p className="break-all text-xs text-fg-muted">{auth("totpSetup")} <code data-testid="totp-setup-secret">{secret}</code></p>}
+          <button type="button" className="text-left text-xs underline" onClick={() => changeMode(mode)}>{t("startAgain")}</button>
+        </>
+      )}
+      {error && <p className="text-xs text-danger" role="alert" data-testid="login-error">{error}</p>}
+      {status && <p className="text-xs text-fg-muted" role="status">{status}</p>}
+      <Button variant="primary" className="h-10 justify-center" loading={pending} disabled={step === "start" ? startDisabled : code.length !== 6 || (resetMfa && resetOtp.length !== 6)}>
+        {step === "totp" || mode === "password" ? auth("signIn") : step === "challenge" ? t("confirm") : auth("getCode")}
+      </Button>
+      {initialMode === "password" && step === "start" && (
+        <div className="flex flex-wrap gap-x-3 gap-y-2 text-xs text-fg-muted">
+          <button type="button" className="underline" onClick={() => changeMode(mode === "password" ? "code" : "password")}>{mode === "password" ? t("loginByCode") : t("loginByPassword")}</button>
+          <Link href={identityLink("/register", next)} className="underline">{auth("signupTitle")}</Link>
+          <Link href={identityLink("/reset", next)} className="underline">{auth("resetTitle")}</Link>
+        </div>
+      )}
+      {initialMode !== "password" && <Link href={identityLink("/login", next)} className="text-xs underline">{auth("login")}</Link>}
+      {step === "start" && initialMode !== "reset" && (channels.google
+        ? <Button type="button" variant="secondary" className="self-start" loading={pending} disabled={mode === "register" && !consent} onClick={() => start(async () => {
+          setError(undefined);
+          const result = await startGoogleIdentity(mode === "register" && consent, next);
+          if (!result.ok) { setError(result.error); return; }
+          window.location.assign(result.authorizationUrl);
+        })}>{auth("google")}</Button>
+        : <p className="text-xs text-fg-faint">{t("googleUnavailable")}</p>)}
+    </form>
+  );
+}
