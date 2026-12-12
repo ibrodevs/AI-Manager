@@ -352,6 +352,22 @@ test("Django: appointment request, validation, edit, confirmation and reload", a
   await expect(page.getByRole("button", { name: /Мастер Азамат.*18:00/ })).toBeEnabled();
 });
 
+test("Django: a widget reply is visible as local, not delivered", async ({ page, request }) => {
+  // Backend is the explicitly seeded DEBUG-only local CI environment.
+  const fixture = await request.post(`${backend}/commands/simulateClientMessage/`, {
+    headers: { Authorization: `Bearer ${token}` }, data: { args: [{ channel: "widget", body: `local fixture ${run}` }] },
+  });
+  expect(fixture.ok()).toBeTruthy();
+  const { id } = await fixture.json();
+  await page.goto(`/app/inbox?open=${id}`);
+  await page.getByPlaceholder(/Ответ клиенту/).fill(`local reply ${run}`);
+  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await expect(page.getByText("Сохранено в кабинете, не отправлено клиенту.", { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(`local reply ${run}`, { exact: true })).toBeVisible();
+  await expect(page.getByText("Сохранено в кабинете, не отправлено клиенту.", { exact: false })).toBeVisible();
+});
+
 test("Django: logout revokes the backend session and cabinet access", async ({ page, request, context }) => {
   await page.goto("/app");
   const profile = page.getByRole("button", { name: /Демо Собственник/ });
@@ -362,4 +378,11 @@ test("Django: logout revokes the backend session and cabinet access", async ({ p
   expect((await context.cookies()).some((c) => c.name === "all_django_session")).toBeFalsy();
   expect((await request.get(`${backend}/auth/session/`, { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(401);
   await page.goto("/app"); await expect(page).toHaveURL(/\/login/);
+});
+
+test("Django: no fixture prices on either public entry point", async ({ page }) => {
+  for (const path of ["/", "/pricing"]) {
+    await page.goto(path);
+    await expect(page.getByText("Публичные тарифы пока не опубликованы.", { exact: true })).toBeVisible();
+  }
 });

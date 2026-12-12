@@ -300,7 +300,7 @@ function Bubble({ m, showTime }: { m: ChatMessage; showTime: boolean }) {
         ))}
         {m.body && <span className="whitespace-pre-wrap">{m.body}</span>}
       </div>
-      {mine && <span className="mt-0.5 flex items-center gap-0.5 text-[10px] text-fg-faint">{formatTime(m.createdAt)}{m.status === "delivered" ? <CheckCheck className="size-3" /> : <Check className="size-3" />}</span>}
+      {mine && <span className="mt-0.5 flex items-center gap-0.5 text-[10px] text-fg-faint">{formatTime(m.createdAt)}{m.status === "saved_local" ? t("savedLocally") : m.status === "delivered" ? <CheckCheck className="size-3" /> : m.status === "sent" ? <Check className="size-3" /> : null}</span>}
     </li>
   );
 }

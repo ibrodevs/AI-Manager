@@ -315,7 +315,7 @@ export interface ChatMessage {
   attachments: Attachment[];
   /** Расшифровка голосового сообщения */
   transcript?: string;
-  status: "draft" | "queued" | "sent" | "delivered" | "failed";
+  status: "draft" | "queued" | "saved_local" | "sent" | "delivered" | "failed";
   createdAt: IsoDate;
 }
 

@@ -3,6 +3,12 @@
 
 @source "../../../packages/ui/src";
 
+:root {
+  --font-inter: "Inter Variable";
+  --font-geist: "Geist Variable";
+  --font-jetbrains: "JetBrains Mono Variable";
+}
+
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme inline {
