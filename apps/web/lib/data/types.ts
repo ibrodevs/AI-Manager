@@ -38,6 +38,12 @@ export interface AssistantSettings {
 }
 
 export interface QuestionnaireState {
+  sphere?: string;
+  mode?: string;
+  notApplicable?: Record<string,string>;
+  missingRequired?: string[];
+  contradictions?: string[];
+  blockProgress?: Record<number,number>;
   draft: QuestionnaireVersion;
   published?: QuestionnaireVersion;
   versions: QuestionnaireVersion[];

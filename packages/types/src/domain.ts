@@ -158,6 +158,7 @@ export interface Service {
   name: string;
   synonyms: string[];
   description?: string;
+  knowledgeDetails?: { limits?:string; upsell?:string; exclusions?:string };
   priceType: PriceType;
   priceMin?: number;
   priceMax?: number;

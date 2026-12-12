@@ -6,9 +6,11 @@ import { LANGUAGE_OPTIONS, parseLanguages, type FieldDef } from "@all/dialog";
 import type { Weekday } from "@all/types";
 
 /** Поле анкеты: подпись, уровень О/Р/Д, источник автозаполнения, подсказка «Что указать» и пример */
-export function FieldEditor({ def, value, source, onChange, disabled, levelLabel, levelFull, highlight }: { def: FieldDef; value: unknown; source?: string; onChange: (v: unknown) => void; disabled: boolean; levelLabel: string; levelFull: string; highlight?: boolean }) {
+export function FieldEditor({ def, value, source, onChange, disabled, levelLabel, levelFull, highlight, applicability }: { def: FieldDef; value: unknown; source?: string; onChange: (v: unknown) => void; disabled: boolean; levelLabel: string; levelFull: string; highlight?: boolean; applicability?:{reason?:string;change:(skip:boolean,reason:string)=>Promise<void>} }) {
   const t = useTranslations("knowledge");
   const id = `f-${def.key}`;
+  const skipped = Boolean(applicability?.reason);
+  const locked = disabled || skipped;
   const wide = def.kind === "textarea" || def.kind === "hours" || def.kind === "list";
   const empty = value == null || value === "" || (typeof value === "object" && Object.keys(value as object).length === 0);
   return (
@@ -20,8 +22,8 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
         </Tooltip>
         {source && source !== "manual" && <span className="text-[10px] text-fg-faint">{t("source", { source: t(`sources.${source}` as "sources.manual") })}</span>}
       </div>
-      {def.kind === "text" && <Input id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
-      {def.kind === "phones" && <Input id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
+      {def.kind === "text" && <Input id={id} disabled={locked} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
+      {def.kind === "phones" && <Input id={id} disabled={locked} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
       {def.key === "style.languages" ? (
         <div id={id} role="group" aria-label={def.label} className="flex flex-wrap gap-2">
           {[
@@ -30,22 +32,29 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
           ].map(({ code, label }) => {
             const selected = parseLanguages(value);
             return <label key={code} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm", selected.includes(code) && "bg-active text-fg", disabled && "cursor-not-allowed opacity-60")}>
-              <input type="checkbox" value={code} disabled={disabled} checked={selected.includes(code)} onChange={(event) => onChange(event.target.checked ? [...selected, code] : selected.filter((item) => item !== code))} />
+              <input type="checkbox" value={code} disabled={locked} checked={selected.includes(code)} onChange={(event) => onChange(event.target.checked ? [...selected, code] : selected.filter((item) => item !== code))} />
               {label}
             </label>;
           })}
         </div>
       ) : null}
       {(def.kind === "textarea" || (def.kind === "list" && def.key !== "style.languages")) && (
-        <Textarea id={id} disabled={disabled} rows={def.kind === "list" ? 3 : 3} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.kind === "list" ? `${t("listPh")}${def.example ? `\n${def.example}` : ""}` : def.example} />
+        <Textarea id={id} disabled={locked} rows={def.kind === "list" ? 3 : 3} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.kind === "list" ? `${t("listPh")}${def.example ? `\n${def.example}` : ""}` : def.example} />
       )}
       {def.kind === "select" && (
-        <Select id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
+        <Select id={id} disabled={locked} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
           <option value="">—</option>
           {def.options?.map((o) => <option key={o} value={o}>{OPTION_LABEL[o] ?? o}</option>)}
         </Select>
       )}
-      {def.kind === "hours" && <HoursEditor id={id} value={(value as Record<Weekday, [string, string][]>) ?? {}} onChange={onChange} disabled={disabled} />}
+      {def.kind === "hours" && <HoursEditor id={id} value={(value as Record<Weekday, [string, string][]>) ?? {}} onChange={onChange} disabled={locked} />}
+      {applicability&&<div className="text-xs">
+        {skipped&&<span>Не применимо: {applicability.reason} · </span>}
+        {!disabled&&<button type="button" className="underline" onClick={()=>{
+          if(skipped){void applicability.change(false,"");return;}
+          const reason=window.prompt("Почему поле не применяется?");if(reason?.trim())void applicability.change(true,reason.trim());
+        }}>{skipped?"Восстановить поле":"Не применимо"}</button>}
+      </div>}
       <p className="text-xs leading-4 text-fg-faint">{def.key === "style.languages" ? "Выберите один или несколько языков общения" : def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-muted">{def.example}</span></> : null}</p>
     </div>
   );
@@ -53,7 +62,7 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
 
 const OPTION_LABEL: Record<string, string> = {
   autoservice: "Автосервис", salon: "Салон красоты", clinic: "Клиника", dental: "Стоматология", service: "Сервисная компания", polyclinic: "Поликлиника",
-  transfer: "Перевести звонок", callback: "Заявка на перезвон", vy: "На «вы»", name: "По имени", friendly: "Дружелюбный", business: "Деловой", warm: "Тёплый",
+  other: "Другая сфера", message:"Отправить сообщение", transfer: "Перевести звонок", callback: "Заявка на перезвон", vy: "На «вы»", name: "По имени", friendly: "Дружелюбный", business: "Деловой", warm: "Тёплый",
 };
 
 const DAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
