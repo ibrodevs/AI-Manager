@@ -28,6 +28,9 @@ jobs:
       STAGE2_SYNTHETIC_ONLY: '1'
       STAGE3_SYNTHETIC_ONLY: '1'
       STAGE4_SYNTHETIC_ONLY: '1'
+      STAGE5_SYNTHETIC_ONLY: '1'
+      MARKETING_REQUESTS_ENABLED: '1'
+      MARKETING_NOTICE_VERSION: 'isolated-synthetic-v1'
       STAGE4_WIDGET_ORIGIN: http://127.0.0.1:4311
       E2E_S4_WIDGET_ORIGIN: http://127.0.0.1:4311
       E2E_S4_WIDGET_ID: d47e626f-6ad0-5bbe-9941-3646e199e3b0
@@ -36,6 +39,7 @@ jobs:
       # Browser automation runs many pages back-to-back; production keeps 600/min.
       API_READ_RATE: '6000/minute'
       API_ANON_RATE: '120/minute' # synthetic parallel browser suite; per-account limits remain active
+      PUBLIC_APP_ORIGIN: http://localhost:3000
       E2E_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +47,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 92893e01c10f52dbc903afcafcc2dbf6ad919b8c
+          ref: ed7ee618fa4ab596e11c025be09d96474e6a6a28
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -68,7 +72,7 @@ jobs:
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
       - name: Create private ephemeral test authenticators
         run: python .backend/scripts/ci-business-fixture-env.py
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture && python .backend/manage.py seed_platform_fixture
       - name: Prepare unprivileged API role
         run: |
           python .backend/scripts/ci-runtime-db.py

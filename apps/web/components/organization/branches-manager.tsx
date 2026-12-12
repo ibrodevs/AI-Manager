@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { Button, Input } from "@all/ui";
 import { archiveOrganizationBranch, organizationBranchAnalytics, restoreOrganizationBranch, saveOrganizationBranch } from "@/lib/organization-actions";
 import type { OrgBranch, OrgOptions, Page } from "@/lib/organization-types";
@@ -14,6 +15,7 @@ const statLabels: Record<string, string> = {
 };
 
 function BranchForm({ companyId, branch, options, onClose }: { companyId: string; branch?: OrgBranch; options?: OrgOptions; onClose: () => void }) {
+  const router = useRouter();
   const [busy, start] = useTransition();
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -31,6 +33,7 @@ function BranchForm({ companyId, branch, options, onClose }: { companyId: string
         memberIds: form.getAll("members").map(String), serviceIds: form.getAll("services").map(String), phoneNumberIds: form.getAll("numbers").map(String),
       });
       if (!r.ok) { setError(r.error); return; }
+      router.refresh();
       if (!branch) { onClose(); return; }
       setStatus("Филиал сохранён.");
     });
@@ -62,6 +65,7 @@ function BranchForm({ companyId, branch, options, onClose }: { companyId: string
       <Button type="button" disabled={!archiving || busy} onClick={() => start(async () => {
         const r = await archiveOrganizationBranch(companyId, branch.id);
         if (!r.ok) { setError(r.error); return; }
+        router.refresh();
         onClose();
       })}>Архивировать филиал</Button>
     </div>}
@@ -70,6 +74,7 @@ function BranchForm({ companyId, branch, options, onClose }: { companyId: string
 }
 
 function BranchCard({ companyId, branch, canManage, options }: { companyId: string; branch: OrgBranch; canManage: boolean; options?: OrgOptions }) {
+  const router = useRouter();
   const [edit, setEdit] = useState(false);
   const [stats, setStats] = useState<Record<string, unknown>>();
   const [error, setError] = useState("");
@@ -94,6 +99,7 @@ function BranchCard({ companyId, branch, canManage, options }: { companyId: stri
         {canManage && branch.archivedAt && <Button type="button" disabled={busy} onClick={() => start(async () => {
           setError(""); const r = await restoreOrganizationBranch(companyId, branch.id);
           if (!r.ok) setError(r.error);
+          else router.refresh();
         })}>Восстановить филиал</Button>}
       </div>
     </div>

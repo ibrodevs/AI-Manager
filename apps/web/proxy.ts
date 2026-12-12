@@ -22,8 +22,13 @@ function toLogin(req: NextRequest) {
  */
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
+  if (path === "/audio/demos" || path.startsWith("/audio/demos/")) {
+    return process.env.MARKETING_APPROVED_RECORDINGS === "1"
+      ? NextResponse.next()
+      : new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
   if ((process.env.DATA_SOURCE ?? "django") === "django") {
-    const djangoPrivate = isProtected(path) || path === "/account" || path === "/workspaces" || path === "/platform/access";
+    const djangoPrivate = isProtected(path) || path === "/account" || path === "/workspaces" || (path === "/platform" || path.startsWith("/platform/"));
     if (!djangoPrivate || req.cookies.has(DJANGO_COOKIE)) return NextResponse.next();
     const refreshToken = req.cookies.get(DJANGO_REFRESH_COOKIE)?.value;
     if (!refreshToken) return toLogin(req);
@@ -86,7 +91,7 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // Обновление auth cookies нужно на защищённых маршрутах и API, а не
-  // на лендинге, статических MP3 и прочих публичных ресурсах.
-  matcher: ["/app/:path*", "/admin/:path*", "/onboarding/:path*", "/account", "/workspaces", "/platform/access", "/api/:path*"],
+  // Do not run session refresh for ordinary public files; demo audio has its own
+  // explicit publication gate above.
+  matcher: ["/app/:path*", "/admin/:path*", "/onboarding/:path*", "/account", "/workspaces", "/platform/:path*", "/api/:path*", "/audio/demos/:path*"],
 };

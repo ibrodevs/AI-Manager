@@ -1,8 +1,20 @@
 import "server-only";
-import { env } from "./env";
+import { z } from "zod";
+import { publicBackend } from "./public-marketing";
 
-/** Django does not expose a public, approved ratecard yet. Private subscriptions
- * must not be used in its place. Only local mock UI may render fixture prices. */
+const catalog = z.array(z.object({
+  code: z.string(), label: z.string(), description: z.string(), version: z.number().int(),
+  priceMinor: z.number().int().nonnegative().nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
+})).max(200);
+
 export async function publicPlans() {
-  return env.DATA_SOURCE === "mock" && process.env.NODE_ENV !== "production" ? (await import("./data/queries")).getPlans() : [];
+  try {
+    const res = await publicBackend("/plans/catalog/");
+    if (res?.ok) {
+      const parsed = catalog.safeParse(await res.json());
+      if (parsed.success) return { available: true as const, plans: parsed.data };
+    }
+  } catch { /* No fixture, private subscription, or guessed price fallback. */ }
+  return { available: false as const, plans: [] };
 }

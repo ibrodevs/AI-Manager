@@ -7,12 +7,14 @@ import { cookies } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
 import { Toaster, TooltipProvider } from "@all/ui";
-import { isSupabase } from "@/lib/env";
+import { env, isSupabase } from "@/lib/env";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "ALL-менеджер", template: "%s · ALL-менеджер" },
-  description: "AI-администратор, который отвечает на звонки как живой человек",
+  description: "ALL-менеджер для клиентов, заявок, записей и команды.",
+  metadataBase: new URL(env.APP_URL),
+  ...(env.DEMO_ENVIRONMENT === "1" ? { robots: { index: false, follow: false } } : {}),
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0a0a0a" };
 
