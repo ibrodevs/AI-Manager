@@ -182,6 +182,7 @@ export function BusinessWizard({ step, initial, history }: { step:number; initia
         {step===11 && ready && <p>Обязательные данные заполнены.</p>}
         {step===12 && <>
           <p>Отправка не требует оплаты, подключения AI или телефонии.</p>
+          <a className="underline" href="/app/moderation">Решения модератора и повторная отправка</a>
           {reviewing ? <p role="status" className="font-medium">Отправлено на ручную модерацию.</p> : done ? <p>Компания активирована.</p> :
             <Button variant="primary" disabled={!ready} loading={pending} onClick={()=>start(async ()=>{
               setError(""); const result=await submitWizard(wizard.companyId,wizard.revision);

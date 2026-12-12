@@ -2,6 +2,11 @@ name: Frontend + Django integration
 on: [push, pull_request]
 jobs:
   django:
+    # Two independent disposable databases. The suite does not change application authentication limits.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [established, platform]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -18,6 +23,7 @@ jobs:
           --health-timeout=5s
           --health-retries=15
     env:
+      E2E_SUITE: ${{ matrix.suite }}
       DJANGO_DEBUG: '1'
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/allmanager
       DATA_SOURCE: django
@@ -28,6 +34,9 @@ jobs:
       STAGE2_SYNTHETIC_ONLY: '1'
       STAGE3_SYNTHETIC_ONLY: '1'
       STAGE4_SYNTHETIC_ONLY: '1'
+      STAGE5_SYNTHETIC_ONLY: '1'
+      MARKETING_REQUESTS_ENABLED: '1'
+      MARKETING_NOTICE_VERSION: 'isolated-synthetic-v1'
       STAGE4_WIDGET_ORIGIN: http://127.0.0.1:4311
       E2E_S4_WIDGET_ORIGIN: http://127.0.0.1:4311
       E2E_S4_WIDGET_ID: d47e626f-6ad0-5bbe-9941-3646e199e3b0
@@ -36,6 +45,7 @@ jobs:
       # Browser automation runs many pages back-to-back; production keeps 600/min.
       API_READ_RATE: '6000/minute'
       API_ANON_RATE: '120/minute' # synthetic parallel browser suite; per-account limits remain active
+      PUBLIC_APP_ORIGIN: http://localhost:3000
       E2E_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +53,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 92893e01c10f52dbc903afcafcc2dbf6ad919b8c
+          ref: f0925142cd654d3a3853d3c5727a686f8fe74735
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -56,7 +66,8 @@ jobs:
               assert conn.execute("SELECT 1").fetchone() == (1,)
               print("PostgreSQL connection verified")
           PYTHON
-      - run: python .backend/manage.py test core --noinput
+      - if: matrix.suite == 'established'
+        run: python .backend/manage.py test core --noinput
       - run: python .backend/manage.py makemigrations --check --dry-run
       - run: python .backend/manage.py spectacular --file /tmp/openapi.yaml --validate --fail-on-warn
       - uses: pnpm/action-setup@v4
@@ -68,7 +79,7 @@ jobs:
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
       - name: Create private ephemeral test authenticators
         run: python .backend/scripts/ci-business-fixture-env.py
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture && python .backend/manage.py seed_platform_fixture
       - name: Prepare unprivileged API role
         run: |
           python .backend/scripts/ci-runtime-db.py
@@ -89,6 +100,10 @@ jobs:
             cat /tmp/django.log /tmp/web.log
             exit 1
           fi
-          pnpm --filter @all/web e2e --workers=2
+          if [ "$E2E_SUITE" = platform ]; then
+            pnpm --filter @all/web exec playwright test 'stage5-.*[.]spec[.]ts$' --workers=2
+          else
+            pnpm --filter @all/web exec playwright test '/(django|stage[234]-[^/]+)[.]spec[.]ts$' --workers=2
+          fi
       # Playwright error-context files can contain a synthetic enrollment secret.
       # Do not publish DOM snapshots, traces or raw auth service logs.

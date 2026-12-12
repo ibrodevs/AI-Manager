@@ -48,7 +48,8 @@ export default async function SettingsPage({ params, searchParams }: { params: P
     getLocale(),
   ]);
   return (
+    <>{isDjango&&<nav aria-label="Дополнительные разделы" className="mb-4 flex flex-wrap gap-3 px-2 text-sm"><a className="underline" href="/app/support">Поддержка</a>{s.member.role==="owner"&&<a className="underline" href="/app/moderation">Модерация компании</a>}<a className="underline" href="/app/billing">Тариф и лимиты</a></nav>}
     <SettingsView widgetSettings={isDjango} organizationPanel={organizationPanel} tab={tab as Tab} company={company} branches={branches} numbers={numbers} members={members} prefs={prefs}
-      apiKeys={apiKeys} audit={audit} sessions={sessions} me={s.member} isOwner={s.member.role === "owner"} locale={locale} />
+      apiKeys={apiKeys} audit={audit} sessions={sessions} me={s.member} isOwner={s.member.role === "owner"} locale={locale} /></>
   );
 }

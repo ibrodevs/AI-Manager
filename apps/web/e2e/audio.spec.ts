@@ -6,6 +6,7 @@ import type { DemoAudio } from "../lib/demo-recordings";
 const scenarios = JSON.parse(readFileSync(new URL("../lib/demo-scenarios.json", import.meta.url), "utf8")) as { id: string }[];
 const assets = JSON.parse(readFileSync(new URL("../lib/demo-audio.generated.json", import.meta.url), "utf8")) as Record<string, DemoAudio>;
 const DEMO_RECORDINGS = scenarios.map((s) => ({ ...s, audio: assets[s.id] }));
+const standaloneMock = (process.env.E2E_MODE ?? "mock") === "mock";
 
 // A test tone exercises Chromium's real decoder/clock. It is never presented as speech.
 function tone() {
@@ -19,11 +20,19 @@ function tone() {
 }
 
 test("public demos expose their availability and fit mobile", async ({ page }) => {
+  if (!standaloneMock) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/demo");
+    await expect(page.getByRole("button", { name: "Начать голосовое демо" })).toBeDisabled();
+    expect((await page.goto("/demo/examples"))?.status()).toBe(404);
+    expect((await page.request.get("/audio/demos/clinic-ru.mp3")).status()).toBe(404);
+    return;
+  }
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Послушайте, как AI общается с вашими клиентами" })).toBeVisible();
+  await page.goto("/demo/examples");
+  await expect(page.getByRole("heading", { name: "Предварительно записанные примеры" })).toBeVisible();
   const cards = page.getByTestId("demo-recording");
   await expect(cards).toHaveCount(2);
   for (const [i, recording] of DEMO_RECORDINGS.entries()) {
@@ -85,7 +94,7 @@ test("native decoder drives time, pause, seek, speed, exclusivity and completion
 
 for (const [index, recording] of DEMO_RECORDINGS.entries()) {
   test(`public speech: ${recording.id}`, async ({ page, request }) => {
-    test.skip(!recording.audio, "Full demo recording is not configured.");
+    test.skip(!standaloneMock || !recording.audio, "Recording playback is checked only in standalone mock.");
     const audio = recording.audio!;
     const response = await request.get(audio.audioUrl);
     expect(response.ok()).toBe(true);
@@ -93,7 +102,7 @@ for (const [index, recording] of DEMO_RECORDINGS.entries()) {
     expect(bytes.byteLength).toBeGreaterThan(10000);
     expect(response.headers()["content-type"]).toContain("audio/mpeg");
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(audio.sha256);
-    await page.goto("/");
+    await page.goto("/demo/examples");
     const card = page.getByTestId("demo-recording").nth(index);
     const slider = card.getByRole("slider");
     await card.getByRole("button", { name: "Воспроизвести", exact: true }).click();
@@ -127,9 +136,9 @@ for (const [index, recording] of DEMO_RECORDINGS.entries()) {
 
 test("failed MP3 load cannot advance the public player", async ({ page }) => {
   const recording = DEMO_RECORDINGS.find((x) => x.audio);
-  test.skip(!recording, "No recording configured");
+  test.skip(!standaloneMock || !recording, "Recording playback is checked only in standalone mock.");
   await page.route(`**${recording!.audio!.audioUrl}`, (route) => route.fulfill({ status: 404, body: "missing" }));
-  await page.goto("/");
+  await page.goto("/demo/examples");
   const card = page.getByTestId("demo-recording").nth(DEMO_RECORDINGS.indexOf(recording!));
   await expect(card.getByRole("status")).toContainText("Не удалось загрузить аудиозапись");
   await expect(card.getByRole("button", { name: "Воспроизвести", exact: true })).toBeDisabled();
