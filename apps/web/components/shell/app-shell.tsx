@@ -250,13 +250,14 @@ export function AppShell(props: ShellProps) {
             <span className="flex-1 text-left max-lg:hidden">{t("common.search")}</span>
             <span className="flex gap-0.5 max-lg:hidden"><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
           </button>
-          <AiSwitch mode={props.aiMode} disabled={!props.canToggleAi} />
+          {props.django && <span className="hidden text-xs text-fg-muted sm:inline" title="Переключатель показывает сохранённый режим, а не факт подключения.">Провайдер не подключён</span>}
+          <AiSwitch mode={props.aiMode} disabled={!props.canToggleAi} savedOnly={props.django} />
           <button type="button" onClick={() => setNotifOpen(true)} aria-label={t("notifications.title")}
             className="relative inline-flex size-8 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg">
             <Bell className="size-[18px]" />
             {unread > 0 && <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-fg px-1 text-[9px] font-semibold tabular-nums text-bg-app">{unread}</span>}
           </button>
-          {props.aiMode !== "off" && <div className="glow-line pointer-events-none absolute inset-x-0 -bottom-px opacity-70" aria-hidden />}
+          {!props.django && props.aiMode !== "off" && <div className="glow-line pointer-events-none absolute inset-x-0 -bottom-px opacity-70" aria-hidden />}
         </header>
         {props.banners.support && (
           <div className="flex h-8 shrink-0 items-center justify-center gap-3 bg-warning-bg text-xs text-warning">
@@ -292,7 +293,7 @@ export function AppShell(props: ShellProps) {
         </Menu>
       </nav>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi}
+      <CommandPalette savedOnly={props.django} open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi}
         canPublish={props.member.role === "owner"} hidden={props.hidden} />
       <NotificationsPanel open={notifOpen} onOpenChange={setNotifOpen} items={notifications} onRead={(ids) => setNotifications((list) => list.map((n) => (!ids || ids.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)))} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />

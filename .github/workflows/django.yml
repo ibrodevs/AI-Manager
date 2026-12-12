@@ -2,11 +2,11 @@ name: Frontend + Django integration
 on: [push, pull_request]
 jobs:
   django:
-    # Two independent disposable databases. The suite does not change application authentication limits.
+    # Independent disposable databases. The suite does not change application authentication limits.
     strategy:
       fail-fast: false
       matrix:
-        suite: [established, platform]
+        suite: [established, platform, gateway]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -35,6 +35,13 @@ jobs:
       STAGE3_SYNTHETIC_ONLY: '1'
       STAGE4_SYNTHETIC_ONLY: '1'
       STAGE5_SYNTHETIC_ONLY: '1'
+      STAGE6_SYNTHETIC_ONLY: '1'
+      GATEWAY6_SYNTHETIC_ENABLED: '1'
+      E2E_S6_BROWSER: '1'
+      E2E_S6_EXPECT_SYNTHETIC: '1'
+      E2E_S6_EXPECT_HISTORY: '1'
+      E2E_S6_EXPECT_EVENTS: '1'
+      E2E_S6_ALLOWED_ORIGIN: http://localhost:3000
       MARKETING_REQUESTS_ENABLED: '1'
       MARKETING_NOTICE_VERSION: 'isolated-synthetic-v1'
       STAGE4_WIDGET_ORIGIN: http://127.0.0.1:4311
@@ -53,7 +60,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: f0925142cd654d3a3853d3c5727a686f8fe74735
+          ref: e65cbdc90ad82a589d9605ca75a4de5da9813fd7
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -79,7 +86,7 @@ jobs:
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
       - name: Create private ephemeral test authenticators
         run: python .backend/scripts/ci-business-fixture-env.py
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture && python .backend/manage.py seed_platform_fixture
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture && python .backend/manage.py seed_platform_fixture && python .backend/manage.py seed_gateway_fixture --manifest /tmp/s6-ci-private.json
       - name: Prepare unprivileged API role
         run: |
           python .backend/scripts/ci-runtime-db.py
@@ -100,7 +107,13 @@ jobs:
             cat /tmp/django.log /tmp/web.log
             exit 1
           fi
-          if [ "$E2E_SUITE" = platform ]; then
+          if [ "$E2E_SUITE" = gateway ]; then
+            python .backend/scripts/verify-gateway6.py --api http://127.0.0.1:8000/api/v1 --manifest /tmp/s6-ci-private.json --case local --receipt /tmp/s6-receipt.json
+            export E2E_S6_EXPECT_TIMELINE="$(python -c 'import json; print(json.load(open("/tmp/s6-receipt.json"))["correlationId"])')"
+            # Normal TOTP replay prevention remains active between these separate signed-in clients.
+            python -c 'import time; time.sleep(31-time.time()%30)'
+            pnpm --filter @all/web exec playwright test 'stage6-.*[.]spec[.]ts$' --workers=1
+          elif [ "$E2E_SUITE" = platform ]; then
             pnpm --filter @all/web exec playwright test 'stage5-.*[.]spec[.]ts$' --workers=2
           else
             pnpm --filter @all/web exec playwright test '/(django|stage[234]-[^/]+)[.]spec[.]ts$' --workers=2

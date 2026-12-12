@@ -12,7 +12,7 @@ const DOT: Record<AiMode, string> = { on: "bg-success", leads_only: "bg-warning"
 export const AI_MODES: AiMode[] = ["on", "leads_only", "all_human", "off"];
 
 /** Переключатель AI: применяется к новым звонкам ≤ 10 с, пишется в аудит */
-export function AiSwitch({ mode, disabled }: { mode: AiMode; disabled?: boolean }) {
+export function AiSwitch({ mode, disabled, savedOnly }: { mode: AiMode; disabled?: boolean; savedOnly?: boolean }) {
   const t = useTranslations("ai");
   const router = useRouter();
   const [pending, start] = React.useTransition();
@@ -32,7 +32,7 @@ export function AiSwitch({ mode, disabled }: { mode: AiMode; disabled?: boolean 
         if (!r.ok) { setError(r.error); toast.error(r.error); return; }
         if (r.data !== m) { setError(t("requestFailed")); toast.error(t("requestFailed")); return; }
         setCurrent(m);
-        toast(`${t("label")}: ${t(m)}`, { description: t("applied") });
+        toast(`${t("label")}: ${t(m)}`, { description: savedOnly ? "Режим сохранён; провайдер не подключён." : t("applied") });
         router.refresh();
       } catch { setError(t("requestFailed")); toast.error(t("requestFailed")); }
       finally { busy.current = false; }
@@ -42,9 +42,9 @@ export function AiSwitch({ mode, disabled }: { mode: AiMode; disabled?: boolean 
   return (
     <div className="relative">
       <Menu>
-      <MenuTrigger disabled={disabled || pending} aria-busy={pending} title={disabled ? "Переключать AI может собственник или админ" : undefined}
+      <MenuTrigger disabled={disabled || pending} aria-busy={pending} title={savedOnly ? "Сохранённый режим, не подключение провайдера" : disabled ? "Переключать AI может собственник или админ" : undefined}
         className="inline-flex h-8 items-center gap-2 rounded-full border border-line px-3 text-[13px] hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60">
-        <span className={cn("size-2 rounded-full", DOT[current], current === "on" && "live-dot")} aria-hidden />
+        <span className={cn("size-2 rounded-full", savedOnly ? "bg-fg-faint" : DOT[current], !savedOnly && current === "on" && "live-dot")} aria-hidden />
         <span className="text-fg-muted max-sm:hidden">{t("label")}:</span>
         <span className="font-medium">{pending ? t("loading") : t(current)}</span>
         <ChevronDown className="size-3.5 text-fg-faint" />
@@ -56,7 +56,7 @@ export function AiSwitch({ mode, disabled }: { mode: AiMode; disabled?: boolean 
             <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[m])} />
             <span className="flex-1">
               <span className="block text-[13px]">{t(m)}</span>
-              <span className="block text-xs text-fg-muted">{t(`${m}Hint`)}</span>
+              {!savedOnly && <span className="block text-xs text-fg-muted">{t(`${m}Hint`)}</span>}
             </span>
             {m === current && <Check className="mt-1 size-3.5" />}
           </DropdownMenu.Item>
