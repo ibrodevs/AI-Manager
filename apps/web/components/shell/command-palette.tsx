@@ -22,8 +22,8 @@ const HREF: Record<(typeof PAGES)[number], string> = {
   analytics: "/app/analytics", integrations: "/app/integrations", team: "/app/team", billing: "/app/billing", settings: "/app/settings",
 };
 
-export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hidden }: {
-  open: boolean; onOpenChange: (v: boolean) => void; canToggleAi: boolean; canPublish: boolean; hidden: string[];
+export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hidden, savedOnly }: {
+  open: boolean; onOpenChange: (v: boolean) => void; canToggleAi: boolean; canPublish: boolean; hidden: string[]; savedOnly?: boolean;
 }) {
   const t = useTranslations();
   const router = useRouter();
@@ -86,12 +86,12 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
               )}
               <Command.Group heading={t("palette.actions")} className={group}>
                 {!hidden.includes("leads") && <Command.Item onSelect={() => go("/app/leads?create=1")} className={item}><Plus /> {t("palette.createLead")}</Command.Item>}
-                {!hidden.includes("assistant") && <Command.Item onSelect={() => go("/app/assistant?test=1")} className={item}><PhoneCall /> {t("palette.testCall")}</Command.Item>}
+                {!hidden.includes("assistant") && <Command.Item onSelect={() => go(savedOnly ? "/app/assistant" : "/app/assistant?test=1")} className={item}><PhoneCall /> {savedOnly ? "Конфигурация ассистента" : t("palette.testCall")}</Command.Item>}
                 {canPublish && <Command.Item onSelect={async () => { onOpenChange(false); const r = await publishQuestionnaire(); if (r.ok) toast.success(t("knowledge.published_ok", { version: r.data ?? 0 })); else toast.error(r.error); router.refresh(); }} className={item}>
                   <Upload /> {t("palette.publish")}
                 </Command.Item>}
                 {canToggleAi && (["on", "leads_only", "all_human", "off"] as AiMode[]).map((m) => (
-                  <Command.Item key={m} value={`ai ${t(`ai.${m}`)}`} onSelect={async () => { onOpenChange(false); await setAiMode(m); toast(`${t("ai.label")}: ${t(`ai.${m}`)}`, { description: t("ai.applied") }); router.refresh(); }} className={item}>
+                  <Command.Item key={m} value={`ai ${t(`ai.${m}`)}`} onSelect={async () => { onOpenChange(false); const result = await setAiMode(m); if (!result.ok) { toast.error(result.error); return; } toast(`${t("ai.label")}: ${t(`ai.${m}`)}`, { description: savedOnly ? "Режим сохранён; провайдер не подключён." : t("ai.applied") }); router.refresh(); }} className={item}>
                     <Power /> {t("palette.toggleAi", { mode: t(`ai.${m}`) })}
                   </Command.Item>
                 ))}

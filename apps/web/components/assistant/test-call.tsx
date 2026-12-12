@@ -31,8 +31,9 @@ const SAMPLES = ["Здравствуйте, сколько стоит замен
  */
 export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat"; turnId?: string }) => Promise<Result<AssistantReply>>;
 
-export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint }: {
+export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint, allowVoice = true }: {
   greeting: string; autoStart?: boolean; voiceRate?: number; title?: string;
+  allowVoice?: boolean;
   engine?: { llm: boolean; model?: string; mock: boolean; pending?: boolean };
   /** Обработчик хода; по умолчанию — серверный диалог кабинета с записью заявки в базу */
   send?: SendFn;
@@ -271,10 +272,11 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
     setTurns([{ speaker: "ai", text: greeting, latencyMs: 0 }]);
     setMic("off");
     setCallPhase("idle");
-    if (withVoice && await startRecognition()) speak(greeting);
-  }, [greeting, startRecognition, speak, clearVoiceBuffer, setCallPhase]);
+    if (allowVoice && withVoice && await startRecognition()) speak(greeting);
+  }, [allowVoice, greeting, startRecognition, speak, clearVoiceBuffer, setCallPhase]);
 
   const toggleMic = async () => {
+    if (!allowVoice) return;
     if (voiceOn.current) {
       voiceOn.current = false;
       speechKey.current++;
@@ -334,19 +336,19 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
       <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">
         {!active ? (
           <>
-            <Button variant="primary" className="h-10 justify-center" icon={<PhoneCall />} onClick={() => void start(true)} data-testid="start-voice">{t("voiceStart")}</Button>
+            {allowVoice && <Button variant="primary" className="h-10 justify-center" icon={<PhoneCall />} onClick={() => void start(true)} data-testid="start-voice">{t("voiceStart")}</Button>}
             <Button className="h-8 justify-center" icon={<Send />} onClick={() => void start(false)} data-testid="start-text">{t("textStart")}</Button>
           </>
         ) : (
           <div className="flex gap-2">
             <Button variant="danger" className="h-10 flex-1 justify-center" icon={<PhoneOff />} onClick={stop} data-testid="end-call">{t("endCall")}</Button>
-            <Button className="h-10" icon={micActive ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={micActive ? t("micOff") : t("micOn")}>
+            {allowVoice && <Button className="h-10" icon={micActive ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={micActive ? t("micOff") : t("micOn")}>
               {micActive ? t("micOff") : t("micOn")}
-            </Button>
+            </Button>}
             <Button className="h-10" size="icon" icon={<RotateCcw />} aria-label={t("newDialog")} onClick={() => { stop(); void start(false); }} />
           </div>
         )}
-        <p className="text-xs text-fg-faint">{active ? activeHint ?? t("testAiHint") : t("voiceNote")}</p>
+        <p className="text-xs text-fg-faint">{!allowVoice ? "Проверка текстового маршрута, не запуск шлюза. Микрофон и озвучка недоступны." : active ? activeHint ?? t("testAiHint") : t("voiceNote")}</p>
         {micError && <p role="alert" className="text-xs text-warning">{micError}</p>}
         {ttsUnavailable && <p role="alert" className="text-xs text-warning">{t("ttsUnavailable")}</p>}
       </div>
