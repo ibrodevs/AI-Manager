@@ -22,6 +22,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   if (s.member.role === "staff" || s.member.role === "accountant") redirect("/app");
   const { tab } = await params;
   if (!TABS.includes(tab as Tab)) notFound();
+  if (isDjango && tab === "notifications") redirect("/app/notifications");
   let organizationPanel;
   if (isDjango && tab === "company") {
     const orgCompany = await getOrgCompany(s.companyId);
@@ -47,7 +48,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
     getLocale(),
   ]);
   return (
-    <SettingsView organizationPanel={organizationPanel} tab={tab as Tab} company={company} branches={branches} numbers={numbers} members={members} prefs={prefs}
+    <SettingsView widgetSettings={isDjango} organizationPanel={organizationPanel} tab={tab as Tab} company={company} branches={branches} numbers={numbers} members={members} prefs={prefs}
       apiKeys={apiKeys} audit={audit} sessions={sessions} me={s.member} isOwner={s.member.role === "owner"} locale={locale} />
   );
 }
