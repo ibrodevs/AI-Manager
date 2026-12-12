@@ -1,0 +1,20 @@
+import { expect,test } from "@playwright/test";
+import { stage4SignIn } from "./stage4-fixture";
+test("official system mapping persists; repeated preparation is one journal item, never an external delivery",async({page})=>{
+  test.setTimeout(110000);
+  await stage4SignIn(page,"SYNC");
+  await page.goto("/app/integrations");await page.getByRole("link",{name:"Внешние системы и синхронизация"}).click();
+  await page.getByLabel("Внешняя система").selectOption("google_sheets");
+  await page.getByLabel("Идентификатор тестовой цели").fill("sheet-lab");
+  await page.getByRole("button",{name:"Сохранить параметры"}).click();
+  await expect(page.getByText("Параметры сохранены; внешний доступ не подтверждён")).toBeVisible();
+  await page.getByLabel("Объект компании").selectOption({label:"Заявка №1: Синтетическая заявка для сопоставления"});
+  await page.getByLabel("Внешний идентификатор").fill("test_row_2");await page.getByRole("button",{name:"Сохранить сопоставление"}).click();
+  const plan=page.getByRole("button",{name:"Подготовить план"}); await plan.click();
+  const history=page.getByRole("region",{name:"Журнал интеграции"});
+  await expect(history.getByText("Ожидает подтверждённого тестового подключения")).toHaveCount(1);
+  await plan.click();await expect(page.getByText("План проверен. Данные не отправлялись.")).toBeVisible();
+  await expect(history.getByRole("listitem")).toHaveCount(1);
+  await page.reload();await page.getByLabel("Внешняя система").selectOption("google_sheets");
+  await expect(history.getByRole("listitem")).toHaveCount(1);
+});

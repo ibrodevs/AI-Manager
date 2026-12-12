@@ -1,0 +1,27 @@
+"use client";
+import { useState } from "react";
+import { syncAction } from "@/lib/sync-actions";
+
+export type Card={provider:string;name:string;entity:string;target:string;state:string;revision:number;required:string};
+type M={id:string;entity:string;localId:string;remoteId:string;remoteVersion:string};
+type A={id:string;status:string;reason:string};
+type Detail=Card&{mappings:M[];history:A[]};
+const names:Record<string,string>={not_configured:"Не настроено",prepared:"Параметры сохранены; внешний доступ не подтверждён",disconnected:"Отключено",awaiting_external:"Ожидает подтверждённого тестового подключения",conflict:"Конфликт версии: требуется проверка",cancelled:"Отменено"};
+export function SyncPanel({initial}:{initial:Card[]}) {
+  const [cards,setCards]=useState(initial), [active,setActive]=useState(""),[target,setTarget]=useState(""),[detail,setDetail]=useState<Detail|null>(null),[sources,setSources]=useState<{id:string;label:string}[]>([]),[src,setSrc]=useState(""),[remote,setRemote]=useState(""),[busy,setBusy]=useState(false),[result,setResult]=useState(""),[failure,setFailure]=useState(""),[last,setLast]=useState<Record<string,string>>({});
+  const card=cards.find(x=>x.provider===active);
+  async function readCard(k:string){const r=await syncAction(k,"detail","GET");if(!r.ok)throw Error(r.error);const row=r.data as Detail;setDetail(row);setCards(xs=>xs.map(x=>x.provider===k?row:x));}
+  async function act(f:()=>Promise<void>){setBusy(true);setFailure("");setResult("");try{await f();}catch(e){setFailure(e instanceof Error?e.message:"Нет подтверждения сервера.");}finally{setBusy(false);}}
+  return <section className="grid gap-4"><p>Здесь можно подготовить сопоставление и проверить изменения. Сохранённый план не означает синхронизацию или доставку. Токены через эту форму не принимаются.</p>
+    <label>Внешняя система <select aria-label="Внешняя система" disabled={busy} value={active} onChange={e=>{const k=e.target.value;setActive(k);setDetail(null);setSources([]);setSrc("");setRemote("");setLast({});setTarget(cards.find(x=>x.provider===k)?.target??"");if(k)void act(async()=>{const a=await syncAction(k,"sources","GET");if(!a.ok)throw Error(a.error);setSources((a.data as {items:{id:string;label:string}[]}).items);if(cards.find(x=>x.provider===k)?.state!=="not_configured")await readCard(k);});}}><option value="">Выберите систему</option>{cards.map(x=><option key={x.provider} value={x.provider}>{x.name}</option>)}</select></label>
+    {card&&<><h2>{card.name}</h2><p role="status">{names[card.state]??card.state}</p><p>{card.required}</p><label>Идентификатор тестовой цели <input aria-label="Идентификатор тестовой цели" placeholder="Без URL и секретов" value={target} onChange={e=>setTarget(e.target.value)} maxLength={120}/></label>
+      <button disabled={busy||!target} onClick={()=>void act(async()=>{const r=await syncAction(active,"detail","PUT",{target});if(!r.ok)throw Error(r.error);await readCard(active);setResult("Параметры сохранены. Вызова внешней системы не было.");})}>Сохранить параметры</button>
+      {detail&&detail.state!=="disconnected"&&<><h3>Сопоставление сущностей</h3><label>Объект компании <select aria-label="Объект компании" value={src} onChange={e=>setSrc(e.target.value)}><option value="">Выберите объект</option>{sources.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label><label>Внешний идентификатор <input aria-label="Внешний идентификатор" value={remote} onChange={e=>setRemote(e.target.value)} maxLength={120}/></label>
+      <button disabled={busy||!src||!remote} onClick={()=>void act(async()=>{const r=await syncAction(active,"map","POST",{localId:src,remoteId:remote});if(!r.ok)throw Error(r.error);await readCard(active);setResult("Сопоставление сохранено.");})}>Сохранить сопоставление</button>
+      <ul>{detail.mappings.map(m=><li key={m.id} className="flex flex-wrap gap-3"><span>{m.remoteId}</span><button disabled={busy} onClick={()=>void act(async()=>{const event=last[m.id]??crypto.randomUUID();setLast(v=>({...v,[m.id]:event}));const r=await syncAction(active,"attempt","POST",{mappingId:m.id,eventId:event,expectedRevision:detail.revision});if(!r.ok)throw Error(r.error);await readCard(active);setResult("План проверен. Данные не отправлялись.");})}>Подготовить план</button>
+      <button disabled={busy} onClick={()=>void act(async()=>{const r=await syncAction(active,"review","POST",{expectedRevision:detail.revision,remoteVersion:m.remoteVersion},m.id);if(!r.ok)throw Error(r.error);setLast(v=>{const n={...v};delete n[m.id];return n;});await readCard(active);setResult("Локальная версия сопоставления пересмотрена.");})}>Пересмотреть версию</button>
+      <button disabled={busy} onClick={()=>void act(async()=>{const r=await syncAction(active,"unmap","DELETE",undefined,m.id);if(!r.ok)throw Error(r.error);await readCard(active);})}>Удалить сопоставление</button></li>)}</ul>
+      <button disabled={busy} onClick={()=>void act(async()=>{const r=await syncAction(active,"detail","DELETE");if(!r.ok)throw Error(r.error);await readCard(active);setResult("Подключение отключено.");})}>Отключить</button></>}
+      {detail&&<section aria-label="Журнал интеграции"><h3>Журнал интеграции</h3><ul>{detail.history.map(x=><li key={x.id}>{names[x.status]??x.status}</li>)}</ul></section>}</>}
+    {failure&&<p role="alert">{failure}</p>}{result&&<p aria-live="polite">{result}</p>}</section>;
+}
