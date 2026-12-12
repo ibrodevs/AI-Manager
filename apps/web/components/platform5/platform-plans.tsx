@@ -81,7 +81,7 @@ export function PlatformPlans(){
       }catch(err){setError((err as Error).message);}
     });
   }
-  return <main className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
+  return <section aria-label="Управление тарифами" className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
     <Link className="text-sm underline" href="/platform/access">Внутренняя панель</Link>
     <h1 className="font-display text-2xl">Управление тарифами</h1>
     <p className="text-sm text-fg-muted">Версии и доступ задаются вручную. Сохранение не включает оплату, AI или провайдеров.</p>
@@ -144,5 +144,5 @@ export function PlatformPlans(){
         </>}
       </section>
     </div>
-  </main>;
+  </section>;
 }

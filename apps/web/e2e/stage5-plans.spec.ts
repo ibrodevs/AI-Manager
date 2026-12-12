@@ -5,6 +5,7 @@ test("platform owner assigns an actual cap and a tenant can edit but not create 
   test.setTimeout(210_000);
   await stage5SignIn(page,"PLATFORM");
   await page.goto("/platform/plans");
+  await expect(page.getByRole("main")).toHaveCount(1);
   const manager=page.getByRole("region",{name:"Назначение тарифа"});
   await expect(manager.getByLabel("Компания",{exact:true})).toBeVisible();
   const name=process.env.E2E_S5_PLANS_COMPANY_NAME;

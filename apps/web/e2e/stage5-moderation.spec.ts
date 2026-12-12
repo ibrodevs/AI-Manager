@@ -5,6 +5,7 @@ test("Platform moderation: owner submits, moderator returns, owner fixes and res
   test.setTimeout(180000);const reviewer=await browser.newContext({baseURL});const denied=await browser.newContext({baseURL});
   try{
     await stage5SignIn(page,"MOD_COMPANY");await page.goto("/app/moderation");
+    await expect(page.getByRole("main")).toHaveCount(1);
     await expect(page.getByTestId("moderation-state")).toHaveText("Черновик");
     await page.getByRole("button",{name:"Начать подготовку"}).click();
     await expect(page.getByTestId("moderation-state")).toHaveText("Готовится к проверке");

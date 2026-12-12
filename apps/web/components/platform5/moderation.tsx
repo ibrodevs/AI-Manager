@@ -22,7 +22,7 @@ export function CompanyModeration(){
   const [v,V]=useState<Review|null>(null),[note,N]=useState(""),[email,E]=useState(""),[err,F]=useState(""),[busy,B]=useState(false);
   async function run(act?:string){B(true);F("");try{const data=await action<Review>("owner/",act?{action:act,revision:v?.revision??0,...(act==="correct"?{note,contactEmail:email}:{})}:undefined);V(data);E(data.material.contactEmail);if(act==="correct")N("");}catch(ex){F((ex as Error).message);}finally{B(false);}}
   useEffect(()=>{let live=true;action<Review>("owner/").then(x=>{if(live){V(x);E(x.material.contactEmail);}}).catch(ex=>{if(live)F((ex as Error).message);});return()=>{live=false;};},[]);
-  return <main className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4"><h1 className="text-2xl font-semibold">Модерация компании</h1><p>Ручная проверка опубликованных сведений. Решение не включает AI, телефонию или внешние каналы.</p>
+  return <section aria-label="Модерация компании" className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4"><h1 className="text-2xl font-semibold">Модерация компании</h1><p>Ручная проверка опубликованных сведений. Решение не включает AI, телефонию или внешние каналы.</p>
     {err&&<p role="alert">{err}</p>}{v&&<><section className={box} aria-label="Заявка компании"><h2>{v.name}</h2><p>Состояние: <strong data-testid="moderation-state">{v.stateLabel}</strong></p><p>Опубликованная база знаний: {v.material.knowledgeVersion??"ещё нет"}</p>
     {v.missing.length>0&&<><h3>Требуется перед отправкой</h3><ul className="list-disc pl-6">{v.missing.map((x,i)=><li key={i}>{x}</li>)}</ul></>}
     <Link href="/onboarding/1" className="underline">Открыть анкету компании</Link>
@@ -32,7 +32,7 @@ export function CompanyModeration(){
     <button className={btn} disabled={busy||note.trim().length<3} onClick={()=>void run("correct")}>Сохранить исправление</button></>}
     {(["draft","preparing","changes_requested"].includes(v.state)||(v.state==="queued"&&v.history[0]?.event==="historical"))&&<><p>При отправке вы разрешаете модератору просмотреть указанные рабочие сведения и опубликованную версию базы знаний, но не остальной кабинет.</p>
     <button className={btn} disabled={busy||!!v.missing.length||(v.state==="changes_requested"&&v.history[0]?.event!=="corrected")} onClick={()=>void run("submit")}>{v.state==="changes_requested"?"Отправить повторно":"Отправить на проверку"}</button></>}
-    <button className={btn} disabled={busy} onClick={()=>void run()}>Обновить решение</button></section><History view={v}/></>}</main>;
+    <button className={btn} disabled={busy} onClick={()=>void run()}>Обновить решение</button></section><History view={v}/></>}</section>;
 }
 export function InternalModeration(){
   const [reason,R]=useState(""),[items,Q]=useState<Queue[]|null>(null),[v,V]=useState<Review|null>(null),[note,N]=useState(""),[checks,C]=useState<Record<string,boolean>>({}),[decision,D]=useState("changes_requested"),[err,F]=useState(""),[busy,B]=useState(false);
