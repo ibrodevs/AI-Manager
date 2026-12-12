@@ -13,7 +13,7 @@ export default async function OfficialChannelsPage() {
   const session=await requireSession();
   if(!["owner","admin"].includes(session.member.role)) redirect("/app");
   const result=await djangoFetch<{items:ChannelBinding[]}>("/communications/channels/").catch(()=>null);
-  return <section className="min-h-0 flex-1 overflow-auto p-5">
+  return <div className="min-h-0 flex-1 overflow-auto p-5">
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <Link href="/app/integrations" className="text-sm underline">Все интеграции</Link>
       <h1 className="font-display text-2xl">Официальные каналы сообщений</h1>
@@ -21,5 +21,5 @@ export default async function OfficialChannelsPage() {
       {result ? <OfficialChannelsSettings rows={result.items} canManage={session.member.role==="owner"} apiOrigin={new URL(env.DJANGO_API_URL).origin}/> :
         <p role="alert" className="text-sm text-danger">Не удалось прочитать состояние каналов. Подключение не подтверждено.</p>}
     </div>
-  </section>;
+  </div>;
 }
