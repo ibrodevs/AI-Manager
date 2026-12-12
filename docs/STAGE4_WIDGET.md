@@ -20,7 +20,7 @@
 
 Фикстура — обычный статический HTML, без подстановки настроек из URL и без оператора-заглушки. Сборка:
 ```sh
-python apps/web/e2e/fixtures/render-stage4-widget.py \
+node apps/web/e2e/fixtures/render-stage4-widget.mjs \
   --frontend http://127.0.0.1:3020 --widget PUBLIC_INSTALLATION_UUID \
   --out /tmp/stage4-widget-example/index.html
 python -m http.server 4311 --bind 127.0.0.1 --directory /tmp/stage4-widget-example

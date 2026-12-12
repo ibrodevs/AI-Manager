@@ -75,7 +75,7 @@ jobs:
           DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py check_runtime_db
       - run: |
           mkdir -p /tmp/s4-widget-site
-          python apps/web/e2e/fixtures/render-stage4-widget.py --frontend http://localhost:3000 --widget "$E2E_S4_WIDGET_ID" --out /tmp/s4-widget-site/index.html
+          node apps/web/e2e/fixtures/render-stage4-widget.mjs --frontend http://localhost:3000 --widget "$E2E_S4_WIDGET_ID" --out /tmp/s4-widget-site/index.html
           python -m http.server 4311 --bind 127.0.0.1 --directory /tmp/s4-widget-site >/tmp/widget-site.log 2>&1 &
           DATABASE_URL=postgresql://allmanager_worker:ci-worker-only@localhost:5432/allmanager python .backend/manage.py run_communications_worker --interval 1 --budget 30 >/tmp/s4-worker.log 2>&1 &
           REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager gunicorn --chdir .backend config.wsgi:application --bind 127.0.0.1:8000 --workers 4 --threads 16 --keep-alive 12 --backlog 200 --timeout 80 > /tmp/django.log 2>&1 &
