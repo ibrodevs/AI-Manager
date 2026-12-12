@@ -4,7 +4,7 @@ import { Check, Car, Stethoscope, Scissors, Smile, Hospital, ArrowRight } from "
 import { DEMO_RECORDINGS } from "@/lib/demo-recordings";
 import { SiteNav, StatusBanner, SiteFooter } from "@/components/public/site-chrome";
 import { BrowserCallButton, DemoRecording } from "@/components/public/demo-widgets";
-import { getPlans } from "@/lib/data/queries";
+import { publicPlans } from "@/lib/public-plans";
 import { formatMoney } from "@/lib/format";
 
 export const metadata = { title: "ALL-менеджер — AI-администратор для звонков", description: "AI отвечает на звонки как живой человек: консультирует, записывает, передаёт сложное команде." };
@@ -16,7 +16,8 @@ export default async function Landing() {
   const niches = t.raw("niches") as string[];
   const handles = t.raw("handles") as string[];
   const faq = t.raw("faq") as [string, string][];
-  const plans = getPlans();
+  const plans = await publicPlans();
+  const pricing = await getTranslations("pricing");
   const roles = [{ k: "Автосервис", i: Car }, { k: "Клиника", i: Stethoscope }, { k: "Салон красоты", i: Scissors }, { k: "Стоматология", i: Smile }, { k: "Поликлиника", i: Hospital }];
 
   return (
@@ -90,6 +91,7 @@ export default async function Landing() {
 
       <section className="mx-auto max-w-[1200px] px-4 py-20">
         <h2 className="font-display text-[36px] font-medium tracking-[-0.02em]">{t("pricingTitle")}</h2>
+        {!plans.length && <p className="mt-4 text-fg-muted">{pricing("unpublished")}</p>}
         <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-3">
           {plans.map((p, i) => (
             <div key={p.key} className={`flex flex-col gap-4 rounded-[24px] p-7 ${i === 1 ? "bg-white text-[#161616]" : "bg-[rgba(212,212,212,0.08)]"}`}>

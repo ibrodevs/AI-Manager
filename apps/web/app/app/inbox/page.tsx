@@ -13,5 +13,5 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (isDisabledInMvp("inbox")) return <MvpDisabled />;
   if (s.member.role === "accountant") redirect("/app/billing");
   const sp = await searchParams;
-  return <InboxView conversations={await listConversations(s)} me={s.userId} openId={sp.open} canSimulate={env.DATA_SOURCE !== "supabase"} />;
+  return <InboxView conversations={await listConversations(s)} me={s.userId} openId={sp.open} canSimulate={env.DATA_SOURCE !== "supabase" && process.env.NODE_ENV !== "production" && env.DEMO_ENVIRONMENT === "1"} />;
 }

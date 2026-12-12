@@ -8,7 +8,7 @@
   "scripts": {
     "gen:prompt": "node scripts/gen-prompt.mjs",
     "test": "vitest run",
-    "eval": "tsx ../../eval/run.ts",
+    "eval": "node --import tsx ../../eval/run.ts",
     "typecheck": "tsc --noEmit -p .",
     "gen:tools": "tsx scripts/gen-tools.mjs"
   },
