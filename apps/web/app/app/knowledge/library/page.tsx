@@ -30,5 +30,5 @@ export default async function KnowledgeLibraryPage({searchParams}:{searchParams:
     read<{items:Entry[];page:number;next:number|null;count:number}>(`/business/knowledge/entries/?${new URLSearchParams(filters)}`),
     read<{items:Change[]}>("/business/knowledge/history/"),
   ]);
-  return <KnowledgeLibrary companyId={session.companyId} key={session.companyId + ":" + new URLSearchParams(filters).toString()} entries={items} page={page} next={next} count={count} filters={filters} history={history} canEdit={can(session.member.role,"edit_questionnaire",session.member.permissions)}/>;
+  return <KnowledgeLibrary companyId={session.companyId} memberId={session.member.id} key={session.companyId + ":" + session.member.id + ":" + new URLSearchParams(filters).toString()} entries={items} page={page} next={next} count={count} filters={filters} history={history} canEdit={can(session.member.role,"edit_questionnaire",session.member.permissions)}/>;
 }

@@ -119,3 +119,122 @@ test("Django: author edits questionnaire and publishes only allowed knowledge", 
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   }
 });
+
+test("Django: background service imports require a mapped preview and distinct confirmation at 360px", async ({page,context,request,baseURL}) => {
+  test.setTimeout(200_000);
+  test.skip(process.env.STAGE3_SYNTHETIC_ONLY !== "1", "Only in the fresh PostgreSQL worker suite.");
+  const backend = process.env.E2E_DJANGO_URL ?? "http://127.0.0.1:8000/api/v1";
+  if (!baseURL || ![baseURL, backend].every(url => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname))) {
+    throw new Error("An isolated loopback fixture is required.");
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
+  await stage3SignIn(page, "KNOWLEDGE");
+  const session = (await context.cookies()).find(c => c.name === "all_django_session");
+  if (!session) throw new Error("Missing test session.");
+  const headers = { Authorization: "Bearer " + session.value };
+  const base = backend + "/business/knowledge";
+  const services = async () => {
+    const response = await request.get(backend + "/read/getQuestionnaire/", { headers });
+    expect(response.status()).toBe(200);
+    return (await response.json()).services as { name: string; priceMin: number; durationMin: number|null }[];
+  };
+  const list = async () => (await (await request.get(base + "/services/imports/", { headers })).json()).items;
+  const live = async () => {
+    const response = await request.get(base + "/published/", { headers });
+    return response.status() === 404 ? null : (await response.json()).services;
+  };
+  const compact = async () =>
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  const initial = await services();
+  const published = await live();
+  expect(await list()).toEqual([]);
+  await page.goto("/app/knowledge/library");
+  const main = page.getByRole("main");
+  await expect(main).toHaveCount(1);
+  const panel = main.getByRole("region", { name: "Импорт услуг из CSV в фоне" });
+  const source = "\uFEFFМинуты;Цена;Услуга;Примечание\n75;12,50;CSV Синтетика;НЕ_ПОКАЗЫВАТЬ_001\n;0;CSV Бесплатно;\n";
+  const file = panel.getByLabel("CSV с новыми услугами");
+  const name = panel.getByLabel("Столбец с названием услуги");
+  const price = panel.getByLabel("Столбец с ценой");
+  const duration = panel.getByLabel("Минуты (необязательно)");
+  const check = panel.getByRole("button", { name: "Проверить услуги и цены" });
+  const submit = panel.getByRole("button", { name: "Отправить импорт в очередь" });
+  const readColumns = async (text: string) => {
+    await file.setInputFiles({ name: "new-services.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
+    await panel.getByRole("button", { name: "Прочитать заголовки CSV" }).click();
+    await name.selectOption("2");
+    await price.selectOption("1");
+    await duration.selectOption("0");
+  };
+  const toggle = panel.getByRole("button", { name: "Импорт услуг из CSV в фоне" });
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(main).toHaveCount(1);
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel).toContainText("не заказывали фоновый импорт");
+    const close = panel.getByRole("button", { name: "Закрыть фоновый импорт и очистить форму" });
+    await close.focus();
+    await page.keyboard.press("Tab");
+    await expect(file).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(close).toBeFocused();
+    if (width === 1440) await page.keyboard.press("Enter");
+  }
+  await readColumns(source);
+  await price.selectOption("2");
+  await expect(check).toBeDisabled();
+  await expect(panel.getByRole("alert")).toContainText("разные столбцы");
+  await price.selectOption("1");
+  await check.click();
+  const review = panel.getByRole("list", { name: "Услуги до импорта" });
+  await expect(review).toContainText("12,50 KGS");
+  await expect(review).toContainText("0,00 KGS");
+  await expect(review).toContainText("75 мин");
+  await expect(panel).not.toContainText("НЕ_ПОКАЗЫВАТЬ_001");
+  await expect(submit).toBeDisabled();
+  const consent = panel.getByRole("checkbox");
+  await consent.focus();
+  await page.keyboard.press("Space");
+  await expect(submit).toBeEnabled();
+  await duration.selectOption("");
+  await expect(submit).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await duration.selectOption("0");
+  await check.click();
+  await expect(submit).toBeDisabled();
+  await compact();
+  expect(await services()).toEqual(initial);
+  expect(await list()).toEqual([]);
+
+  await panel.getByRole("checkbox").check();
+  await submit.click();
+  const job = panel.getByRole("article");
+  await expect(job.getByRole("heading")).toHaveText("Импорт в очереди");
+  await expect(submit).toHaveCount(0);
+  await expect(file).toHaveValue("");
+  await expect(async () => {
+    await job.getByRole("button", { name: "Проверить статус импорта" }).click();
+    await expect(job.getByRole("heading")).toHaveText("Услуги добавлены", { timeout: 1300 });
+  }).toPass({ timeout: 30000, intervals: [500, 1000, 2000] });
+  await expect(job).toContainText("Добавлено услуг: 2.");
+  await expect(job.getByRole("button", { name: "Отменить импорт" })).toHaveCount(0);
+  const created = await services();
+  expect(created).toHaveLength(initial.length + 2);
+  expect(created.find(x => x.name === "CSV Синтетика")).toMatchObject({ priceMin: 1250, durationMin: 75 });
+  expect(created.find(x => x.name === "CSV Бесплатно")).toMatchObject({ priceMin: 0 });
+  expect(await live()).toEqual(published);
+
+  await readColumns(source.replace("12,50", "999"));
+  await check.click();
+  await expect(panel.getByRole("alert")).toContainText("уже есть в каталоге");
+  await expect(submit).toHaveCount(0);
+  expect(await list()).toHaveLength(1);
+  expect(await services()).toEqual(created);
+  await compact();
+  await context.addCookies([{ url: new URL(page.url()).origin, name: "locale", value: "ky" }]);
+  await page.reload();
+  await page.getByRole("button", { name: "Кызматтарды CSV файлынан фондо импорттоо" }).click();
+  await expect(page.getByRole("heading", { name: "Кызматтар кошулду" })).toBeVisible();
+  await compact();
+});

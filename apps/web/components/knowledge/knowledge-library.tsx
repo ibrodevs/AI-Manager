@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BackgroundServiceImport } from "./background-service-import";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
@@ -12,7 +13,7 @@ import { knowledgeKinds, type Change, type Entry, type EntryInput, type Knowledg
 const blank:EntryInput={kind:"faq",title:"",category:"",tags:[],body:"",assistantAllowed:false};
 const fileTypes=".pdf,.docx,.txt,.csv,.xlsx";
 
-export function KnowledgeLibrary({companyId,entries,page,next,count,filters,history,canEdit}:{companyId:string;entries:Entry[];page:number;next:number|null;count:number;filters:Record<string,string>;history:Change[];canEdit:boolean}) {
+export function KnowledgeLibrary({companyId,memberId,entries,page,next,count,filters,history,canEdit}:{companyId:string;memberId:string;entries:Entry[];page:number;next:number|null;count:number;filters:Record<string,string>;history:Change[];canEdit:boolean}) {
   const t = useTranslations("knowledgeLibrary");
   const locale = useLocale();
   const dates = useFormatter();
@@ -120,7 +121,7 @@ export function KnowledgeLibrary({companyId,entries,page,next,count,filters,hist
       setPreview(undefined);
     });
   };
-  return <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-5">
+  return <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-5">
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
       <Link href="/app/knowledge" className="text-sm underline">{t("questionnaire")}</Link>
       <h1 className="font-display text-2xl">{t("title")}</h1>
@@ -210,8 +211,9 @@ export function KnowledgeLibrary({companyId,entries,page,next,count,filters,hist
             </div>}
           </>}
         </section>
+        <BackgroundServiceImport scope={companyId + ":" + memberId} />
       </>}
       <section><h2 className="font-semibold">{t("history")}</h2><ul className="text-xs">{history.map(item=><li key={item.id} className="border-b border-line py-2"><time dateTime={item.createdAt}>{dates.dateTime(new Date(item.createdAt), { dateStyle: "short", timeStyle: "short" })}</time> · {item.actor} · {item.action}</li>)}</ul></section>
     </div>
-  </main>;
+  </div>;
 }
