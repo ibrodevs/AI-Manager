@@ -71,6 +71,10 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
       setData((d) => ({ ...d, appointments: [...d.appointments.filter((a) => a.id !== e.appointment.id), e.appointment].filter((a) => a.status !== "cancelled") }));
     }
     if (e.type === "waitlist.changed") router.refresh();
+  }, () => {
+    // A reopened stream starts at a new cursor. Restore the active grid
+    // from its authorized server snapshot, not by replaying earlier events.
+    if (window.location.pathname === "/app/calendar") router.refresh();
   });
 
   const resources = data.resources.filter((r) => !hidden.has(r.id) && (!branchFilter || r.branchId === branchFilter));
