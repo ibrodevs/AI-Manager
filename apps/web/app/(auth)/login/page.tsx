@@ -1,6 +1,6 @@
 import { DjangoIdentityForm } from "@/components/auth/django-identity-form";
 import { readIdentityChannels, readIdentityProfile } from "@/lib/django-identity-actions";
-import { identityReturn } from "@/lib/identity-return";
+import { identityDestination, identityReturn } from "@/lib/identity-return";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { DJANGO_COOKIE, DjangoError } from "@/lib/django";
@@ -17,7 +17,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const query = await searchParams;
   const next = identityReturn(query.next);
   const googleError = query.error === "google_terms_required" || query.error === "google" ? query.error : undefined;
-  if (await getSession()) redirect(isDjango ? next : "/app");
+  if (await getSession()) redirect(isDjango ? identityDestination(next) : "/app");
   if (isDjango) {
     // Account identity is valid even without an active company membership.
     // Do not force a second login before an invite or workspace selection.
@@ -26,7 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         if (error instanceof DjangoError && [401, 403, 404].includes(error.status)) return false;
         throw error;
       });
-      if (verified) redirect(next === "/app" ? "/workspaces" : next);
+      if (verified) redirect(next === "/app" ? "/workspaces" : identityDestination(next));
     }
     return <DjangoIdentityForm initialMode="password" next={next} channels={await readIdentityChannels()} googleError={googleError} />;
   }

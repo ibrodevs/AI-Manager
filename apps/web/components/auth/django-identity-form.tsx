@@ -3,20 +3,24 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { Button, Field, Input } from "@all/ui";
 import { startGoogleIdentity } from "@/lib/django-google-actions";
 import { runIdentityFlow } from "@/lib/django-identity-actions";
-import { identityLink } from "@/lib/identity-return";
+import { identityDestination, identityLink } from "@/lib/identity-return";
 import type { IdentityChannels } from "@/lib/identity-types";
 
 type Mode = "password" | "code" | "register" | "reset";
 type Step = "start" | "challenge" | "totp";
+const subscribe = () => () => {};
+const browserSnapshot = () => true;
+const serverSnapshot = () => false;
 
 export function DjangoIdentityForm({ initialMode, next, channels, googleError }: { initialMode: Mode; next: string; channels: IdentityChannels; googleError?: "google" | "google_terms_required" }) {
   const t = useTranslations("authCore");
   const auth = useTranslations("auth");
   const router = useRouter();
+  const ready = useSyncExternalStore(subscribe, browserSnapshot, serverSnapshot);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [step, setStep] = useState<Step>("start");
   const [contact, setContact] = useState("");
@@ -48,7 +52,7 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
         if (mode === "reset" && result.code === "mfa_required") { setResetMfa(true); return; }
         setError(result.code === "mfa_recovery_required" ? t("mfaRecoveryRequired") : result.error); return;
       }
-      if (result.kind === "session") { router.replace(next); router.refresh(); return; }
+      if (result.kind === "session") { router.replace(identityDestination(next)); router.refresh(); return; }
       if (result.kind === "completed") {
         changeMode("password");
         setStatus(result.reason === "reset" ? t("passwordReset") : t("registrationDone"));
@@ -67,7 +71,7 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
 
   const title = mode === "register" ? auth("signupTitle") : mode === "reset" ? auth("resetTitle") : auth("loginTitle");
   return (
-    <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); submit(); }} data-testid="login-form">
+    <form method="post" className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); submit(); }} data-testid="login-form">
       <h1 className="font-display text-2xl font-medium tracking-[-0.03em]">{title}</h1>
       {step === "start" && (
         <>
@@ -102,7 +106,7 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
       )}
       {error && <p className="text-xs text-danger" role="alert" data-testid="login-error">{error}</p>}
       {status && <p className="text-xs text-fg-muted" role="status">{status}</p>}
-      <Button variant="primary" className="h-10 justify-center" loading={pending} disabled={step === "start" ? startDisabled : code.length !== 6 || (resetMfa && resetOtp.length !== 6)}>
+      <Button variant="primary" className="h-10 justify-center" loading={pending} disabled={!ready || (step === "start" ? startDisabled : code.length !== 6 || (resetMfa && resetOtp.length !== 6))}>
         {step === "totp" || mode === "password" ? auth("signIn") : step === "challenge" ? t("confirm") : auth("getCode")}
       </Button>
       {initialMode === "password" && step === "start" && (

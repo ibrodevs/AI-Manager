@@ -1,6 +1,6 @@
 "use client";
 
-type WorkspaceDestination = "/app" | "/workspaces" | "/app/settings/company";
+type WorkspaceDestination = "/app" | "/workspaces" | "/app/settings/company" | "/app/demo-import";
 
 /**
  * Deliberately discard the current document and its router/realtime state

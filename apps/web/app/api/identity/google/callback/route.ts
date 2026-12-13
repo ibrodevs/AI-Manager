@@ -9,7 +9,7 @@ import {
   accessCookieSeconds, DJANGO_COOKIE, DJANGO_REFRESH_COOKIE,
   djangoCookieOptions, refreshCookieSeconds, validDjangoTokens,
 } from "@/lib/django-session-cookies";
-import { identityLink } from "@/lib/identity-return";
+import { identityDestination, identityLink } from "@/lib/identity-return";
 
 export async function GET(request: NextRequest) {
   const flow = googleBrowserFlow(request.cookies.get(GOOGLE_BROWSER_COOKIE)?.value);
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
       return response;
     }
     if (!validDjangoTokens(result) || !result.refreshToken) return failure();
-    const response = redirect(flow.next);
+    const response = redirect(identityDestination(flow.next));
     response.cookies.set(DJANGO_COOKIE, result.token, djangoCookieOptions(accessCookieSeconds(result)));
     response.cookies.set(DJANGO_REFRESH_COOKIE, result.refreshToken, djangoCookieOptions(refreshCookieSeconds(result)));
     response.cookies.delete("company");

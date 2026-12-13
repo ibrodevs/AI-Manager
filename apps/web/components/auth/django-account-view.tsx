@@ -42,7 +42,7 @@ export function DjangoAccountView({ profile, channels, sessions }: { profile: Id
   return (
     <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 p-5">
       <h1 className="font-display text-2xl">{t("account")}</h1>
-      <form className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(e) => {
+      <form method="post" className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(e) => {
         e.preventDefault(); run(async () => {
           const result = await updateIdentityProfile({ name, locale, notifications: appNotifications });
           if (!result.ok) { setError(result.error); return; }
@@ -57,7 +57,7 @@ export function DjangoAccountView({ profile, channels, sessions }: { profile: Id
         </fieldset>
         <Button variant="primary" loading={pending} disabled={!name.trim()} className="self-start">{t("save")}</Button>
       </form>
-      <form className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(event) => {
+      <form method="post" className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const photo = data.get("photo");
@@ -81,7 +81,7 @@ export function DjangoAccountView({ profile, channels, sessions }: { profile: Id
           })}>{t("deletePhoto")}</Button>}
         </div>
       </form>
-      <form className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(e) => {
+      <form method="post" className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(e) => {
         e.preventDefault(); run(async () => {
           if (!contactChallenge) {
             const result = await requestProfileContact(newContact, contactPassword);
@@ -104,7 +104,7 @@ export function DjangoAccountView({ profile, channels, sessions }: { profile: Id
         {contactChallenge && <button className="self-start text-xs underline" type="button" onClick={() => { setContactChallenge(undefined); setCode(""); }}>{t("startAgain")}</button>}
         <Button variant="secondary" loading={pending} className="self-start" disabled={contactChallenge ? code.length !== 6 : !newContact.trim() || !contactChannelReady || !contactPassword}>{contactChallenge ? t("confirm") : auth("getCode")}</Button>
       </form>
-      <form className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(e) => {
+      <form method="post" className="flex flex-col gap-4 rounded-lg border border-line p-4" onSubmit={(e) => {
         e.preventDefault(); run(async () => {
           const result = await changeIdentityPassword(currentPassword, newPassword);
           if (!result.ok) { setError(result.error); return; }
@@ -119,7 +119,7 @@ export function DjangoAccountView({ profile, channels, sessions }: { profile: Id
       <section aria-labelledby="account-sessions" className="flex flex-col gap-4 rounded-lg border border-line p-4">
         <h2 id="account-sessions" className="font-display text-lg">{t("security")}</h2>
         <p className="text-xs text-fg-muted">{t(profile.mfaEnabled ? "totpEnabled" : profile.mfaRequired ? "totpRequired" : "totpOptional")}</p>
-        <form className="flex flex-col gap-3" onSubmit={(event) => {
+        <form method="post" className="flex flex-col gap-3" onSubmit={(event) => {
           event.preventDefault(); run(async () => {
             if (!mfaChallenge) {
               const result = await beginIdentityMfa(mfaPassword);

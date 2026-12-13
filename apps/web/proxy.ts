@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { accessCookieSeconds, DJANGO_COOKIE, DJANGO_REFRESH_COOKIE, djangoCookieOptions, refreshCookieSeconds, validDjangoTokens } from "@/lib/django-session-cookies";
-import { identityReturn } from "@/lib/identity-return";
+import { DEMO_IMPORT_PATH, demoWorkspaceIntent, identityReturn } from "@/lib/identity-return";
 
 const PROTECTED = ["/app", "/admin", "/onboarding"];
 const isProtected = (path: string) => PROTECTED.some((p) => path === p || path.startsWith(`${p}/`));
@@ -10,7 +10,9 @@ function toLogin(req: NextRequest) {
   const url = req.nextUrl.clone();
   url.pathname = "/login";
   url.search = "";
-  const next = identityReturn(req.nextUrl.pathname);
+  const path = req.nextUrl.pathname;
+  const demo = (path === "/workspaces" || path === "/account") && demoWorkspaceIntent(req.nextUrl.searchParams.get("continue"));
+  const next = demo ? DEMO_IMPORT_PATH : identityReturn(path);
   if (next !== "/app") url.searchParams.set("next", next);
   return NextResponse.redirect(url);
 }

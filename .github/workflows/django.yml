@@ -1,12 +1,16 @@
 name: Frontend + Django integration
 on: [push, pull_request]
+permissions: {contents: read}
+env:
+  # Exact matching source for both browser jobs. Only update in the paired FE PR.
+  STAGE7_BACKEND_REF: 180b54f9352f9b3996431a2e3da939c7e727686e
 jobs:
   django:
     # Independent disposable databases. The suite does not change application authentication limits.
     strategy:
       fail-fast: false
       matrix:
-        suite: [established, platform, gateway]
+        suite: [established, platform, gateway, demonstration]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -37,6 +41,13 @@ jobs:
       STAGE5_SYNTHETIC_ONLY: '1'
       STAGE6_SYNTHETIC_ONLY: '1'
       GATEWAY6_SYNTHETIC_ENABLED: '1'
+      DEMONSTRATION_ENABLED: '1'
+      DEMONSTRATION_SYNTHETIC_ONLY: '1'
+      STAGE7_DEMO_FIXTURE_ONLY: '1'
+      ALLOW_OUTBOUND_EMAIL: '0'
+      E2E_S7_BROWSER: '1'
+      E2E_S7_ALLOWED_ORIGIN: http://localhost:3000
+      E2E_S7_PRIVILEGED: '1'
       E2E_S6_BROWSER: '1'
       E2E_S6_EXPECT_SYNTHETIC: '1'
       E2E_S6_EXPECT_HISTORY: '1'
@@ -60,7 +71,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: e65cbdc90ad82a589d9605ca75a4de5da9813fd7
+          ref: ${{ env.STAGE7_BACKEND_REF }}
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -86,7 +97,7 @@ jobs:
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
       - name: Create private ephemeral test authenticators
         run: python .backend/scripts/ci-business-fixture-env.py
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture && python .backend/manage.py seed_platform_fixture && python .backend/manage.py seed_gateway_fixture --manifest /tmp/s6-ci-private.json
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture && python .backend/manage.py seed_platform_fixture && python .backend/manage.py seed_gateway_fixture --manifest /tmp/s6-ci-private.json && python .backend/manage.py seed_demonstration_fixture
       - name: Prepare unprivileged API role
         run: |
           python .backend/scripts/ci-runtime-db.py
@@ -113,6 +124,8 @@ jobs:
             # Normal TOTP replay prevention remains active between these separate signed-in clients.
             python -c 'import time; time.sleep(31-time.time()%30)'
             pnpm --filter @all/web exec playwright test 'stage6-.*[.]spec[.]ts$' --workers=1
+          elif [ "$E2E_SUITE" = demonstration ]; then
+            pnpm --filter @all/web exec playwright test 'stage7-demo[.]spec[.]ts$' --workers=1
           elif [ "$E2E_SUITE" = platform ]; then
             pnpm --filter @all/web exec playwright test 'stage5-.*[.]spec[.]ts$' --workers=2
           else
@@ -120,3 +133,61 @@ jobs:
           fi
       # Playwright error-context files can contain a synthetic enrollment secret.
       # Do not publish DOM snapshots, traces or raw auth service logs.
+
+
+  native-browsers:
+    # Standard GitHub-hosted runners are free for public repositories; don't spend private minutes.
+    # Native Safari on macOS is separate from Playwright's Linux WebKit.
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, brands: 'chrome edge firefox'}
+          - {os: macos-15, brands: 'safari'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      DATA_SOURCE: django
+      DJANGO_DEBUG: '1'
+      ALLOW_MOCK_AUTH: '0'
+      ALLOW_OUTBOUND_EMAIL: '0'
+      COMMUNICATIONS_OUTBOUND_ENABLED: '0'
+      DEMO_ENVIRONMENT: '1'
+      DEMONSTRATION_ENABLED: '1'
+      DEMONSTRATION_SYNTHETIC_ONLY: '1'
+      PUBLIC_APP_ORIGIN: http://127.0.0.1:3000
+      STAGE7_LOCAL_WEB: http://127.0.0.1:3000
+      DJANGO_API_URL: http://127.0.0.1:8000/api/v1
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ibrodevs/AI-Manager-backend
+          ref: ${{ env.STAGE7_BACKEND_REF }}
+          path: .backend
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24', cache: pnpm}
+      - run: pip install -r .backend/requirements.txt && pnpm install --frozen-lockfile
+      - name: Build the exact candidate, without a demo identity or provider
+        run: pnpm --filter @all/web build && python .backend/manage.py migrate --noinput
+      - if: runner.os == 'macOS'
+        name: Enable Apple's native Safari driver in this disposable public runner
+        run: sudo /usr/bin/safaridriver --enable
+      - name: Exercise seven public routes and six real demo roles in each named native browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Disposable SQLite only for visual/metadata test. PostgreSQL is exercised separately above.
+          python .backend/manage.py runserver --noreload 127.0.0.1:8000 >/tmp/native-api.log 2>&1 & api=$!
+          pnpm --filter @all/web exec next start -H 127.0.0.1 -p 3000 >/tmp/native-web.log 2>&1 & web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+          for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8000/health/ >/dev/null && curl -fsS "$STAGE7_LOCAL_WEB/" >/dev/null && break; sleep 1; done
+          node scripts/stage7-native-browsers.mjs ${{ matrix.brands }}
+          if [ "${{ runner.os }}" = Linux ]; then
+            STAGE7_CHROME_BIN="$(command -v google-chrome)" node scripts/stage7-lcp.mjs
+          fi

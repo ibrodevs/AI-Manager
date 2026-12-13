@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 import { Button, Field, Input } from "@all/ui";
 import { finishGoogleMfa } from "@/lib/django-google-actions";
-import { identityLink } from "@/lib/identity-return";
+import { identityDestination, identityLink } from "@/lib/identity-return";
 
 export function GoogleMfaForm({ setupSecret, next }: { setupSecret?: string; next: string }) {
   const auth = useTranslations("auth");
@@ -16,13 +16,13 @@ export function GoogleMfaForm({ setupSecret, next }: { setupSecret?: string; nex
   const [error, setError] = useState<string>();
   const [loading, start] = useTransition();
 
-  return <form className="flex flex-col gap-4" onSubmit={(event) => {
+  return <form method="post" className="flex flex-col gap-4" onSubmit={(event) => {
     event.preventDefault();
     start(async () => {
       setError(undefined);
       const result = await finishGoogleMfa(otp);
       if (!result.ok) { setError(result.error); return; }
-      router.replace(result.next); router.refresh();
+      router.replace(identityDestination(result.next)); router.refresh();
     });
   }}>
     <h1 className="font-display text-2xl">{t("security")}</h1>
