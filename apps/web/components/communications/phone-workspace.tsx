@@ -4,7 +4,7 @@ import {useEffect,useState,useSyncExternalStore} from "react";
 import Link from "next/link";
 import {Button,Input,PageHeader,Pill,Textarea} from "@all/ui";
 import {callbackPhone,exportPhone,notePhone,phoneDetails,phoneJournal,phonePolicies,savePhonePolicy,updatePhone} from "@/lib/phone-actions";
-import type {PhoneDetails,PhoneList,PhonePolicyList,PhoneRow} from "./phone-types";
+import type {PhoneDetails,PhoneFilters,PhoneList,PhonePolicyList,PhoneRow} from "./phone-types";
 
 const directionNames:Record<string,string>={inbound:"Входящий",outbound:"Исходящий",unknown:"Не указано"};
 const names:Record<string,string>={missed:"Пропущен",failed:"Сорван",transferred:"Переведён",completed:"Завершён",ongoing:"В обработке",unknown:"Не указано"};
@@ -17,9 +17,13 @@ export function PhoneWorkspace({initial,open,branches,owner,zone}:{initial:Phone
   const hydrated=useSyncExternalStore(noSubscription,clientReady,serverReady);
   const [rows,setRows]=useState(initial),[detail,setDetail]=useState<PhoneDetails>(),[error,setError]=useState("");
   const [search,setSearch]=useState(""),[direction,setDirection]=useState(""),[disposition,setDisposition]=useState(""),[branch,setBranch]=useState("");
+  // Draft controls do not change the current selection until the journal accepts them.
+  const [applied,setApplied]=useState<PhoneFilters>({}),[offset,setOffset]=useState(0);
   const [note,setNote]=useState(""),[tags,setTags]=useState(""),[assignee,setAssignee]=useState(""),[feedback,setFeedback]=useState("");
   const [lines,setLines]=useState<PhonePolicyList>();
   const [loading,setLoading]=useState(false);
+  const draft={search:search.trim(),direction,disposition,branchId:branch};
+  const draftChanged=Object.entries(draft).some(([key,value])=>value!==(applied[key as keyof PhoneFilters]??""));
   const stamp=new Intl.DateTimeFormat("ru-RU",{timeZone:zone,dateStyle:"short",timeStyle:"short"});
   async function load(id:string){
     const reply=await phoneDetails(id);
@@ -27,39 +31,71 @@ export function PhoneWorkspace({initial,open,branches,owner,zone}:{initial:Phone
     setDetail(reply.data);setTags((reply.data.flags??[]).join(", "));setAssignee(String(reply.data.assigneeId??""));setError("");
   }
   useEffect(()=>{if(open)void load(open)},[open]);
-  async function refresh(offset=0){
-    setError("");
-    const r=await phoneJournal({search,direction,disposition,branchId:branch,offset});
-    if(r.ok)setRows(r.data);else setError(r.error);
+  async function perform(action:()=>Promise<void>){
+    if(loading)return;
+    setLoading(true);setError("");setFeedback("");
+    try{await action();}
+    catch{setError("Не удалось выполнить действие со звонком.");}
+    finally{setLoading(false);}
+  }
+  async function refresh(nextOffset:number,filters=applied){
+    const r=await phoneJournal({...filters,offset:nextOffset});
+    if(!r.ok){setError(r.error);return;}
+    setRows(r.data);setApplied(filters);setOffset(nextOffset);
+    if(detail&&!r.data.results.some(row=>row.id===detail.id))setDetail(undefined);
+  }
+  async function download(){
+    const r=await exportPhone(applied);
+    if(!r.ok){setError(r.error);return;}
+    const url=URL.createObjectURL(new Blob([JSON.stringify(r.data,null,2)],{type:"application/json"}));
+    const link=document.createElement("a");
+    link.href=url;link.download="phone-journal.json";link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  async function review(patch:{tags:string[]}|{rating:1|-1|null}){
+    if(!detail)return;
+    if("tags" in patch&&(patch.tags.length>15||patch.tags.some(tag=>Array.from(tag).length>40))){
+      setError("Можно добавить до 15 меток по 40 символов.");return;
+    }
+    const r=await updatePhone(detail.id,patch);
+    if(!r.ok){setError(r.error);return;}
+    setDetail(r.data);
+    if("tags" in patch){
+      setTags((r.data.flags??[]).join(", "));setFeedback("Метки сохранены.");
+    }else setFeedback(r.data.rating==null?"Оценка снята.":"Оценка сохранена.");
   }
   async function mutate(fn:()=>Promise<{ok:boolean;error?:string}>,label:string){
-    if(loading||!detail)return;
-    setLoading(true);
-    try{const r=await fn();if(!r.ok){setError(r.error??"Не удалось сохранить.");return;}
-      setFeedback(label);await load(detail.id);await refresh();
-    }finally{setLoading(false);}
+    if(!detail)return;
+    await perform(async()=>{
+      const r=await fn();
+      if(!r.ok){setError(r.error??"Не удалось сохранить.");return;}
+      setFeedback(label);await load(detail.id);await refresh(offset);
+    });
   }
   function source(row:PhoneRow){return row.channelSource==="synthetic"?"Синтетический сценарий":row.channelSource==="gateway"?"Событие шлюза":"История (старый формат)";}
   return <div className="grid min-w-0 gap-3 p-3">
-    <PageHeader title="Звонки">{owner&&<Button onClick={()=>void exportPhone().then(r=>{if(!r.ok){setError(r.error);return;}const u=URL.createObjectURL(new Blob([JSON.stringify(r.data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="phone-journal.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);})}>Экспорт истории</Button>}</PageHeader>
+    <PageHeader title="Звонки">{owner&&<Button disabled={!hydrated||loading} onClick={()=>void perform(download)}>Экспорт истории</Button>}</PageHeader>
+    {owner&&<p className="text-xs text-fg-muted">В JSON попадут до 1 000 последних звонков по применённым фильтрам со всех страниц.
+      {draftChanged&&" Чтобы учесть изменения, нажмите «Найти звонки»."}</p>}
     <p className="text-xs text-fg-muted">Реальный SIP, WebRTC и запись с линии не подтверждены. История помечает происхождение данных. AI отключён от этого маршрута.</p>
-    <form aria-label="Фильтр журнала" className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();void refresh();}}>
+    <form aria-label="Фильтр журнала" className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();void perform(()=>refresh(0,draft));}}>
       <label className="text-xs">Поиск по звонкам<Input aria-label="Поиск по звонкам" value={search} onChange={e=>setSearch(e.target.value)} maxLength={100}/></label>
       <label className="text-xs">Направление<select aria-label="Направление" className={field} value={direction} onChange={e=>setDirection(e.target.value)}><option value="">Все</option>{Object.entries(directionNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
       <label className="text-xs">Исход<select aria-label="Исход" className={field} value={disposition} onChange={e=>setDisposition(e.target.value)}><option value="">Все</option>{Object.entries(names).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
       <label className="text-xs">Филиал<select aria-label="Филиал" className={field} value={branch} onChange={e=>setBranch(e.target.value)}><option value="">Все</option>{branches.map(b=><option value={b.id} key={b.id}>{b.name}</option>)}</select></label>
-      <Button type="submit" disabled={!hydrated}>Найти звонки</Button>
+      <Button type="submit" disabled={!hydrated||loading}>Найти звонки</Button>
     </form>
     {error&&<p role="alert">{error}</p>}{feedback&&<p role="status">{feedback}</p>}
     <section className="overflow-x-auto" aria-label="История звонков">
+      <p className="text-xs text-fg-muted">Найдено: {rows.count}</p>
       {!rows.results.length&&<p>Нет звонков по этим условиям.</p>}
       <ul className="grid gap-2">{rows.results.map(r=><li key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border border-line p-2">
-        <Button variant="ghost" disabled={!hydrated} onClick={()=>void load(r.id)}>Открыть звонок {r.caller||"номер скрыт"}</Button>
+        <Button variant="ghost" disabled={!hydrated||loading} onClick={()=>void perform(()=>load(r.id))}>Открыть звонок {r.caller||"номер скрыт"}</Button>
         <Pill tone="neutral">{names[r.disposition]??r.disposition}</Pill><span>{directionNames[r.direction]??r.direction}</span>
         <span>{stamp.format(new Date(r.startedAt))} · {r.durationS} сек</span>
         {r.assigneeName&&<span>{r.assigneeName}</span>}<small>{source(r)}</small>
       </li>)}</ul>
-      <div className="flex gap-2">{[["Назад",rows.previous],["Далее",rows.next]].map(([text,url])=>url&&<Button key={text} size="sm" onClick={()=>void refresh(Number(new URL(url).searchParams.get("offset")??0))}>{text}</Button>)}</div>
+      <div className="flex gap-2">{[["Назад",rows.previous],["Далее",rows.next]].map(([text,url])=>url&&<Button key={text} size="sm" disabled={loading} onClick={()=>void perform(()=>refresh(Number(new URL(url).searchParams.get("offset")??0)))}>{text}</Button>)}</div>
     </section>
     {detail&&<section aria-label="Карточка звонка" className="grid gap-3 rounded-md border border-line p-3">
       <h2 className="text-base font-medium">Звонок {detail.caller||"номер скрыт"}</h2>
@@ -82,10 +118,14 @@ export function PhoneWorkspace({initial,open,branches,owner,zone}:{initial:Phone
       <div className="flex flex-wrap gap-2">
         {detail.canAssign&&<><label className="text-xs">Ответственный<select className={field} value={assignee} onChange={e=>setAssignee(e.target.value)}><option value="">Не назначен</option>{detail.assignees.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <Button disabled={loading} onClick={()=>void mutate(()=>updatePhone(detail.id,{assigneeId:assignee?Number(assignee):null}),"Ответственный сохранён.")}>Назначить</Button></>}
-        <label className="text-xs">Метки<Input value={tags} onChange={e=>setTags(e.target.value)} maxLength={250}/></label>
-        <Button disabled={loading} onClick={()=>void mutate(()=>updatePhone(detail.id,{tags:tags.split(",").map(x=>x.trim()).filter(Boolean)}),"Метки сохранены.")}>Сохранить метки</Button>
-        <Button onClick={()=>void mutate(()=>updatePhone(detail.id,{rating:1}),"Оценка сохранена.")}>Хороший звонок</Button>
-        <Button onClick={()=>void mutate(()=>updatePhone(detail.id,{rating:-1}),"Оценка сохранена.")}>Проблемный звонок</Button>
+        <label className="text-xs">Метки<Input disabled={loading} value={tags} onChange={e=>setTags(e.target.value)} maxLength={1256} placeholder="Через запятую"/></label>
+        <Button disabled={loading} onClick={()=>void perform(()=>review({tags:tags.split(",").map(x=>x.trim()).filter(Boolean)}))}>Сохранить метки</Button>
+      </div>
+      <p aria-live="polite">Оценка качества: {detail.rating===1?"Хороший звонок":detail.rating===-1?"Проблемный звонок":"Без оценки"}</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Оценка качества">
+        <Button disabled={loading} variant={detail.rating===1?"primary":"secondary"} aria-pressed={detail.rating===1} onClick={()=>void perform(()=>review({rating:1}))}>Хороший звонок</Button>
+        <Button disabled={loading} variant={detail.rating===-1?"primary":"secondary"} aria-pressed={detail.rating===-1} onClick={()=>void perform(()=>review({rating:-1}))}>Проблемный звонок</Button>
+        <Button disabled={loading||detail.rating==null} onClick={()=>void perform(()=>review({rating:null}))}>Снять оценку</Button>
       </div>
       <p>Расшифровка пока не создаётся. {detail.summary||"Резюме отсутствует."} {detail.kbVersion?("База знаний v"+detail.kbVersion):"Без версии базы знаний"}{detail.promptVersion?(" · Конфигурация v"+detail.promptVersion):""}</p>
     </section>}
