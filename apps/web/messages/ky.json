@@ -1046,6 +1046,7 @@
     "default": "По умолчанию"
   },
   "team": {
+    "currentMemberName": "Кызматкердин учурдагы аты: {name}",
     "title": "Команда",
     "colName": "Имя",
     "colRole": "Роль",

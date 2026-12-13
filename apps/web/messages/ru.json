@@ -1046,6 +1046,7 @@
     "default": "По умолчанию"
   },
   "team": {
+    "currentMemberName": "Текущее имя сотрудника: {name}",
     "title": "Команда",
     "colName": "Имя",
     "colRole": "Роль",

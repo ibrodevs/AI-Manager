@@ -2,6 +2,7 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { navigateAfterWorkspaceChange } from "@/lib/organization-navigation";
 import { Button, Input, PageHeader, Select } from "@all/ui";
 import type { MemberRole } from "@all/types";
@@ -215,9 +216,22 @@ const auditTitles: Record<string, string> = {
   "team.ownership_transferred": "Переданы права собственника",
 };
 
-function AuditItem({ event }: { event: OrgAudit }) {
+function currentMemberName(event: OrgAudit, members: OrgOptions["members"]) {
+  if (event.action !== "team.update" && event.action !== "team.role_changed") return;
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(event.entity)) return;
+  if (event.entityId && event.entityId !== event.entity) return;
+  const matches = members.filter(member => member.id === event.entity);
+  // Options cover only current members and can fall back to a sign-in email.
+  const name = matches.length === 1 ? matches[0]?.name.trim() : undefined;
+  return name && !name.includes("@") ? name : undefined;
+}
+
+function AuditItem({ event, members }: { event: OrgAudit; members: OrgOptions["members"] }) {
+  const t = useTranslations("team");
+  const name = currentMemberName(event, members);
   return <li className={panel}>
     <h2 className="text-sm font-medium">{auditTitles[event.action] ?? event.action}</h2>
+    {name && <p className="break-all text-sm">{t("currentMemberName", { name })}</p>}
     <p className={caption}>{[event.actorName, event.entity, event.entityId, event.createdAt?.replace("T", " ")].filter(Boolean).join(" · ")}</p>
     {(event.before != null || event.after != null || event.ip) && <details className="mt-2 text-xs">
       <summary className="cursor-pointer">Детали записи</summary>
@@ -246,7 +260,7 @@ export function TeamManager({ companyId, data, options, search, offset }: { comp
         <ul className="space-y-2">
           {data.view === "members" && data.page.results.map((person) => <MemberItem companyId={companyId} key={`${person.id}:${person.role}:${person.disabledAt ?? ""}`} person={person} options={options} />)}
           {data.view === "invitations" && data.page.results.map((item) => <InvitationItem companyId={companyId} key={item.id} item={item} />)}
-          {data.view === "audit" && data.page.results.map((event) => <AuditItem key={event.id} event={event} />)}
+          {data.view === "audit" && data.page.results.map((event) => <AuditItem key={event.id} event={event} members={options.members} />)}
         </ul>
         {data.page.count === 0 && <p className={caption}>Записей не найдено.</p>}
         <PageLinks path={path} group={data.view} page={data.page} search={search} offset={offset} />
