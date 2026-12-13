@@ -16,7 +16,8 @@ type Data = {
   services: { id: string; name: string; durationMin: number }[];
   tickets: Ticket[];
   waitlist: WaitlistEntry[];
-  branches: { id: string; name: string }[];
+  hours?: unknown;
+  branches: { id: string; name: string; hours?: unknown }[];
 };
 
 import { calendarClock } from "@/lib/calendar-clock";
@@ -26,11 +27,9 @@ function useCalendarClock() {
   return React.useMemo(() => ({ ...calendarClock(timezone), formatTime: (iso: string) => baseFormatTime(iso, timezone) }), [timezone]);
 }
 const STEP = 15;
-const DAY_START = 8;
 const subscribeHydration = () => () => {};
 const isClient = () => true;
 const isServer = () => false;
-const DAY_END = 21;
 const ROW_PX = 14; // высота 15-минутного слота
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -83,6 +82,7 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
   const shift = (days: number) => fromLocal(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + days));
   const shiftMonth = (months: number) => fromLocal(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + months, 1));
   const days = view !== "week" ? [day] : Array.from({ length: 7 }, (_, i) => shift(i - (wall.getUTCDay() + 6) % 7));
+  const hours = [data.hours, ...data.branches.filter(b => resources.some(r => r.branchId === b.id)).map(b => b.hours)];
   const columns = days.flatMap((d) => resources.map((r) => ({ day: d, resource: r })));
 
   const onMove = async (a: Appointment, resourceId: string, startsAt: number) => {
@@ -97,6 +97,7 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")}>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {legacyTickets && <Segmented label="Режим" value={mode} onChange={setMode} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon /> }]} />}
         {showClinic && <Link href="/app/clinic" className="whitespace-nowrap rounded px-2 py-1 text-xs underline">Талоны поликлиники</Link>}
         {mode === "appointments" && <>
@@ -107,9 +108,10 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
               <span><Button size="sm" variant="primary" icon={<Plus />} disabled>{t("newAppt")}</Button></span>
             </Tooltip>
           ) : (
-            <Button size="sm" variant="primary" icon={<Plus />} disabled={!hydrated} onClick={() => setDraft({ resourceId: bookable[0]!.id, startsAt: day + 10 * HOUR })}>{t("newAppt")}</Button>
+            <Button size="sm" variant="primary" icon={<Plus />} disabled={!hydrated} onClick={() => setDraft({ resourceId: bookable[0]!.id, startsAt: fromLocal(wall.getTime() + 10 * HOUR) })}>{t("newAppt")}</Button>
           )}
         </>}
+        </div>
       </PageHeader>
       {mode === "tickets" ? <TicketsMode tickets={data.tickets} waitlist={data.waitlist} /> : (
         <div className="flex min-h-0 flex-1">
@@ -141,8 +143,8 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
               <span className="text-[13px] font-medium">{new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(day))}</span>
             </div>
             <div className="flex flex-wrap gap-2 border-b border-line px-3 py-2 text-xs">
-              <label>Филиал календаря <select aria-label="Филиал календаря" value={branchFilter} onChange={(e)=>setBranchFilter(e.target.value)}><option value="">Все</option>{data.branches.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-              <label>Услуга календаря <select aria-label="Услуга календаря" value={serviceFilter} onChange={(e)=>setServiceFilter(e.target.value)}><option value="">Все</option>{data.services.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <label className="min-w-0">Филиал календаря <select className="max-w-full" aria-label="Филиал календаря" value={branchFilter} onChange={(e)=>setBranchFilter(e.target.value)}><option value="">Все</option>{data.branches.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <label className="min-w-0">Услуга календаря <select className="max-w-full" aria-label="Услуга календаря" value={serviceFilter} onChange={(e)=>setServiceFilter(e.target.value)}><option value="">Все</option>{data.services.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             </div>
             {resources.length === 0 ? (
               <p className="p-6 text-sm text-fg-muted">{t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}</p>
@@ -152,14 +154,14 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
               <DayBoard day={day} now={now} appointments={filtered} resources={data.resources} selectedId={selected?.id} onOpen={setSelected} canEdit={canEdit}
                 onChanged={(a) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }))} />
             ) : (
-              <Grid columns={columns} appointments={filtered} occupancy={data.appointments} now={now} multiDay={view === "week"}
+              <Grid columns={columns} selectedDay={day} hours={hours} appointments={filtered} occupancy={data.appointments} now={now} multiDay={view === "week"}
                 onSelect={(a) => { setResourceOpen(false); setEditing(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { if (!canEdit || !bookingResources.some((r) => r.id === resourceId)) return; setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} canEdit={canEdit} />
             )}
           </div>
 
           {/* Справа: панель записи */}
           {(selected || draft || resourceOpen) && (
-            <aside className="flex w-[340px] shrink-0 flex-col border-l border-line max-md:fixed max-md:inset-0 max-md:z-30 max-md:w-full max-md:bg-app">
+            <aside className="flex w-[340px] shrink-0 flex-col border-l border-line max-md:fixed max-md:inset-0 max-md:z-40 max-md:w-full max-md:overflow-y-auto max-md:bg-app">
               {resourceOpen ? (
                 <NewResource onClose={() => setResourceOpen(false)} onCreated={(resource) => { setData((d) => ({ ...d, resources: [...d.resources, resource] })); setResourceOpen(false); }} />
               ) : draft ? (
@@ -180,24 +182,82 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
   );
 }
 
-function Grid({ columns, appointments, occupancy, now, multiDay, onSelect, onSlot, onMove, selectedId, canEdit }: {
+
+const weekdayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+const minutesAt = (wall: Date) => wall.getUTCHours() * 60 + wall.getUTCMinutes();
+const timeLabel = (minutes: number) => String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+
+// These bounds describe the drawing only. Actual availability, breaks, exceptions
+// and permission to book stay with the server. Keep the usual office grid as a
+// minimum, but never clip an existing appointment after a schedule has changed.
+function visibleHours(dayKeys: Set<number>, hours: unknown[], appointments: Appointment[], clock: ReturnType<typeof calendarClock>) {
+  let first = 8 * 60;
+  let last = 21 * 60;
+  const parse = (raw: unknown) => {
+    const match = typeof raw === "string" && /^([01]\d|2[0-3]):([0-5]\d)$/.exec(raw);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+  };
+  for (const day of dayKeys) {
+    const key = weekdayKeys[clock.localDate(day).getUTCDay()]!;
+    for (const source of hours) {
+      if (!source || typeof source !== "object") continue;
+      const windows = (source as Record<string, unknown>)[key];
+      if (!Array.isArray(windows)) continue;
+      for (const span of windows) {
+        const start = parse(Array.isArray(span) ? span[0] : span?.start);
+        const end = parse(Array.isArray(span) ? span[1] : span?.end);
+        if (start < end) { first = Math.min(first, start); last = Math.max(last, end); }
+      }
+    }
+  }
+  for (const item of appointments) {
+    const start = Date.parse(item.startsAt), end = Date.parse(item.endsAt);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const day = clock.dayStart(start);
+    if (!dayKeys.has(day)) continue;
+    const minute = minutesAt(clock.localDate(start));
+    first = Math.min(first, minute);
+    last = Math.max(last, minute + STEP, clock.dayStart(end) === day ? minutesAt(clock.localDate(end)) : 24 * 60);
+  }
+  return { first: Math.floor(first / 60) * 60, last: Math.min(24, Math.ceil(last / 60)) * 60 };
+}
+
+function Grid({ columns, selectedDay, hours, appointments, occupancy, now, multiDay, onSelect, onSlot, onMove, selectedId, canEdit }: {
+  selectedDay: number; hours: unknown[];
   columns: { day: number; resource: Resource }[]; appointments: Appointment[]; occupancy: Appointment[]; now: number; multiDay: boolean; selectedId?: string; canEdit: boolean;
   onSelect: (a: Appointment) => void; onSlot: (resourceId: string, startsAt: number) => void; onMove: (a: Appointment, resourceId: string, startsAt: number) => void;
 }) {
-  const { dayStart, localDate, formatTime } = useCalendarClock();
+  const clock = useCalendarClock();
+  const { dayStart, localDate, fromLocal, formatTime } = clock;
   const t = useTranslations("calendar");
-  const slots = (DAY_END - DAY_START) * (60 / STEP);
+  const dayKeys = new Set(columns.map(c => c.day));
+  const { first, last } = visibleHours(dayKeys, hours, appointments, clock);
+  const slots = (last - first) / STEP;
+  const rowAt = (instant: number) => (minutesAt(localDate(instant)) - first) / STEP * ROW_PX;
+  // Resolve each wall time once per date, not once per resource. A missing
+  // spring-forward quarter is not a valid click or drop destination.
+  const times = new Map<number, (number | null)[]>();
+  for (const day of dayKeys) {
+    const midnight = localDate(day);
+    midnight.setUTCHours(0, 0, 0, 0);
+    times.set(day, Array.from({ length: slots }, (_, i) => {
+      const wall = midnight.getTime() + (first + i * STEP) * MIN;
+      const instant = fromLocal(wall);
+      return localDate(instant).getTime() === wall ? instant : null;
+    }));
+  }
   const [drag, setDrag] = React.useState<{ id: string; resourceId: string; day: number; slot: number } | null>(null);
   const scroller = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    const h = localDate(now).getUTCHours();
-    scroller.current?.scrollTo({ top: Math.max(0, (h - DAY_START - 1) * 4 * ROW_PX) });
-  }, [now, localDate]);
-  const slotTime = (day: number, slot: number) => day + (DAY_START * 60 + slot * STEP) * MIN;
   const colW = multiDay ? 120 : 180;
+  const selectedColumn = columns.findIndex(c => c.day === selectedDay);
+  React.useEffect(() => {
+    const current = Date.now();
+    const offset = dayStart(current) === selectedDay ? minutesAt(localDate(current)) - first - 60 : 0;
+    scroller.current?.scrollTo({ top: Math.max(0, offset / STEP * ROW_PX), left: Math.max(0, selectedColumn) * colW });
+  }, [selectedDay, selectedColumn, first, colW, dayStart, localDate]);
 
   return (
-    <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto">
+    <div ref={scroller} className="relative min-h-0 flex-1 scroll-pl-12 scroll-pt-10 overflow-auto">
       <div className="grid" style={{ gridTemplateColumns: `48px repeat(${columns.length}, minmax(${colW}px, 1fr))` }}>
         {/* Шапка ресурсов */}
         <div className="sticky left-0 top-0 z-20 h-10 border-b border-r border-line bg-subtle" />
@@ -209,15 +269,16 @@ function Grid({ columns, appointments, occupancy, now, multiDay, onSelect, onSlo
         ))}
         {/* Шкала времени */}
         <div className="sticky left-0 z-10 border-r border-line bg-app">
-          {Array.from({ length: DAY_END - DAY_START }, (_, i) => (
+          {Array.from({ length: (last - first) / 60 }, (_, i) => (
             <div key={i} className="relative border-b border-line text-right" style={{ height: ROW_PX * 4 }}>
-              <span className="absolute -top-2 right-1.5 text-[10px] tabular-nums text-fg-faint">{i ? `${DAY_START + i}:00` : ""}</span>
+              <span className={cn("absolute right-1.5 text-[10px] tabular-nums text-fg-faint", i ? "-top-2" : "top-0")}>{timeLabel(first + i * 60)}</span>
             </div>
           ))}
         </div>
         {columns.map((c) => {
           const colAppts = appointments.filter((a) => a.resourceId === c.resource.id && dayStart(new Date(a.startsAt).getTime()) === c.day);
-          const nowOffset = dayStart(now) === c.day ? Math.round(((Math.floor(now / MIN) * MIN - c.day) / MIN - DAY_START * 60) / STEP * ROW_PX) : -1;
+          const nowOffset = dayStart(now) === c.day ? rowAt(now) : -1;
+          const starts = times.get(c.day)!;
           return (
             <div key={`${c.day}_${c.resource.id}`} className="relative border-r border-line" style={{ height: slots * ROW_PX }}
               onDragOver={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); const slot = Math.max(0, Math.min(slots - 1, Math.floor((e.clientY - r.top) / ROW_PX))); setDrag((d) => d && { ...d, resourceId: c.resource.id, day: c.day, slot }); }}
@@ -229,15 +290,17 @@ function Grid({ columns, appointments, occupancy, now, multiDay, onSelect, onSlo
                 const grab = Number(e.dataTransfer.getData("text/offset") || 0);
                 const slot = Math.max(0, Math.floor((e.clientY - r.top - grab) / ROW_PX));
                 setDrag(null);
-                if (a) onMove(a, c.resource.id, slotTime(c.day, slot));
+                const instant = starts[slot];
+                if (a && instant != null) onMove(a, c.resource.id, instant);
               }}>
               {/* Слоты: свободные подсвечиваются при наведении, клик — новая запись */}
               {Array.from({ length: slots }, (_, s) => {
-                const tStart = slotTime(c.day, s);
+                const tStart = starts[s];
+                if (tStart == null) return <div key={s} className="bg-subtle" style={{ height: ROW_PX }} />;
                 const busy = occupancy.some((a) => a.resourceId === c.resource.id && new Date(a.startsAt).getTime() < tStart + STEP * MIN && new Date(a.endsAt).getTime() > tStart);
                 const past = tStart + STEP * MIN < now;
                 return (
-                  <button key={s} type="button" disabled={!canEdit || clinicResource(c.resource) || busy || past} aria-label={`${c.resource.name} ${formatTime(new Date(tStart).toISOString())}`}
+                  <button key={s} type="button" disabled={!canEdit || clinicResource(c.resource) || busy || past} aria-label={`${c.resource.name} ${timeLabel(first + s * STEP)}`}
                     onClick={() => onSlot(c.resource.id, tStart)}
                     className={cn("block w-full", s % 4 === 3 ? "border-b border-line" : "border-b border-line/40", !busy && !past && "hover:bg-success-bg", past && "bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,var(--bg-hover)_4px,var(--bg-hover)_5px)]")}
                     style={{ height: ROW_PX }} />
@@ -246,10 +309,12 @@ function Grid({ columns, appointments, occupancy, now, multiDay, onSelect, onSlo
               {drag && drag.resourceId === c.resource.id && drag.day === c.day && (
                 <div className="pointer-events-none absolute inset-x-1 rounded-[6px] border border-dashed border-fg-muted" style={{ top: drag.slot * ROW_PX, height: 4 * ROW_PX }} />
               )}
-              {nowOffset >= 0 && <div className="pointer-events-none absolute inset-x-0 z-[5] h-px bg-danger" style={{ top: nowOffset }}><span className="absolute -left-1 -top-1 size-2 rounded-full bg-danger" /></div>}
+              {nowOffset >= 0 && nowOffset < slots * ROW_PX && <div className="pointer-events-none absolute inset-x-0 z-[5] h-px bg-danger" style={{ top: nowOffset }}><span className="absolute -left-1 -top-1 size-2 rounded-full bg-danger" /></div>}
               {colAppts.map((a) => {
-                const top = ((new Date(a.startsAt).getTime() - c.day) / MIN - DAY_START * 60) / STEP * ROW_PX;
-                const h = Math.min(slots * ROW_PX - top - 2, Math.max(ROW_PX * 2, (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / MIN / STEP * ROW_PX - 2));
+                const top = rowAt(Date.parse(a.startsAt));
+                const end = Date.parse(a.endsAt);
+                const bottom = dayStart(end) === c.day ? rowAt(end) : slots * ROW_PX;
+                const h = Math.min(slots * ROW_PX - top, Math.max(ROW_PX * 2, bottom - top - 2));
                 const blocked = a.status === "blocked";
                 return (
                   <button key={a.id} type="button" draggable={canEdit && !clinicResource(c.resource) && !blocked && ["held", "booked"].includes(a.status)}
@@ -292,7 +357,7 @@ function MonthView({ day, appointments, onPick }: { day: number; appointments: A
       const t=fromLocal(Date.UTC(y,m,n));
       const items=appointments.filter(a=>dayStart(Date.parse(a.startsAt))===t);
       return <button key={n} type="button" className="min-h-12 rounded border border-line bg-subtle p-1 text-left text-xs hover:bg-input" onClick={()=>onPick(t)}>
-        <strong>{n}</strong>{!!items.length && <div className="text-fg-muted">Записей: {items.length}</div>}
+        <strong>{n}</strong>{!!items.length && <div className="text-fg-muted"><span className="max-sm:sr-only">Записей: </span>{items.length}</div>}
       </button>;
     })}
   </div>;
