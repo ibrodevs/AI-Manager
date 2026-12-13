@@ -11,6 +11,7 @@ async function exportJournal(page: Page) {
   const chunks: Buffer[] = [];
   for await (const part of stream) chunks.push(part);
   const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  expect(Object.keys(payload).sort()).toEqual(["maxRecords","records"]);
   expect(payload.maxRecords).toBe(1000);
   return payload.records;
 }
@@ -82,9 +83,15 @@ test("stage 4 phone: real journal and private audio for a synthetic missed call"
   await direction.selectOption("inbound");
   await expect(page.getByText(/Чтобы учесть изменения/)).toBeVisible();
   expect(await exportJournal(page)).toEqual([]);
+  const historyExport=page.getByRole("region",{name:"Выгрузка звонков"});
+  await expect(historyExport).toContainText("В JSON нет записей");
+  await expect(historyExport.getByRole("button",{name:"Скачать следующую часть"})).toHaveCount(0);
   await find.click();
   await expect(open).toBeVisible();
+  await expect(historyExport.getByRole("status")).toHaveCount(0);
   const records=await exportJournal(page);
+  await expect(historyExport).toContainText("Это последняя часть.");
+  await expect(historyExport.getByRole("button",{name:"Скачать следующую часть"})).toHaveCount(0);
   expect(records).toEqual([expect.objectContaining({caller:"+12025550126",direction:"inbound",
     disposition:"missed",rating:-1,flags:["Срочно","Проверка"]})]);
 

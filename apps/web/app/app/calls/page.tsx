@@ -15,7 +15,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
   if (isDjango) {
     const [journal, branches, company] = await Promise.all([phoneJournal(),getBranches(s),getCompany(s)]);
     if (!journal.ok) return <section className="p-4"><h1>Звонки</h1><p role="alert">{journal.error}</p></section>;
-    return <PhoneWorkspace initial={journal.data} open={sp.open} branches={branches.map((b)=>({id:b.id,name:b.name}))} owner={s.member.role==="owner"} zone={company.timezone}/>;
+    return <PhoneWorkspace key={`${s.companyId}:${s.userId}:${s.member.role}`} companyId={s.companyId} initial={journal.data} open={sp.open} branches={branches.map((b)=>({id:b.id,name:b.name}))} owner={s.member.role==="owner"} zone={company.timezone}/>;
   }
   const [calls, branches, numbers, company] = await Promise.all([listCalls(s), getBranches(s), getNumbers(s), getCompany(s)]);
   return (

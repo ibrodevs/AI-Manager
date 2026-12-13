@@ -1,5 +1,8 @@
 "use server";
 
+import { getSession } from "@/lib/auth";
+import { exportCursor, readPhoneExport } from "@/lib/phone-export";
+import { phoneFilterKeys } from "@/components/communications/phone-types";
 import { DjangoError, djangoFetch } from "@/lib/django";
 import type { PhoneDetails, PhoneFilters, PhoneList, PhonePolicyList, PhoneRow } from "@/components/communications/phone-types";
 
@@ -13,7 +16,7 @@ function write(method:string,data:object={}){return{method,body:JSON.stringify(d
 // Share the applied selection, but never paginate the file or forward unrelated parameters.
 function journalFilters(filters: PhoneFilters) {
   const params=new URLSearchParams();
-  for(const key of ["search","direction","disposition","branchId"] as const){
+  for(const key of phoneFilterKeys){
     const value=filters[key];
     if(value)params.set(key,value);
   }
@@ -41,9 +44,26 @@ export async function phonePolicies(){return result(()=>djangoFetch<PhonePolicyL
 export async function savePhonePolicy(id:string,data:{pool:string;mode:string;operatorId?:number|null;maxQueue:number;assetRef:string}){
   return result(()=>djangoFetch<{configured:boolean;externalVerified:boolean}>(base+"/policies/"+valid(id)+"/",write("PUT",data)));
 }
-export async function exportPhone(filters:PhoneFilters){
-  return result(()=>{
-    const query=journalFilters(filters).toString();
-    return djangoFetch<{records:PhoneRow[];maxRecords:number}>(base+"/calls/export/"+(query?"?"+query:""));
-  });
+export async function exportPhone(companyId: string, filters: PhoneFilters, cursor?: string) {
+  const invalid = { ok: false, reason: cursor === undefined ? "unsupported" : "stale" } as const;
+  if (cursor !== undefined && !exportCursor.safeParse(cursor).success) return invalid;
+  try {
+    // A different tab may have changed the selected company since the page was rendered.
+    const session = await getSession();
+    if (!session || session.companyId !== companyId || session.member.role !== "owner") {
+      return { ok: false, reason: "denied" } as const;
+    }
+    const query = journalFilters(filters);
+    query.set("paged", "1");
+    if (cursor) query.set("cursor", cursor);
+    const data = await djangoFetch<unknown>(base + "/calls/export/?" + query, { companyId });
+    const part = readPhoneExport(data, cursor);
+    return part ? { ok: true as const, ...part } : invalid;
+  } catch (error) {
+    if (error instanceof DjangoError) {
+      if (error.status === 400) return invalid;
+      if ([401, 403, 404].includes(error.status)) return { ok: false, reason: "denied" } as const;
+    }
+    return { ok: false, reason: "unavailable" } as const;
+  }
 }
