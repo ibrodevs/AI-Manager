@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions: {contents: read}
 env:
   # Exact matching source for both browser jobs. Only update in the paired FE PR.
-  STAGE7_BACKEND_REF: a86ae40fa067f09d7b00bd40b38b9ac0466b99f0
+  STAGE7_BACKEND_REF: 084262691bba36816fa4a5d75d1e6adb030b4743
 jobs:
   django:
     # Independent disposable databases. The suite does not change application authentication limits.
@@ -131,6 +131,10 @@ jobs:
           elif [ "$E2E_SUITE" = platform ]; then
             pnpm --filter @all/web exec playwright test 'stage5-.*[.]spec[.]ts$' --workers=2
           else
+            # The sync recovery scenario uses one fixed synthetic mapping in this disposable database only.
+            export SYNTHETIC_SYNC_E2E=1
+            export SYNC_FIXTURE_DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager
+            export SYNC_FIXTURE_DIR="$GITHUB_WORKSPACE/.backend"
             pnpm --filter @all/web exec playwright test '/(django|stage[234]-[^/]+)[.]spec[.]ts$' --workers=2
           fi
       # Playwright error-context files can contain a synthetic enrollment secret.
