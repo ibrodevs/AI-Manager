@@ -144,7 +144,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-24.04, brands: 'chrome'}
-          - {os: ubuntu-24.04, brands: 'edge'}
+          - {os: windows-2025, brands: 'edge'}
           - {os: ubuntu-24.04, brands: 'firefox'}
           - {os: macos-15, brands: 'safari'}
     runs-on: ${{ matrix.os }}
@@ -181,6 +181,7 @@ jobs:
         name: Enable Apple's native Safari driver in this disposable public runner
         run: sudo /usr/bin/safaridriver --enable
       - name: Exercise seven public routes and six real demo roles in each named native browser
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -189,12 +190,34 @@ jobs:
           pnpm --filter @all/web exec next start -H 127.0.0.1 -p 3000 >/tmp/native-web.log 2>&1 & web=$!
           trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
           for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8000/health/ >/dev/null && curl -fsS "$STAGE7_LOCAL_WEB/" >/dev/null && break; sleep 1; done
-          if [ "${{ matrix.brands }}" = edge ]; then
-            # An installed, attested Microsoft Edge on a fresh standard Linux runner; no default Chromium substitution.
-            STAGE7_EDGE_HEADED=1 xvfb-run -a node scripts/stage7-native-browsers.mjs edge
-          else
-            node scripts/stage7-native-browsers.mjs ${{ matrix.brands }}
-          fi
+          node scripts/stage7-native-browsers.mjs ${{ matrix.brands }}
           if [ "${{ matrix.brands }}" = chrome ]; then
             STAGE7_CHROME_BIN="$(command -v google-chrome)" node scripts/stage7-lcp.mjs
           fi
+      - name: Verify genuine Microsoft Edge on its native Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $api = $null
+          $web = $null
+          try {
+            $next = (node -e "console.log(require('node:module').createRequire(require('node:path').resolve('apps/web/package.json')).resolve('next/dist/bin/next'))").Trim()
+            if (-not (Test-Path -LiteralPath $next)) { throw 'Exact Next.js CLI was not installed.' }
+            $api = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList @('.backend/manage.py','runserver','--noreload','127.0.0.1:8000') -NoNewWindow -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/native-api.out" -RedirectStandardError "$env:RUNNER_TEMP/native-api.err"
+            $web = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList @(('"' + $next + '"'),'start','-H','127.0.0.1','-p','3000') -WorkingDirectory (Resolve-Path 'apps/web').Path -NoNewWindow -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/native-web.out" -RedirectStandardError "$env:RUNNER_TEMP/native-web.err"
+            $ready = $false
+            for ($i=0; $i -lt 75; $i++) {
+              if ($web.HasExited -or $api.HasExited) { throw 'An isolated synthetic test service exited.' }
+              try {
+                $a = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/health/' -TimeoutSec 3
+                $w = Invoke-WebRequest -Uri 'http://127.0.0.1:3000/' -TimeoutSec 3
+                if ($a.StatusCode -eq 200 -and $w.StatusCode -eq 200) { $ready = $true; break }
+              } catch { Start-Sleep -Milliseconds 750 }
+            }
+            if (-not $ready) { throw 'The isolated loopback candidate is unavailable.' }
+            node scripts/stage7-native-browsers.mjs edge
+            if ($LASTEXITCODE -ne 0) { throw 'The native Windows Edge verification failed.' }
+          } finally {
+            foreach ($proc in @($web,$api)) { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue } }
+          }

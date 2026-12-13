@@ -14,6 +14,24 @@ const EDGE_HEADED = process.env.STAGE7_EDGE_HEADED === "1";
 const versionNumber = value => String(value).match(/\b\d+\.\d+\.\d+\.\d+\b/)?.[0];
 const triplet = value => versionNumber(value)?.split(".").slice(0, 3).join(".");
 const versionText = (command, args = ["--version"]) => execFileSync(command, args, { encoding: "utf8", timeout: 10000 }).trim().split(/\r?\n/, 1)[0];
+const WINDOWS = process.platform === "win32";
+function windowsEdge(){
+  const path = [process.env["ProgramFiles(x86)"],process.env.ProgramFiles]
+    .filter(Boolean).map(root=>join(root,"Microsoft","Edge","Application","msedge.exe")).find(existsSync);
+  assert(path,"Microsoft Edge Stable is missing from the Windows Program Files locations");
+  // Read the trusted runner's installed PE metadata; a GUI exe may not support stdout --version.
+  // No remote signature/revocation lookup is needed for this local metadata check.
+  const ps = "$ErrorActionPreference='Stop'; $v=(Get-Item -LiteralPath $env:STAGE7_EDGE_FILE).VersionInfo;"+
+    " [PSCustomObject]@{name=$v.ProductName;vendor=$v.CompanyName;version=$v.ProductVersion}|ConvertTo-Json -Compress";
+  const meta=JSON.parse(execFileSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",ps],{
+    encoding:"utf8",timeout:12000,windowsHide:true,env:{...process.env,STAGE7_EDGE_FILE:path},
+  }).trim().replace(/^\uFEFF/,""));
+  assert(/^Microsoft Edge$/i.test(String(meta.name).trim()),"Installed Windows executable does not identify as Microsoft Edge");
+  assert(/^Microsoft Corporation$/i.test(String(meta.vendor).trim()),"Installed Windows executable does not identify Microsoft Corporation");
+  const version=versionNumber(meta.version);
+  assert(version,"Could not attest Windows Edge ProductVersion");
+  return {path,product:"Microsoft Edge "+version};
+}
 async function assertUnused(port) {
   const probe = createServer();
   await new Promise((resolve, reject) => {
@@ -24,7 +42,7 @@ async function assertUnused(port) {
 }
 const options={
   chrome:{binary:"chromedriver",dir:"CHROMEWEBDRIVER",caps:{browserName:"chrome","goog:chromeOptions":{args:["--headless=new","--disable-dev-shm-usage","--no-first-run"],mobileEmulation:{deviceMetrics:{width:360,height:800,pixelRatio:1,mobile:true,touch:true}}}},names:["chrome"]},
-  edge:{binary:"msedgedriver",dir:"EDGEWEBDRIVER",caps:{browserName:"MicrosoftEdge","ms:edgeOptions":{args:[...(EDGE_HEADED ? [] : ["--headless=new"]),"--disable-dev-shm-usage","--no-first-run","--no-default-browser-check","--disable-background-networking","--disable-sync"],mobileEmulation:{deviceMetrics:{width:360,height:800,pixelRatio:1,mobile:true,touch:true}}}},names:["msedge","microsoftedge"]},
+  edge:{binary:WINDOWS?"msedgedriver.exe":"msedgedriver",dir:"EDGEWEBDRIVER",caps:{browserName:"MicrosoftEdge","ms:edgeOptions":{args:[...(EDGE_HEADED ? [] : ["--headless=new"]),"--disable-dev-shm-usage","--no-first-run","--no-default-browser-check","--disable-background-networking","--disable-sync"],mobileEmulation:{deviceMetrics:{width:360,height:800,pixelRatio:1,mobile:true,touch:true}}}},names:["msedge","microsoftedge"]},
   firefox:{binary:"geckodriver",dir:"GECKOWEBDRIVER",caps:{browserName:"firefox","moz:firefoxOptions":{args:["-headless"]}},names:["firefox"]},
   safari:{binary:"/usr/bin/safaridriver",caps:{browserName:"safari"},names:["safari"]},
 };
@@ -52,6 +70,27 @@ async function checkRoutes(navigate,evaluate,mobile){
   }
   return rows;
 }
+async function edgeDocumentIdentity(){
+  const hints=navigator.userAgentData;
+  const full=await hints?.getHighEntropyValues(["fullVersionList"]).catch(()=>null);
+  return {
+    ua:navigator.userAgent,
+    brands:hints?.brands?.map(item=>item.brand)||[],
+    full:full?.fullVersionList?.find(item=>item.brand==="Microsoft Edge")?.version||null,
+  };
+}
+function attestEdgeRuntime(installedProduct,documentIdentity,reportedVersions=[]){
+  const installed=versionNumber(installedProduct);
+  const match=String(documentIdentity.ua).match(/\bEdg\/(\d+\.\d+\.\d+\.\d+)/);
+  assert(installed,"Could not attest the installed Edge version");
+  assert(match||documentIdentity.brands?.includes("Microsoft Edge"),"The running browser does not attest Microsoft Edge");
+  // Edge can reduce Edg/ in the UA to its major version. The Edge-specific full
+  // hint/version is authoritative; do not equate Chrome's CDP engine build with Edge.
+  if(documentIdentity.full)assert.equal(documentIdentity.full,installed,"Runtime Edge brand version differs from the installed product");
+  else assert([match?.[1],...reportedVersions].some(value=>versionNumber(value)===installed),
+    "No full branded Edge runtime version matches the installed product");
+  return installed;
+}
 async function edgeFallback(exe,binaryProduct,driverProduct){
   const { chromium } = requireWeb("@playwright/test");
   const launchOptions={
@@ -63,20 +102,17 @@ async function edgeFallback(exe,binaryProduct,driverProduct){
     const context=await browser.newContext({viewport:{width:360,height:800},screen:{width:360,height:800},deviceScaleFactor:1,isMobile:true,hasTouch:true,serviceWorkers:"block"});
     const cdp=await browser.newBrowserCDPSession();
     const detail=await cdp.send("Browser.getVersion");
-    const browserVersion=browser.version();
-    assert(versionNumber(binaryProduct),"Could not attest installed Edge release");
-    assert.equal(versionNumber(browserVersion),versionNumber(binaryProduct),"Playwright browser version differs from installed Microsoft Edge");
-    assert.equal(versionNumber(detail.product),versionNumber(binaryProduct),"CDP version differs from installed Microsoft Edge");
-    assert(/\bEdg\//.test(detail.userAgent),"The launched browser does not present the installed Edge brand");
+    assert(/\bEdg\//.test(detail.userAgent),"The launched CDP session does not present the installed Edge brand");
     await context.route("**/*",async route=>{
       if(new URL(route.request().url()).origin===base.origin)await route.continue();
       else await route.abort();
     });
     const page=await context.newPage();
     const rows=await checkRoutes(url=>page.goto(url,{waitUntil:"load",timeout:45000}),script=>page.evaluate("(()=>{"+script+"})()"),true);
-    const product=await page.evaluate(()=>({ua:navigator.userAgent,brands:navigator.userAgentData?.brands?.map(x=>x.brand)||[]}));
-    assert(/\bEdg\//.test(product.ua)||product.brands.includes("Microsoft Edge"),"The document does not attest Microsoft Edge");
-    console.log("NATIVE_BROWSER "+JSON.stringify({binaryProduct,driverProduct,product:"MicrosoftEdge",version:browserVersion,
+    const identity=await page.evaluate(edgeDocumentIdentity);
+    const brandedCDP=/^(?:Edg|MicrosoftEdge)\//i.test(detail.product)?detail.product:null;
+    const browserVersion=attestEdgeRuntime(binaryProduct,identity,[brandedCDP]);
+    console.log("NATIVE_BROWSER "+JSON.stringify({binaryProduct,driverProduct,product:"MicrosoftEdge",version:browserVersion,engineProduct:detail.product,
       platform:process.platform,mode:"360 CSS-pixel mobile emulation in branded desktop browser",
       automation:"playwright-msedge-cdp (W3C startup failure; no failed page assertion was bypassed)",routes:rows}));
   }finally{await browser.close();}
@@ -92,6 +128,12 @@ for (const key of process.argv.slice(2)){
   if (key === "safari") {
     const app="/Applications/Safari.app/Contents/MacOS/Safari";assert(existsSync(app),"Apple Safari.app missing");
     binaryProduct="Safari.app "+versionText("/usr/bin/defaults",["read","/Applications/Safari.app/Contents/Info","CFBundleShortVersionString"]);
+  } else if (key === "edge" && WINDOWS) {
+    const installed = windowsEdge();
+    exe=installed.path;
+    binaryProduct=installed.product;
+    o.caps["ms:edgeOptions"].binary=exe;
+    o.caps["ms:edgeOptions"].args=o.caps["ms:edgeOptions"].args.filter(arg=>arg!=="--disable-dev-shm-usage");
   } else {
     const command = {chrome:"google-chrome",edge:"microsoft-edge",firefox:"firefox"}[key];
     exe=execFileSync("which",[command],{encoding:"utf8"}).trim();
@@ -100,7 +142,8 @@ for (const key of process.argv.slice(2)){
     assert(attest.test(binaryProduct),"Installed binary is not "+key);
     o.caps[{chrome:"goog:chromeOptions",edge:"ms:edgeOptions",firefox:"moz:firefoxOptions"}[key]].binary=exe;
   }
-  const maybe=o.dir&&process.env[o.dir]?join(process.env[o.dir],o.binary):"";
+  const driverLocation=o.dir?process.env[o.dir]:null;
+  const maybe=driverLocation?(WINDOWS&&/\.exe$/i.test(driverLocation)?driverLocation:join(driverLocation,o.binary)):"";
   const bin=maybe&&existsSync(maybe)?maybe:o.binary;
   const driverProduct=versionText(bin);
   const driverMark={chrome:/^ChromeDriver\b/i,edge:/^(?:MSEdgeDriver|Microsoft Edge WebDriver)\b/i,firefox:/^geckodriver\b/i,safari:/Safari/i}[key];
@@ -146,12 +189,17 @@ for (const key of process.argv.slice(2)){
       const b=String(s.capabilities.browserName).toLowerCase();
       assert(o.names.includes(b),"Driver did not attest expected product: "+b);
       assert(s.capabilities.browserVersion,"Driver omitted the browser version");
-      if(key==="edge")assert.equal(triplet(s.capabilities.browserVersion),triplet(binaryProduct),"Session Edge version is not the installed version");
+      if(key==="edge"&&WINDOWS)assert(/^windows$/i.test(s.capabilities.platformName),"Expected a native Windows Edge session");
       const sess="/session/"+sid;
       const evaluate=script=>call("POST",sess+"/execute/sync",{script,args:[]});
       if(key==="safari"||key==="firefox")await call("POST",sess+"/window/rect",{x:0,y:0,width:940,height:890});
       const rows=await checkRoutes(url=>call("POST",sess+"/url",{url}),evaluate,key==="chrome"||key==="edge");
-      console.log("NATIVE_BROWSER "+JSON.stringify({binaryProduct,driverProduct,product:s.capabilities.browserName,version:s.capabilities.browserVersion,platform:s.capabilities.platformName,mode:key==="chrome"||key==="edge"?"360 CSS-pixel mobile emulation in branded desktop browser":"native desktop window",automation:"w3c-webdriver",routes:rows}));
+      let browserVersion=s.capabilities.browserVersion;
+      if(key==="edge"){
+        const identity=await evaluate("return ("+edgeDocumentIdentity.toString()+")();");
+        browserVersion=attestEdgeRuntime(binaryProduct,identity,[s.capabilities.browserVersion]);
+      }
+      console.log("NATIVE_BROWSER "+JSON.stringify({binaryProduct,driverProduct,product:s.capabilities.browserName,version:browserVersion,platform:s.capabilities.platformName,mode:key==="chrome"||key==="edge"?"360 CSS-pixel mobile emulation in branded desktop browser":"native desktop window",automation:"w3c-webdriver",routes:rows}));
     }
   }finally{
     if(sid)await call("DELETE","/session/"+sid,undefined,6000).catch(()=>{});
