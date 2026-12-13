@@ -119,6 +119,15 @@ export function AppShell(props: ShellProps) {
     { href: "/app/settings", key: "settings", icon: Settings },
   ].filter((n) => !props.hidden.includes(n.key));
 
+  // Split the already permission-filtered list once, keeping the mobile order.
+  const mobilePrimary = [
+    nav.find((n) => n.key === "overview"),
+    nav.find((n) => n.key === "leads"),
+    nav.find((n) => n.key === "contacts"),
+    nav.find((n) => n.key === "inbox") ?? nav.find((n) => n.key === "assistant"),
+  ].filter((item) => item !== undefined);
+  const mobileMore = nav.filter((item) => !mobilePrimary.includes(item));
+
   const isActive = (href: string) => (href === "/app" ? pathname === "/app" : pathname.startsWith(href));
   const current = nav.find((n) => isActive(n.href));
   const unread = notifications.filter((n) => !n.readAt).length;
@@ -271,11 +280,11 @@ export function AppShell(props: ShellProps) {
 
       {/* Мобильная нижняя навигация */}
       <nav aria-label="Нижняя навигация" className="fixed inset-x-0 bottom-0 z-30 flex h-14 items-stretch border-t border-line bg-elevated md:hidden">
-        {[nav.find((n) => n.key === "overview"), nav.find((n) => n.key === "leads"), nav.find((n) => n.key === "contacts"), nav.find((n) => n.key === "inbox") ?? nav.find((n) => n.key === "assistant")].filter(Boolean).map((item) => {
-          const Icon = item!.icon;
+        {mobilePrimary.map((item) => {
+          const Icon = item.icon;
           return (
-            <Link key={item!.key} href={item!.phase1b ? "#" : item!.href} className={cn("flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]", isActive(item!.href) ? "text-fg" : "text-fg-muted", item!.phase1b && "opacity-45")}>
-              <Icon className="size-5" />{t(`nav.${item!.key}`)}
+            <Link key={item.key} href={item.phase1b ? "#" : item.href} className={cn("flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]", isActive(item.href) ? "text-fg" : "text-fg-muted", item.phase1b && "opacity-45")}>
+              <Icon className="size-5" />{t(`nav.${item.key}`)}
             </Link>
           );
         })}
@@ -286,7 +295,7 @@ export function AppShell(props: ShellProps) {
           <MenuContent>
             {props.django && <MenuItem onSelect={() => router.push("/workspaces")}>{t("nav.myCompanies")}</MenuItem>}
             {props.django && <MenuItem onSelect={() => router.push("/app/account")}>{t("nav.myAccount")}</MenuItem>}
-            {nav.filter((n) => !["overview", "leads", "contacts", props.hidden.includes("inbox") ? "assistant" : "inbox", "calendar"].includes(n.key)).map((n) => (
+            {mobileMore.map((n) => (
               <MenuItem key={n.key} onSelect={() => router.push(n.href)}>{t(`nav.${n.key}`)}</MenuItem>
             ))}
           </MenuContent>

@@ -50,7 +50,7 @@ export function BusinessWizard({ step, initial, history }: { step:number; initia
   const [pending,start] = useTransition();
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
-  const [topics,setTopics] = useState(initial.assistant?.configuration.stopTopics.join("\n") ?? "");
+  const [topics,setTopics] = useState(initial.assistant?.configuration.stopTopics?.join("\n") ?? "");
   useEffect(() => { setWizard(initial); }, [initial]);
   const company = wizard.company;
   const assistant = wizard.assistant?.configuration;
@@ -146,7 +146,7 @@ export function BusinessWizard({ step, initial, history }: { step:number; initia
             <FormField label="Основной язык">{id=><Select id={id} name="primaryLanguage" defaultValue={assistant?.primaryLanguage ?? "ru"}>{entry(LANGUAGES)}</Select>}</FormField>
             <FormField label="Голос">{id=><Select id={id} name="voice" defaultValue={assistant?.voice ?? "unset"}>{entry({unset:"Не настроен",neutral:"Нейтральный",warm:"Тёплый",low:"Низкий",bright:"Звонкий"})}</Select>}</FormField>
             <FormField label="Тон общения">{id=><Select id={id} name="tone" defaultValue={assistant?.tone ?? "neutral"}>{entry({formal:"Формальный",friendly:"Дружелюбный",neutral:"Нейтральный"})}</Select>}</FormField>
-            <fieldset className="space-x-3 text-sm"><legend>Дополнительные языки</legend>{Object.entries(LANGUAGES).map(([code,label])=><label key={code}><input type="checkbox" name="additionalLanguages" value={code} defaultChecked={assistant?.additionalLanguages.includes(code)}/> {label}</label>)}</fieldset>
+            <fieldset className="space-x-3 text-sm"><legend>Дополнительные языки</legend>{Object.entries(LANGUAGES).map(([code,label])=><label key={code}><input type="checkbox" name="additionalLanguages" value={code} defaultChecked={assistant?.additionalLanguages?.includes(code)}/> {label}</label>)}</fieldset>
           </div>
           <Area name="greeting" label="Приветствие" value={assistant?.greeting} />
           <Area name="answerStyle" label="Стиль ответов" value={assistant?.answerStyle} />

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AlertOctagon, AlertTriangle, Clock, PhoneMissed, HelpCircle, PlugZap, CircleDashed } from "lucide-react";
 import { Kpi, Panel, PageHeader, Pill, Button, Menu, MenuContent, MenuItem, MenuTrigger, cn, toast, EmptyState } from "@all/ui";
+import type { OwnerSetup } from "./owner-setup";
 import type { OverviewData } from "@/lib/data/repo";
 import { updateLead, markCallback } from "@/lib/actions";
 import { useRealtime } from "@/lib/use-realtime";
@@ -16,7 +17,30 @@ type Data = OverviewData;
 const ICON = { complaint: AlertOctagon, urgent: AlertTriangle, sla: Clock, missed: PhoneMissed, unanswered: HelpCircle, integration: PlugZap } as const;
 const TONE = { complaint: "text-danger", urgent: "text-danger", sla: "text-warning", missed: "text-warning", unanswered: "text-fg-muted", integration: "text-warning" } as const;
 
-export function Overview({ data, members, integrationCount, me, mvp = false, canKb = true, canBilling = true }: { data: Data; members: { userId: string; name: string }[]; integrationCount: number; me: string; mvp?: boolean; canKb?: boolean; canBilling?: boolean }) {
+function OwnerProgress({ setup }: { setup: OwnerSetup }) {
+  const t = useTranslations("overview.owner");
+  const { onboarding, state } = setup;
+  return (
+    <section aria-label={t("title")} className="grid shrink-0 gap-3 rounded-[var(--radius-panel)] border border-line p-3 text-[13px] sm:grid-cols-2">
+      <div className="grid min-w-0 content-start gap-1.5">
+        <h2 className="font-medium">{t("title")}</h2>
+        {onboarding ? <>
+          <span className="tabular-nums">{t("step", { percent: onboarding.progress, step: onboarding.currentStep })}</span>
+          <progress className="h-2 w-full" aria-label={t("title")} value={onboarding.progress} max={100} />
+          <Link className="w-fit underline" href={`/onboarding/${onboarding.currentStep}`}>{t("wizard")}</Link>
+        </> : <span className="text-fg-muted">{t("unavailable")}</span>}
+      </div>
+      <div className="grid min-w-0 content-start gap-1.5">
+        <h2 className="font-medium">{t("moderation")}</h2>
+        <span>{state ? t(`states.${state}`) : t("unavailable")}</span>
+        <p className="text-xs text-fg-muted">{t("separate")}</p>
+        <Link className="w-fit underline" href="/app/moderation">{t("review")}</Link>
+      </div>
+    </section>
+  );
+}
+
+export function Overview({ data, ownerSetup, members, integrationCount, me, mvp = false, canKb = true, canBilling = true }: { data: Data; ownerSetup?: OwnerSetup; members: { userId: string; name: string }[]; integrationCount: number; me: string; mvp?: boolean; canKb?: boolean; canBilling?: boolean }) {
   const t = useTranslations("overview");
   const tm = useTranslations("mvp");
   const te = useTranslations("enums");
@@ -37,6 +61,7 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")} meta={formatDateTime(new Date().toISOString())} />
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
+        {ownerSetup && <OwnerProgress setup={ownerSetup} />}
         {/* Ряд из 6 KPI */}
         <div className="grid shrink-0 grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
           <Kpi label={t("kpiCalls")} value={k.callsToday} delta={`${delta >= 0 ? "+" : ""}${delta}`} deltaTone={delta >= 0 ? "up" : "down"} spark={k.callsSpark} href="/app/calls?view=today" />
@@ -51,9 +76,9 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
           {canKb && <Kpi label={t("kpiKb")} value={`${k.kbIndex}%`} hint={t("unanswered", { count: k.unanswered })} href="/app/knowledge" />}
         </div>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[3fr_2fr]">
+        <div className="grid flex-none grid-cols-1 gap-3 lg:min-h-[26rem] lg:flex-1 lg:grid-cols-[3fr_2fr]">
           {/* Требует внимания */}
-          <Panel title={t("attention")} aside={<span className="text-xs tabular-nums text-fg-faint">{items.length}</span>} bodyClassName="overflow-auto">
+          <Panel className="max-lg:max-h-96 max-lg:min-h-52" title={t("attention")} aside={<span className="text-xs tabular-nums text-fg-faint">{items.length}</span>} bodyClassName="overflow-auto">
             {data.firstWeek ? (
               <div className="flex flex-col gap-3 p-4">
                 <p className="text-[13px] text-fg-muted">{t("firstWeek")}</p>
@@ -107,7 +132,7 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
             )}
           </Panel>
 
-          <div className="flex min-h-0 flex-col gap-3">
+          <div className="flex min-h-0 flex-col gap-3 max-lg:min-h-[26rem]">
             <Panel title={t("byHour")} aside={<span className="flex items-center gap-3 text-xs text-fg-muted"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-fg-secondary" />{t("todayLegend")}</span><span className="flex items-center gap-1"><span className="w-3 border-t border-dashed border-fg-faint" />{t("yesterdayLegend")}</span></span>}>
               <HourChart today={data.hours.today} yesterday={data.hours.yesterday} />
             </Panel>

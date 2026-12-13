@@ -34,3 +34,26 @@ test("stage 3: 360px search button has a spoken name and opens the command palet
   await page.keyboard.press("Escape");
   await expect(contacts).toBeFocused();
 });
+
+test.describe("mobile calendar navigation", () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+
+  test("stage 3: tap More from Contacts to open the calendar without a duplicate link", async ({ page }) => {
+    await stage3SignIn(page, "OTHER");
+    await page.goto("/app/contacts");
+    await expect(page.getByRole("heading", { name: "Контакты", exact: true })).toBeVisible();
+    const bottom = page.getByRole("navigation", { name: "Нижняя навигация" });
+    await expect(bottom.getByRole("link")).toHaveText(["Обзор", "Заявки", "Контакты", "Чаты"]);
+    await bottom.getByRole("button", { name: "Ещё", exact: true }).tap();
+    const calendar = page.getByRole("menuitem", { name: "Календарь", exact: true });
+    await expect(calendar).toHaveCount(1);
+    await calendar.tap();
+    await expect(page).toHaveURL(/\/app\/calendar$/);
+    await expect(page.getByRole("heading", { name: "Календарь", exact: true })).toBeVisible();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(bottom).toBeHidden();
+    const sidebar = page.getByRole("navigation", { name: "Основная навигация" });
+    await expect(sidebar.getByRole("link", { name: "Календарь", exact: true })).toHaveAttribute("aria-current", "page");
+  });
+});
