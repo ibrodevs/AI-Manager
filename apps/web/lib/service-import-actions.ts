@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions";
 import { djangoFetch, DjangoError } from "@/lib/django";
 import { isDjango } from "@/lib/env";
 import {
-  csvColumns, mapping, preview, token, importJob, importList, invalidInput, conflict,
+  csvColumns, xlsxColumns, serviceFile, mapping, preview, token, importJob, importList, invalidInput, conflict,
   type ImportError, type Outcome, type ImportJob, type ServicePreview,
 } from "./service-import";
 
@@ -39,20 +39,23 @@ async function within<T>(scope: string, work: (companyId: string) => Promise<Out
   } catch (e) { return error(e, fallback); }
 }
 
-async function upload(data: FormData, step: "headers" | "preview" | "confirm"): Promise<Outcome<FormData>> {
+type Upload = { body: FormData; kind: "csv" | "xlsx" };
+async function upload(data: FormData, step: "headers" | "preview" | "confirm"): Promise<Outcome<Upload>> {
   if (!(data instanceof FormData)) return fail("invalid");
   const file = data.get("file");
-  if (!(file instanceof File) || !file.size || file.size > 160_003 || file.name.length > 160 || !/\.csv$/i.test(file.name)) {
-    return fail("unsupported_file");
+  if (!(file instanceof File)) return fail("unsupported_file");
+  const kind = serviceFile(file);
+  if (!kind.ok) return kind;
+  if (kind.data === "csv") {
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      if (!text.trim() || Array.from(text).length > 40_000) return fail("invalid_csv");
+    } catch { return fail("invalid_csv"); }
   }
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-    if (!text.trim() || Array.from(text).length > 40_000) return fail("invalid_csv");
-  } catch { return fail("invalid_csv"); }
 
   const body = new FormData();
   body.set("file", file);
-  if (step === "headers") return { ok: true, data: body };
+  if (step === "headers") return { ok: true, data: { body, kind: kind.data } };
   const id = z.uuid().safeParse(data.get("requestId"));
   const columns = mapping.safeParse({ name: data.get("name"), price: data.get("price"), duration: data.get("duration") ?? "" });
   if (!id.success || !columns.success) return fail("invalid_mapping");
@@ -64,14 +67,19 @@ async function upload(data: FormData, step: "headers" | "preview" | "confirm"): 
     body.set("confirm", "true");
     body.set("previewToken", signed.data);
   }
-  return { ok: true, data: body };
+  return { ok: true, data: { body, kind: kind.data } };
 }
 
 export async function readServiceColumns(scope: string, data: FormData) {
   return within<string[]>(scope, async companyId => {
     const input = await upload(data, "headers");
     if (!input.ok) return input;
-    const source = await djangoFetch("/business/knowledge/documents/preview/", { method: "POST", body: input.data, companyId });
+    if (input.data.kind === "xlsx") {
+      const source = await djangoFetch(root + "columns/", { method: "POST", body: input.data.body, companyId });
+      const labels = xlsxColumns.safeParse(source);
+      return labels.success ? { ok: true, data: labels.data } : fail("invalid_xlsx");
+    }
+    const source = await djangoFetch("/business/knowledge/documents/preview/", { method: "POST", body: input.data.body, companyId });
     const columns = csvColumns.safeParse(source);
     return columns.success ? { ok: true, data: columns.data } : fail("invalid_csv");
   });
@@ -81,7 +89,7 @@ export async function previewServices(scope: string, data: FormData) {
   return within<ServicePreview>(scope, async companyId => {
     const input = await upload(data, "preview");
     if (!input.ok) return input;
-    const verified = preview.safeParse(await djangoFetch(root + "preview/", { method: "POST", body: input.data, companyId }));
+    const verified = preview.safeParse(await djangoFetch(root + "preview/", { method: "POST", body: input.data.body, companyId }));
     return verified.success ? { ok: true, data: verified.data } : fail("unavailable");
   });
 }
@@ -90,7 +98,7 @@ export async function confirmServices(scope: string, data: FormData) {
   return within<ImportJob>(scope, async companyId => {
     const input = await upload(data, "confirm");
     if (!input.ok) return input;
-    const job = importJob.safeParse(await djangoFetch(root, { method: "POST", body: input.data, companyId }));
+    const job = importJob.safeParse(await djangoFetch(root, { method: "POST", body: input.data.body, companyId }));
     return job.success ? { ok: true, data: job.data } : fail("uncertain");
   }, "uncertain");
 }

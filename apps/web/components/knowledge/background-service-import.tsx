@@ -6,7 +6,7 @@ import { Button, Field, Input, Select } from "@all/ui";
 import {
   cancelServiceImport, checkServiceImport, confirmServices, listServiceImports, previewServices, readServiceColumns,
 } from "@/lib/service-import-actions";
-import { mapping, type Mapping, type ImportError, type ImportJob, type ServicePreview } from "@/lib/service-import";
+import { mapping, serviceFile, type Mapping, type ImportError, type ImportJob, type ServicePreview } from "@/lib/service-import";
 
 const empty: Mapping = { name: "", price: "", duration: "" };
 const btn = "h-auto min-h-10 max-w-full whitespace-normal py-1";
@@ -46,7 +46,13 @@ export function BackgroundServiceImport({ scope }: { scope: string }) {
   function reset(clear: boolean) {
     invalidate();
     if (clear && input.current) input.current.value = "";
-    setReady(!clear && !!input.current?.files?.length);
+    const file = input.current?.files?.[0];
+    const accepted = file && serviceFile(file);
+    if (accepted && !accepted.ok) {
+      if (input.current) input.current.value = "";
+      setError(accepted.reason);
+    }
+    setReady(!!accepted?.ok);
     setFields(empty);
     setColumns([]);
     setConfirmCancel("");
@@ -99,7 +105,9 @@ export function BackgroundServiceImport({ scope }: { scope: string }) {
         return;
       }
       const file = input.current?.files?.[0];
-      if (!file || !/\.csv$/i.test(file.name) || !file.size || file.size > 160_003) return fail("unsupported_file");
+      if (!file) return fail("unsupported_file");
+      const accepted = serviceFile(file);
+      if (!accepted.ok) return fail(accepted.reason);
       const data = new FormData();
       data.set("file", file);
       if (step === "headers") {
@@ -148,8 +156,9 @@ export function BackgroundServiceImport({ scope }: { scope: string }) {
       <div className="mt-3 grid min-w-0 grid-cols-1 gap-3">
         <p>{t("intro")}</p>
         <p className="text-xs text-fg-muted">{t("requirements")}</p>
+        <p className="text-xs text-fg-muted">{t("workbook")}</p>
         <Field label={t("file")} htmlFor={id + "-file"}>
-          <Input id={id + "-file"} ref={input} accept=".csv,text/csv" type="file" className="max-w-full min-w-0"
+          <Input id={id + "-file"} ref={input} accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" type="file" className="max-w-full min-w-0"
             disabled={busy || !jobs} onChange={() => reset(false)} />
         </Field>
         {columns.length === 0 ? <Button className={btn} type="button" disabled={!ready || busy}

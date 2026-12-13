@@ -8,6 +8,21 @@ export const csvColumns = z.object({
 }).transform(({ rows }) => rows[0]!.map(label => label.trim().slice(0, 100)))
   .refine(labels => labels.filter(Boolean).length >= 2);
 
+// Never try to decode a workbook as text or send it to the generic document reader.
+export const xlsxColumns = z.strictObject({
+  columns: z.array(z.string().trim().min(1).max(2000)).min(2).max(40),
+  count: z.number().int().min(2).max(40),
+}).refine(row => row.count === row.columns.length)
+  .transform(row => row.columns.map(label => label.slice(0, 100)));
+
+export function serviceFile(file: Pick<File, "name" | "size">): Outcome<"csv" | "xlsx"> {
+  if (!file.size || file.name.length > 160) return { ok: false, reason: "unsupported_file" };
+  if (/\.xlsx$/i.test(file.name)) return file.size <= 1_048_576
+    ? { ok: true, data: "xlsx" } : { ok: false, reason: "xlsx_limit" };
+  if (/\.csv$/i.test(file.name) && file.size <= 160_003) return { ok: true, data: "csv" };
+  return { ok: false, reason: "unsupported_file" };
+}
+
 const column = z.string().regex(/^(?:[0-9]|[123][0-9])$/);
 export const mapping = z.strictObject({
   name: column, price: column, duration: z.union([column, z.literal("")]),
@@ -44,8 +59,8 @@ export const importJob = z.strictObject({
 });
 export type ImportJob = z.infer<typeof importJob>;
 export const importList = z.strictObject({ items: z.array(importJob).max(10) });
-export const invalidInput = z.enum(["unsupported_file", "invalid_csv", "invalid_mapping", "invalid_row", "duplicate_row", "invalid"]);
+export const invalidInput = z.enum(["unsupported_file", "invalid_xlsx", "invalid_csv", "invalid_mapping", "invalid_row", "duplicate_row", "invalid"]);
 export const conflict = z.enum(["duplicate_name", "catalogue_limit", "import_limit", "service_import_conflict", "already_imported"]);
 export type ImportError = z.infer<typeof invalidInput> | z.infer<typeof conflict> | "service_preview_expired" |
-  "session" | "denied" | "missing" | "rate" | "unavailable" | "uncertain" | "cancelUnknown";
+  "xlsx_limit" | "session" | "denied" | "missing" | "rate" | "unavailable" | "uncertain" | "cancelUnknown";
 export type Outcome<T> = { ok: true; data: T } | { ok: false; reason: ImportError };

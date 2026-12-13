@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { csvColumns, mapping, preview, importJob, importList, invalidInput, conflict } from "@/lib/service-import";
+import { csvColumns, xlsxColumns, serviceFile, mapping, preview, importJob, importList, invalidInput, conflict } from "@/lib/service-import";
 import ru from "@/messages/ru.json";
 import ky from "@/messages/ky.json";
 
@@ -62,5 +62,23 @@ it("renders a localized reason for each confirmed error, including expiry before
   }
   for (const reason of [...Object.values(terminal).flat(), ...invalidInput.options, ...conflict.options, "service_preview_expired"]) {
     for (const locale of [ru, ky]) expect(locale.serviceImport.reason).toHaveProperty(reason);
+  }
+});
+
+it("enforces the per-file XLSX cap before transfer without increasing the shared upload budget", () => {
+  expect(serviceFile({ name: "prices.XLSX", size: 1_048_576 })).toEqual({ ok: true, data: "xlsx" });
+  expect(serviceFile({ name: "prices.xlsx", size: 1_048_577 })).toEqual({ ok: false, reason: "xlsx_limit" });
+  expect(serviceFile({ name: "prices.csv", size: 160_003 })).toEqual({ ok: true, data: "csv" });
+  for (const name of ["prices.csv", "prices.xlsm", "prices.xls", "prices.xlsx.zip"]) {
+    expect(serviceFile({ name, size: 160_004 }).ok).toBe(false);
+  }
+  for (const locale of [ru, ky]) expect(locale.serviceImport.reason.xlsx_limit).toContain("1 МиБ");
+});
+
+it("accepts only a dedicated ordinal header projection for an XLSX, not worksheet content", () => {
+  const result = { columns: [" Price ", "Service", "Price"], count: 3 };
+  expect(xlsxColumns.parse(result)).toEqual(["Price", "Service", "Price"]);
+  for (const item of [{ count: 2 }, { text: "private" }, { rows: [["private"]] }, { columns: ["A", "B", " "] }]) {
+    expect(xlsxColumns.safeParse({ ...result, ...item }).success).toBe(false);
   }
 });

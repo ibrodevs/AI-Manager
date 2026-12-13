@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { stage3SignIn } from "./stage3-fixture";
+import { serviceWorkbook } from "./service-workbook";
 
 test("Django: author edits questionnaire and publishes only allowed knowledge", async ({page,context,request})=>{
   await stage3SignIn(page,"KNOWLEDGE");
@@ -151,9 +152,9 @@ test("Django: background service imports require a mapped preview and distinct c
   await page.goto("/app/knowledge/library");
   const main = page.getByRole("main");
   await expect(main).toHaveCount(1);
-  const panel = main.getByRole("region", { name: "Импорт услуг из CSV в фоне" });
+  const panel = main.getByRole("region", { name: "Фоновый импорт услуг из CSV и XLSX" });
   const source = "\uFEFFМинуты;Цена;Услуга;Примечание\n75;12,50;CSV Синтетика;НЕ_ПОКАЗЫВАТЬ_001\n;0;CSV Бесплатно;\n";
-  const file = panel.getByLabel("CSV с новыми услугами");
+  const file = panel.getByLabel("Файл с новыми услугами");
   const name = panel.getByLabel("Столбец с названием услуги");
   const price = panel.getByLabel("Столбец с ценой");
   const duration = panel.getByLabel("Минуты (необязательно)");
@@ -161,12 +162,12 @@ test("Django: background service imports require a mapped preview and distinct c
   const submit = panel.getByRole("button", { name: "Отправить импорт в очередь" });
   const readColumns = async (text: string) => {
     await file.setInputFiles({ name: "new-services.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
-    await panel.getByRole("button", { name: "Прочитать заголовки CSV" }).click();
+    await panel.getByRole("button", { name: "Прочитать заголовки таблицы" }).click();
     await name.selectOption("2");
     await price.selectOption("1");
     await duration.selectOption("0");
   };
-  const toggle = panel.getByRole("button", { name: "Импорт услуг из CSV в фоне" });
+  const toggle = panel.getByRole("button", { name: "Фоновый импорт услуг из CSV и XLSX" });
   for (const width of [1440, 360]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(main).toHaveCount(1);
@@ -232,9 +233,61 @@ test("Django: background service imports require a mapped preview and distinct c
   expect(await list()).toHaveLength(1);
   expect(await services()).toEqual(created);
   await compact();
+
+  await test.step("Only a checked, visible, values-only XLSX is eligible for confirmation", async () => {
+    const choose = (buffer: Buffer) => file.setInputFiles({ name: "services.xlsx", buffer,
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const read = panel.getByRole("button", { name: "Прочитать заголовки таблицы" });
+    let uploads = 0;
+    const observe = (req: import("@playwright/test").Request) => { if (req.headers()["next-action"]) uploads++; };
+    page.on("request", observe);
+    await choose(Buffer.alloc(1_048_577));
+    await expect(panel.getByRole("alert")).toContainText("больше 1 МиБ");
+    await expect(read).toBeDisabled();
+    expect(uploads).toBe(0);
+    page.off("request", observe);
+
+    for (const kind of ["formula", "hidden"] as const) {
+      await choose(serviceWorkbook(kind));
+      await read.click();
+      await expect(panel.getByRole("alert")).toContainText("Эта книга XLSX не подходит");
+      await expect(name).toHaveCount(0);
+      await expect(submit).toHaveCount(0);
+    }
+    await choose(serviceWorkbook("plain"));
+    await read.click();
+    await expect(panel).not.toContainText("XLSX Мастерская");
+    await expect(price.getByRole("option", { name: "1. Цена" })).toHaveCount(1);
+    await name.selectOption("2");
+    await price.selectOption("0");
+    await duration.selectOption("1");
+    await check.click();
+    await expect(review).toContainText("XLSX Мастерская");
+    await expect(review).toContainText("23,45 KGS");
+    await expect(review).toContainText("30 мин");
+    await expect(submit).toBeDisabled();
+    await compact();
+    expect(await list()).toHaveLength(1);
+    expect(await services()).toEqual(created);
+    await consent.check();
+    await submit.click();
+    const latest = panel.getByRole("article").first();
+    await expect(latest.getByRole("heading")).toHaveText("Импорт в очереди");
+    await expect(async () => {
+      await latest.getByRole("button", { name: "Проверить статус импорта" }).click();
+      await expect(latest.getByRole("heading")).toHaveText("Услуги добавлены", { timeout: 1300 });
+    }).toPass({ timeout: 30000, intervals: [500, 1000, 2000] });
+    const all = await services();
+    expect(all).toHaveLength(created.length + 1);
+    expect(all.find(x => x.name === "XLSX Мастерская")).toMatchObject({ priceMin: 2345, durationMin: 30 });
+    expect(await list()).toHaveLength(2);
+    expect(await live()).toEqual(published);
+  });
+
   await context.addCookies([{ url: new URL(page.url()).origin, name: "locale", value: "ky" }]);
   await page.reload();
-  await page.getByRole("button", { name: "Кызматтарды CSV файлынан фондо импорттоо" }).click();
-  await expect(page.getByRole("heading", { name: "Кызматтар кошулду" })).toBeVisible();
+  await page.getByRole("button", { name: "Кызматтарды CSV жана XLSX файлдарынан фондо импорттоо" }).click();
+  await expect(page.getByRole("heading", { name: "Кызматтар кошулду" })).toHaveCount(2);
+  await expect(page.getByText(/XLSX файлы 1 МиБдан/)).toBeVisible();
   await compact();
 });
