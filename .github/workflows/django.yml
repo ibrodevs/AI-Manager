@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions: {contents: read}
 env:
   # Exact matching source for both browser jobs. Only update in the paired FE PR.
-  STAGE7_BACKEND_REF: e0b90b354edc4046263315538dde05ea2757984d
+  STAGE7_BACKEND_REF: 22c131befc93a1073d3e8f6f99cb8d1607d00793
 jobs:
   django:
     # Independent disposable databases. The suite does not change application authentication limits.
@@ -143,7 +143,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, brands: 'chrome edge firefox'}
+          - {os: ubuntu-24.04, brands: 'chrome'}
+          - {os: ubuntu-24.04, brands: 'edge'}
+          - {os: ubuntu-24.04, brands: 'firefox'}
           - {os: macos-15, brands: 'safari'}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -187,7 +189,12 @@ jobs:
           pnpm --filter @all/web exec next start -H 127.0.0.1 -p 3000 >/tmp/native-web.log 2>&1 & web=$!
           trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
           for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8000/health/ >/dev/null && curl -fsS "$STAGE7_LOCAL_WEB/" >/dev/null && break; sleep 1; done
-          node scripts/stage7-native-browsers.mjs ${{ matrix.brands }}
-          if [ "${{ runner.os }}" = Linux ]; then
+          if [ "${{ matrix.brands }}" = edge ]; then
+            # An installed, attested Microsoft Edge on a fresh standard Linux runner; no default Chromium substitution.
+            STAGE7_EDGE_HEADED=1 xvfb-run -a node scripts/stage7-native-browsers.mjs edge
+          else
+            node scripts/stage7-native-browsers.mjs ${{ matrix.brands }}
+          fi
+          if [ "${{ matrix.brands }}" = chrome ]; then
             STAGE7_CHROME_BIN="$(command -v google-chrome)" node scripts/stage7-lcp.mjs
           fi
