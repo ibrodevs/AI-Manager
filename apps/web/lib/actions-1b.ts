@@ -11,6 +11,7 @@ import { book, move, offerNext, releaseTicket, SlotTaken } from "./data/mock/boo
 
 import { djangoAction, djangoFetch, DjangoError } from "./django";
 import { revalidatePath } from "next/cache";
+import type { BookingExpected } from "./business-calendar-types";
 
 // Серверные действия фазы 1б: чаты и календарь. Входы валидируются zod, права — как в RLS.
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
@@ -219,7 +220,7 @@ export async function createCalendarResource(input: z.input<typeof resourceSchem
 // The calendar applies the server's returned record and listens for
 // appointment.changed. Invalidating the entire shared layout here can replace
 // an open panel with unrelated dashboard data immediately after a mutation.
-async function djangoAppointment(command: "createAppointment" | "updateAppointment" | "moveAppointment" | "setAppointmentStatus", args: unknown[]) {
+async function djangoAppointment(command: "createAppointment" | "updateAppointment" | "moveAppointment", args: unknown[]) {
   return run(() => djangoFetch<Appointment>(`/commands/${command}/`, {
     method: "POST", body: JSON.stringify({ args }),
   }));
@@ -296,8 +297,23 @@ export async function moveAppointment(id: string, patch: { resourceId?: string; 
   });
 }
 
-export async function setAppointmentStatus(id: string, status: Appointment["status"]) {
-  if (isDjango) return djangoAppointment("setAppointmentStatus", [id, status]);
+type StatusResult = Result<Appointment> | { ok: false; reason: "booking_changed" | "unsupported" };
+export async function setAppointmentStatus(id: string, status: Appointment["status"], expected: BookingExpected): Promise<StatusResult> {
+  if (isDjango) {
+    // An older command ignores extra arguments. Keep the decision together
+    // as the second argument so unsupported servers reject it, never replay.
+    try {
+      const data = await djangoFetch<Appointment>("/commands/setAppointmentStatus/", {
+        method: "POST", body: JSON.stringify({ args: [id, { status, expected }] }),
+      });
+      return { ok: true, data };
+    } catch (e) {
+      if (e instanceof DjangoError && e.status === 409 && e.code === "booking_changed") return { ok: false, reason: "booking_changed" };
+      // Old choice validation can echo the submitted object in detail.
+      if (e instanceof DjangoError && e.status === 400 && e.code === "invalid_choice") return { ok: false, reason: "unsupported" };
+      return { ok: false, error: e instanceof DjangoError ? e.message : "Не удалось связаться с сервером. Повторите попытку." };
+    }
+  }
   return run(async () => {
     await appointmentEditor();
     const a = db.appointments.find((x) => x.id === id);

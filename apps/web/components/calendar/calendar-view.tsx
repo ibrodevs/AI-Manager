@@ -8,7 +8,13 @@ import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pi
 import type { Appointment, Resource, Ticket, WaitlistEntry } from "@all/types";
 import { addToWaitlist, cancelTicket, createAppointment, createCalendarResource, moveAppointment, updateAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
 import { useRealtime } from "@/lib/use-realtime";
+import { reviewedBooking } from "@/lib/schedule-read";
 import { formatPhone, formatTime as baseFormatTime } from "@/lib/format";
+
+type StatusControls = {
+  statusBusy: boolean;
+  onStatus: (row: Appointment, status: Appointment["status"], notify?: boolean) => void;
+};
 
 type Data = {
   resources: Resource[];
@@ -61,6 +67,8 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
   const [hidden, setHidden] = React.useState<Set<string>>(new Set());
   const [selected, setSelected] = React.useState<Appointment | null>(null);
   const [editing, setEditing] = React.useState(false);
+  const [reviewId, setReviewId] = React.useState<string>();
+  const [statusBusy, startStatus] = React.useTransition();
   const [draft, setDraft] = React.useState<{ resourceId: string; startsAt: number } | null>(null);
   const [resourceOpen, setResourceOpen] = React.useState(false);
   const [now, setNow] = React.useState(() => Date.now());
@@ -88,6 +96,31 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
   const days = view !== "week" ? [day] : Array.from({ length: 7 }, (_, i) => shift(i - (wall.getUTCDay() + 6) % 7));
   const hours = [data.hours, ...data.branches.filter(b => resources.some(r => r.branchId === b.id)).map(b => b.hours)];
   const columns = days.flatMap((d) => resources.map((r) => ({ day: d, resource: r })));
+
+  // Resolve all read-only details from the same row, including its resource.
+  // Keep an already-open edit draft independent of the refreshed grid.
+  const current = selected && data.appointments.find(row => row.id === selected.id);
+  const details = !editing && !draft && !resourceOpen && current;
+  const review = reviewId && <p role="alert" className="shrink-0 bg-danger-bg px-3 py-2 text-xs text-danger">{t("reviewChanged")}</p>;
+  const onStatus: StatusControls["onStatus"] = (row, status, notify) => {
+    if (statusBusy || !canEdit || !bookingResources.some(r => r.id === row.resourceId)) return;
+    setReviewId(undefined);
+    startStatus(async () => {
+      const result = await setAppointmentStatus(row.id, status, reviewedBooking(row));
+      if (!result.ok) {
+        if ("error" in result) toast.error(result.error);
+        else if (result.reason === "booking_changed") {
+          setReviewId(row.id);
+          router.refresh(); // Re-read the current grid, never repeat the decision.
+        } else toast.error(t("reviewUnavailable"));
+        return;
+      }
+      const updated = result.data!;
+      setData(d => ({ ...d, appointments: d.appointments.map(x => x.id === updated.id ? updated : x).filter(x => x.status !== "cancelled") }));
+      if (updated.status === "cancelled") setSelected(s => s?.id === updated.id ? null : s);
+      if (notify) toast(t(`status.${updated.status}`));
+    });
+  };
 
   const onMove = async (a: Appointment, resourceId: string, startsAt: number) => {
     if (!canEdit || !bookingResources.some((r) => r.id === a.resourceId) || !bookingResources.some((r) => r.id === resourceId)) return;
@@ -150,13 +183,14 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
               <label className="min-w-0">Филиал календаря <select className="max-w-full" aria-label="Филиал календаря" value={branchFilter} onChange={(e)=>setBranchFilter(e.target.value)}><option value="">Все</option>{data.branches.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
               <label className="min-w-0">Услуга календаря <select className="max-w-full" aria-label="Услуга календаря" value={serviceFilter} onChange={(e)=>setServiceFilter(e.target.value)}><option value="">Все</option>{data.services.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             </div>
+            {(!details || details.id !== reviewId) && review}
             {resources.length === 0 ? (
               <p className="p-6 text-sm text-fg-muted">{t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}</p>
             ) : view === "month" ? (
               <MonthView day={day} appointments={filtered} onPick={(next)=>{setDay(next);setView("day");}} />
             ) : view === "board" ? (
               <DayBoard day={day} now={now} appointments={filtered} resources={data.resources} selectedId={selected?.id} onOpen={setSelected} canEdit={canEdit}
-                onChanged={(a) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }))} />
+                onStatus={onStatus} statusBusy={statusBusy} />
             ) : (
               <Grid columns={columns} selectedDay={day} hours={hours} appointments={filtered} occupancy={data.appointments} now={now} multiDay={view === "week"}
                 onSelect={(a) => { setResourceOpen(false); setEditing(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { if (!canEdit || !bookingResources.some((r) => r.id === resourceId)) return; setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} canEdit={canEdit} />
@@ -164,8 +198,9 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
           </div>
 
           {/* Справа: панель записи */}
-          {(selected || draft || resourceOpen) && (
+          {(details || (editing && selected) || draft || resourceOpen) && (
             <aside className="flex w-[340px] shrink-0 flex-col border-l border-line max-md:fixed max-md:inset-0 max-md:z-40 max-md:w-full max-md:overflow-y-auto max-md:bg-app">
+              {details && details.id === reviewId && review}
               {resourceOpen ? (
                 <NewResource onClose={() => setResourceOpen(false)} onCreated={(resource) => { setData((d) => ({ ...d, resources: [...d.resources, resource] })); setResourceOpen(false); }} />
               ) : draft ? (
@@ -174,9 +209,10 @@ function CalendarContent({ data: initial, canManageResources, canEdit, legacyTic
               ) : selected && editing ? (
                 <NewAppointment key={`edit_${selected.id}`} draft={{ resourceId: selected.resourceId, startsAt: Date.parse(selected.startsAt) }} existing={selected} resources={bookingResources} services={data.services} onClose={() => setEditing(false)}
                   onCreated={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => x.id === a.id ? a : x) })); setSelected(a); setEditing(false); }} />
-              ) : selected ? (
-                <AppointmentPanel key={selected.id} a={data.appointments.find((x) => x.id === selected.id) ?? selected} resource={data.resources.find((r) => r.id === selected.resourceId)} onClose={() => setSelected(null)} canEdit={canEdit && bookingResources.some((r) => r.id === selected.resourceId)} onEdit={() => setEditing(true)}
-                  onChanged={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") })); if (a.status === "cancelled") setSelected(null); }} />
+              ) : details ? (
+                <AppointmentPanel key={details.id} a={details} resource={data.resources.find(r => r.id === details.resourceId)}
+                  onClose={() => { setSelected(null); setReviewId(undefined); }} canEdit={canEdit && bookingResources.some(r => r.id === details.resourceId)}
+                  onEdit={() => { setSelected(details); setEditing(true); }} onStatus={onStatus} statusBusy={statusBusy} />
               ) : null}
             </aside>
           )}
@@ -370,7 +406,7 @@ function MonthView({ day, appointments, onPick }: { day: number; appointments: A
 type DayCol = "upcoming" | "soon" | "done" | "no_show";
 
 /** Доска дня для ресепшена: кто скоро придёт, кто пришёл, кто не пришёл — отметка одним кликом или перетаскиванием */
-function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onChanged, canEdit }: { day: number; now: number; appointments: Appointment[]; resources: Resource[]; selectedId?: string; onOpen: (a: Appointment) => void; onChanged: (a: Appointment) => void; canEdit: boolean }) {
+function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onStatus, statusBusy, canEdit }: StatusControls & { day: number; now: number; appointments: Appointment[]; resources: Resource[]; selectedId?: string; onOpen: (a: Appointment) => void; canEdit: boolean }) {
   const { dayStart, formatTime } = useCalendarClock();
   const t = useTranslations("calendar");
   const items = appointments.filter((a) => dayStart(new Date(a.startsAt).getTime()) === day && a.status !== "blocked" && a.status !== "cancelled")
@@ -383,13 +419,7 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
     { key: "done", label: t("boardCols.done"), tone: "success" },
     { key: "no_show", label: t("boardCols.no_show"), tone: "danger", hint: t("boardHints.no_show") },
   ];
-  const set = async (a: Appointment, status: Appointment["status"]) => {
-    if (!canEdit || clinicResource(resources.find((item) => item.id === a.resourceId))) return;
-    const r = await setAppointmentStatus(a.id, status);
-    if (!r.ok) { toast.error(r.error); return; }
-    onChanged(r.data!);
-    toast(t(`status.${status}`));
-  };
+  const set = (a: Appointment, status: Appointment["status"]) => onStatus(a, status, true);
   return (
     <KanbanBoard columns={columns} items={items} getId={(a) => a.id} getColumn={colOf} activeId={selectedId} onOpen={onOpen} storageKey="calendar:board"
       isUrgent={(a) => a.status === "booked" && new Date(a.startsAt).getTime() < now - 10 * MIN}
@@ -407,11 +437,11 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
             <p className="mt-0.5 truncate text-[13px]">{a.serviceName}</p>
             <p className="truncate text-xs text-fg-muted">{a.contactName}</p>
             {canEdit && !clinicResource(resources.find((item) => item.id === a.resourceId)) && a.status === "booked" && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
+              <fieldset disabled={statusBusy} className="mt-1.5 flex flex-wrap gap-1">
                 <CardAction primary onClick={() => set(a, "done")}><Check />{t("markDone")}</CardAction>
                 <CardAction onClick={() => set(a, "no_show")}><UserX />{t("markNoShow")}</CardAction>
                 {a.contactPhone && <CardAction onClick={() => { window.location.href = `tel:${a.contactPhone}`; }}><Phone /></CardAction>}
-              </div>
+              </fieldset>
             )}
           </>
         );
@@ -543,18 +573,18 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
   );
 }
 
-function AppointmentPanel({ a, resource, onClose, onChanged, onEdit, canEdit }: { a: Appointment; resource?: Resource; onClose: () => void; onChanged: (a: Appointment) => void; onEdit: () => void; canEdit: boolean }) {
+function AppointmentPanel({ a, resource, onClose, onStatus, statusBusy, onEdit, canEdit }: StatusControls & { a: Appointment; resource?: Resource; onClose: () => void; onEdit: () => void; canEdit: boolean }) {
   const { formatTime, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const tc = useTranslations("common");
-  const set = async (status: Appointment["status"]) => { const r = await setAppointmentStatus(a.id, status); if (r.ok) onChanged(r.data!); else toast.error(r.error); };
+  const set = (status: Appointment["status"]) => onStatus(a, status);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
         <h2 className="truncate text-[13px] font-medium">{a.status === "blocked" ? t("blocked") : a.serviceName}</h2>
         <button onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
       </div>
-      <div className="flex flex-col gap-3 p-3">
+      <fieldset disabled={statusBusy} className="flex min-w-0 flex-col gap-3 p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <Pill tone={STATUS_TONE[a.status]}>{t(`status.${a.status}`)}</Pill>
           {a.createdByAi && <Pill tone="neutral"><Bot className="mr-0.5 inline size-3" />{t("createdByAi")}</Pill>}
@@ -578,7 +608,7 @@ function AppointmentPanel({ a, resource, onClose, onChanged, onEdit, canEdit }: 
         {canEdit && a.status === "held" && <Button size="sm" variant="danger" onClick={() => set("cancelled")}>{t("cancel")}</Button>}
         {canEdit && a.status === "blocked" && <Button size="sm" variant="danger" className="w-fit" onClick={() => set("cancelled")}>Снять блокировку</Button>}
         {canEdit && <p className="text-[11px] text-fg-faint">{t("dragHint")}</p>}
-      </div>
+      </fieldset>
     </div>
   );
 }

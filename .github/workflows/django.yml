@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions: {contents: read}
 env:
   # Exact matching source for both browser jobs. Only update in the paired FE PR.
-  STAGE7_BACKEND_REF: 84887bb1c056502af15c9ceda3f9ec3fb9482b63
+  STAGE7_BACKEND_REF: 37d1ac72c691bf93dd6baa68cd3fc5e0f5941ec3
 jobs:
   django:
     # Independent disposable databases. The suite does not change application authentication limits.

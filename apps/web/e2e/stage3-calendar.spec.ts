@@ -280,3 +280,98 @@ test("booking editor refreshes on reopen and a stale confirmation needs a new de
     await second.close();
   }
 });
+
+test("calendar card and day board review the displayed appointment before changing status", async ({ browser, page, baseURL }) => {
+  const env = process.env;
+  const api = env.E2E_DJANGO_URL ?? env.DJANGO_API_URL;
+  test.skip(env.STAGE3_SYNTHETIC_ONLY !== "1", "Fresh synthetic PostgreSQL suite only.");
+  if (!baseURL || !api || ![baseURL, api].every(url => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname)) ||
+      env.COMMUNICATIONS_OUTBOUND_ENABLED !== "0" || env.ALLOW_OUTBOUND_EMAIL !== "0") throw new Error("Requires a non-sending loopback suite.");
+
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bishkek", year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(Date.now() + 2 * 86_400_000);
+  const { year, month, day } = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  const other = await browser.newContext({ baseURL });
+  try {
+    const writer = await other.newPage();
+    await stage3SignIn(writer, "CALENDAR");
+    await writer.goto("/app/calendar");
+    const toggle = writer.getByText("Расписание и запись клиента", { exact: true });
+    await toggle.click();
+    const editor = writer.getByRole("region", { name: "Слоты и запись клиента" });
+    await editor.getByLabel("Дата записи").fill([year, month, day].join("-"));
+    await editor.getByLabel("Ресурс записи").selectOption({ label: "S3 Calendar Specialist" });
+    await editor.getByLabel("Услуга записи").selectOption({ label: "S3 Calendar Service · 45 мин" });
+    await editor.getByLabel("Клиент записи").selectOption({ label: "S3 Calendar Contact" });
+    const choose = (time: string) => editor.locator('[data-slot="free"]').filter({ hasText: time + "–" }).click();
+    await choose("08:00");
+    await editor.getByRole("button", { name: "Создать запись клиента" }).click();
+    const row = editor.locator("[data-booking]").filter({ hasText: "S3 Calendar Contact" });
+    await expect(row).toContainText("Ожидает подтверждения");
+    const id = await row.getAttribute("data-booking");
+    expect(id).toBeTruthy();
+    const move = async (time: string) => {
+      await row.getByRole("button", { name: "Перенести или изменить" }).click();
+      await choose(time);
+      await editor.getByRole("button", { name: "Сохранить изменения записи" }).click();
+      await expect(row).toHaveAttribute("data-booking", id!);
+      await expect(row).toContainText(time);
+    };
+
+    // Only the observer's event stream is unavailable. No read or write
+    // response is replaced: the next decision must reach real Django.
+    await page.setViewportSize({ width: 360, height: 800 });
+    await stage3SignIn(page, "CALENDAR");
+    await page.route("**/api/realtime", route => route.abort("internetdisconnected"));
+    await page.goto("/app/calendar");
+    const filter = page.getByLabel("Услуга календаря");
+    await filter.selectOption({ label: "S3 Calendar Service" });
+    const next = page.getByRole("button", { name: "Вперёд", exact: true });
+    await next.click();
+    await next.click();
+    await page.getByRole("button", { name: /^08:00.*S3 Calendar Service/ }).click();
+    const panel = page.getByRole("main").locator("aside").filter({ has: page.getByRole("heading", { name: "S3 Calendar Service" }) });
+    await expect(panel).toContainText("08:00");
+    await move("17:15");
+    await expect(panel).toContainText("08:00");
+    const confirm = panel.getByRole("button", { name: "Подтвердить время" });
+    await confirm.click();
+    const conflict = page.getByRole("alert").filter({ hasText: "Запись изменилась. Статус не изменён." });
+    await expect(conflict).toBeVisible();
+    await expect(panel).toContainText("17:15");
+    await expect(panel).toContainText("Ожидает подтверждения");
+    await expect(filter.locator("option:checked")).toHaveText("S3 Calendar Service");
+    await confirm.click();
+    await expect(conflict).toHaveCount(0);
+    await expect(panel).toContainText("Подтверждена");
+    await panel.getByRole("button", { name: "Закрыть", exact: true }).click();
+    await toggle.click();
+    await toggle.click();
+    await expect(row).toContainText("Подтверждена");
+
+    await page.getByRole("radio", { name: "Доска дня" }).click();
+    const card = page.locator("li[draggable]").filter({ hasText: "S3 Calendar Contact" });
+    await expect(card).toContainText("17:15");
+    await move("08:00");
+    await expect(card).toContainText("17:15");
+    await card.getByRole("button", { name: "Не пришёл" }).click();
+    await expect(conflict).toBeVisible();
+    await expect(card).toContainText("08:00");
+    await expect(filter.locator("option:checked")).toHaveText("S3 Calendar Service");
+    await card.click();
+    await expect(panel).toContainText("Подтверждена");
+    await expect(panel).toContainText("08:00");
+    await panel.getByRole("button", { name: "Отменить запись" }).click();
+    await expect(card).toHaveCount(0);
+    await toggle.click();
+    await toggle.click();
+    await expect(row).toHaveAttribute("data-booking", id!);
+    await expect(row).toContainText("Отменена");
+    await row.getByRole("button", { name: "История записи" }).click();
+    const history = editor.getByRole("list", { name: "История изменений" });
+    await expect(history.getByRole("listitem").filter({ hasText: "booked" })).toHaveCount(1);
+    await expect(history).not.toContainText("no_show");
+  } finally {
+    await other.close();
+  }
+});

@@ -1,3 +1,4 @@
+import type { Appointment } from "@all/types";
 import type { Booking, BookingExpected, Slots } from "./business-calendar-types";
 import { calendarBookings, calendarSlots } from "./business-calendar-actions";
 
@@ -42,7 +43,7 @@ export function changedDraft(edit: Booking | undefined, bookings: Booking[]) {
 
 // Use exactly what the operator reviewed. Don't read a newer snapshot here
 // or forward display names, phone numbers, local notes, or other row fields.
-export function reviewedBooking(row: Booking): BookingExpected {
+export function reviewedBooking(row: Booking | Appointment): BookingExpected {
   const { status, startsAt, endsAt, resourceId, serviceId, contactId, leadId } = row;
-  return { status, startsAt, endsAt, resourceId, serviceId, contactId, leadId };
+  return { status, startsAt, endsAt, resourceId, serviceId: serviceId ?? null, contactId: contactId ?? null, leadId: leadId ?? null };
 }

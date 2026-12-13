@@ -77,3 +77,14 @@ it("sends only the seven reviewed fields without rounding times or dropping null
   expect(reviewedBooking({ ...held, contactId: null, serviceId: null, leadId: "assigned" }))
     .toMatchObject({ contactId: null, serviceId: null, leadId: "assigned" });
 });
+
+it("maps optional grid links to explicit nulls without copying the appointment details", () => {
+  const snapshot = reviewedBooking({
+    id: "block", resourceId: "room", status: "blocked", startsAt: held.startsAt, endsAt: held.endsAt,
+    createdByAi: false, note: "internal", contactPhone: "not sent",
+  });
+  expect(snapshot).toStrictEqual({
+    status: "blocked", resourceId: "room", startsAt: held.startsAt, endsAt: held.endsAt,
+    serviceId: null, contactId: null, leadId: null,
+  });
+});
