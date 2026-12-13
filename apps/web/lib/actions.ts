@@ -16,7 +16,7 @@ import { KbError, draftSnapshot as sbDraftSnapshot } from "./data/sb/kb";
 import { createServerSupabase } from "./supabase/server";
 import { assistantTurn, TurnError, type TurnReply } from "./ai/turn";
 
-import { djangoAction, djangoFetch, DJANGO_COOKIE, DjangoError } from "./django";
+import { djangoAction, DjangoError } from "./django";
 import type { Contact, Member } from "@all/types";
 
 export type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string; fields?: string[] };
@@ -352,6 +352,8 @@ const serviceSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(2).max(120),
   synonyms: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  description: z.string().max(5000).optional(),
+  knowledgeDetails: z.object({limits:z.string().max(1000),upsell:z.string().max(1000),exclusions:z.string().max(1000)}).optional(),
   priceType: z.enum(["exact", "range", "after_inspection"]),
   priceMin: z.number().int().nonnegative().optional(),
   priceMax: z.number().int().nonnegative().optional(),
@@ -367,7 +369,11 @@ const serviceSchema = z.object({
 });
 
 export async function upsertServices(rows: z.input<typeof serviceSchema>[]) {
-  if (isDjango) return djangoAction<Service[]>("upsertServices", [rows]);
+  if (isDjango) return djangoAction<Service[]>("upsertServices", [rows.map(row=>({
+    ...row,
+    ...(row.priceType==="after_inspection" && row.priceMin===undefined ? {priceMin:null} : {}),
+    ...(row.priceType!=="range" && row.priceMax===undefined ? {priceMax:null} : {}),
+  }))]);
   return run(async () => {
     const s = await guardKb();
     const parsed = z.array(serviceSchema).max(500).parse(rows);
@@ -989,13 +995,6 @@ const credentials = z.object({ email: z.string().trim().toLowerCase().email().ma
  */
 export async function loginWithPassword(input: z.input<typeof credentials>): Promise<Result<{ next: string; mfaRequired?: boolean; setupSecret?: string }>> {
   return run(async () => {
-    if (isDjango) {
-      const r = await djangoFetch<{ token?: string; mfaRequired?: boolean; setupSecret?: string }>("/auth/login/", { method: "POST", body: JSON.stringify(credentials.parse(input)) });
-      if (r.mfaRequired) return { next: "/login", mfaRequired: true, setupSecret: r.setupSecret };
-      if (!r.token) throw new UserError("Не удалось войти.");
-      (await cookies()).set(DJANGO_COOKIE, r.token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 12 * 3600 });
-      return { next: "/app" };
-    }
     if (!isSupabase) throw new UserError("Вход по паролю работает с DATA_SOURCE=supabase.");
     const v = credentials.safeParse(input);
     if (!v.success) throw new UserError("Введите email и пароль.");

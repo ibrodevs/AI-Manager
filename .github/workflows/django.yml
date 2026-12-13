@@ -1,7 +1,16 @@
 name: Frontend + Django integration
 on: [push, pull_request]
+permissions: {contents: read}
+env:
+  # Exact matching source for both browser jobs. Only update in the paired FE PR.
+  STAGE7_BACKEND_REF: 37d1ac72c691bf93dd6baa68cd3fc5e0f5941ec3
 jobs:
   django:
+    # Independent disposable databases. The suite does not change application authentication limits.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [established, platform, gateway, demonstration]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -18,6 +27,7 @@ jobs:
           --health-timeout=5s
           --health-retries=15
     env:
+      E2E_SUITE: ${{ matrix.suite }}
       DJANGO_DEBUG: '1'
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/allmanager
       DATA_SOURCE: django
@@ -25,9 +35,35 @@ jobs:
       DJANGO_API_URL: http://127.0.0.1:8000/api/v1
       DEMO_ENVIRONMENT: '0'
       PROVISION_PASSWORD: local-e2e-password-only
+      STAGE2_SYNTHETIC_ONLY: '1'
+      STAGE3_SYNTHETIC_ONLY: '1'
+      STAGE4_SYNTHETIC_ONLY: '1'
+      STAGE5_SYNTHETIC_ONLY: '1'
+      STAGE6_SYNTHETIC_ONLY: '1'
+      GATEWAY6_SYNTHETIC_ENABLED: '1'
+      DEMONSTRATION_ENABLED: '1'
+      DEMONSTRATION_SYNTHETIC_ONLY: '1'
+      STAGE7_DEMO_FIXTURE_ONLY: '1'
+      ALLOW_OUTBOUND_EMAIL: '0'
+      E2E_S7_BROWSER: '1'
+      E2E_S7_ALLOWED_ORIGIN: http://localhost:3000
+      E2E_S7_PRIVILEGED: '1'
+      E2E_S6_BROWSER: '1'
+      E2E_S6_EXPECT_SYNTHETIC: '1'
+      E2E_S6_EXPECT_HISTORY: '1'
+      E2E_S6_EXPECT_EVENTS: '1'
+      E2E_S6_ALLOWED_ORIGIN: http://localhost:3000
+      MARKETING_REQUESTS_ENABLED: '1'
+      MARKETING_NOTICE_VERSION: 'isolated-synthetic-v1'
+      STAGE4_WIDGET_ORIGIN: http://127.0.0.1:4311
+      E2E_S4_WIDGET_ORIGIN: http://127.0.0.1:4311
+      E2E_S4_WIDGET_ID: d47e626f-6ad0-5bbe-9941-3646e199e3b0
+      COMMUNICATIONS_OUTBOUND_ENABLED: '0'
       E2E_MODE: django
       # Browser automation runs many pages back-to-back; production keeps 600/min.
       API_READ_RATE: '6000/minute'
+      API_ANON_RATE: '120/minute' # synthetic parallel browser suite; per-account limits remain active
+      PUBLIC_APP_ORIGIN: http://localhost:3000
       E2E_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +71,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 67d1f77c17c3e1c397706d3e560c425c9fcb30a8
+          ref: ${{ env.STAGE7_BACKEND_REF }}
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -48,22 +84,31 @@ jobs:
               assert conn.execute("SELECT 1").fetchone() == (1,)
               print("PostgreSQL connection verified")
           PYTHON
-      - run: python .backend/manage.py test core --noinput
+      - if: matrix.suite == 'established'
+        run: python .backend/manage.py test core --noinput
       - run: python .backend/manage.py makemigrations --check --dry-run
       - run: python .backend/manage.py spectacular --file /tmp/openapi.yaml --validate --fail-on-warn
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: {node-version: '24', cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck && pnpm test
+      - run: pnpm typecheck && pnpm test && pnpm build
       - run: pnpm --filter @all/web exec tsx ../../scripts/export-backend-questionnaire.ts --output ../../.backend/core/questionnaire.json --check
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo
+      - name: Create private ephemeral test authenticators
+        run: python .backend/scripts/ci-business-fixture-env.py
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_core_fixture --legacy-cabinet --include-platform && python .backend/manage.py seed_business_fixture && python .backend/manage.py seed_communications_fixture && python .backend/manage.py seed_platform_fixture && python .backend/manage.py seed_gateway_fixture --manifest /tmp/s6-ci-private.json && python .backend/manage.py seed_demonstration_fixture
       - name: Prepare unprivileged API role
-        run: python .backend/scripts/ci-runtime-db.py
+        run: |
+          python .backend/scripts/ci-runtime-db.py
+          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py check_runtime_db
       - run: |
-          DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager python .backend/manage.py runserver 127.0.0.1:8000 --noreload > /tmp/django.log 2>&1 &
-          pnpm --filter @all/web dev > /tmp/web.log 2>&1 &
+          mkdir -p /tmp/s4-widget-site
+          node apps/web/e2e/fixtures/render-stage4-widget.mjs --frontend http://localhost:3000 --widget "$E2E_S4_WIDGET_ID" --out /tmp/s4-widget-site/index.html
+          python -m http.server 4311 --bind 127.0.0.1 --directory /tmp/s4-widget-site >/tmp/widget-site.log 2>&1 &
+          DATABASE_URL=postgresql://allmanager_worker:ci-worker-only@localhost:5432/allmanager python .backend/manage.py run_communications_worker --interval 1 --budget 30 >/tmp/s4-worker.log 2>&1 &
+          REQUIRE_RESTRICTED_RUNTIME_DB=1 DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager gunicorn --chdir .backend config.wsgi:application --bind 127.0.0.1:8000 --workers 4 --threads 16 --keep-alive 12 --backlog 200 --timeout 80 > /tmp/django.log 2>&1 &
+          pnpm --filter @all/web exec next start -H 127.0.0.1 -p 3000 > /tmp/web.log 2>&1 &
           ready=0
           for attempt in $(seq 1 60); do
             if curl -fsS http://localhost:8000/health/ && curl -fsS http://localhost:3000/login > /dev/null; then ready=1; break; fi
@@ -73,12 +118,112 @@ jobs:
             cat /tmp/django.log /tmp/web.log
             exit 1
           fi
-          pnpm --filter @all/web e2e
-      - uses: actions/upload-artifact@v4
-        if: failure()
+          if [ "$E2E_SUITE" = gateway ]; then
+            python .backend/scripts/verify-gateway6.py --api http://127.0.0.1:8000/api/v1 --manifest /tmp/s6-ci-private.json --case local --receipt /tmp/s6-receipt.json
+            export E2E_S6_EXPECT_TIMELINE="$(python -c 'import json; print(json.load(open("/tmp/s6-receipt.json"))["correlationId"])')"
+            # Normal TOTP replay prevention remains active between these separate signed-in clients.
+            python -c 'import time; time.sleep(31-time.time()%30)'
+            pnpm --filter @all/web exec playwright test 'stage6-.*[.]spec[.]ts$' --workers=1
+          elif [ "$E2E_SUITE" = demonstration ]; then
+            # Required only for this disposable PostgreSQL fixture; leave production limits and provider delivery unchanged.
+            python .backend/manage.py shell -c "from datetime import timedelta; from django.utils import timezone; from core.identity import tag; from core.identity_models import IdentityRate; IdentityRate.objects.create(key=tag('login-account','pmfe-limit@example.invalid'),attempts=12,expires_at=timezone.now()+timedelta(seconds=600))"
+            E2E_PM_FE_THROTTLE=1 pnpm --filter @all/web exec playwright test 'stage7-(demo|incidents)[.]spec[.]ts$' --workers=1
+          elif [ "$E2E_SUITE" = platform ]; then
+            pnpm --filter @all/web exec playwright test 'stage5-.*[.]spec[.]ts$' --workers=2
+          else
+            # The sync recovery scenario uses one fixed synthetic mapping in this disposable database only.
+            export SYNTHETIC_SYNC_E2E=1
+            export SYNC_FIXTURE_DATABASE_URL=postgresql://allmanager_runtime:ci-runtime-only@localhost:5432/allmanager
+            export SYNC_FIXTURE_DIR="$GITHUB_WORKSPACE/.backend"
+            pnpm --filter @all/web exec playwright test '/(django|stage[234]-[^/]+)[.]spec[.]ts$' --workers=2
+          fi
+      # Playwright error-context files can contain a synthetic enrollment secret.
+      # Do not publish DOM snapshots, traces or raw auth service logs.
+
+
+  native-browsers:
+    # Standard GitHub-hosted runners are free for public repositories; don't spend private minutes.
+    # Native Safari on macOS is separate from Playwright's Linux WebKit.
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, brands: 'chrome'}
+          - {os: windows-2025, brands: 'edge'}
+          - {os: ubuntu-24.04, brands: 'firefox'}
+          - {os: macos-15, brands: 'safari'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      DATA_SOURCE: django
+      DJANGO_DEBUG: '1'
+      ALLOW_MOCK_AUTH: '0'
+      ALLOW_OUTBOUND_EMAIL: '0'
+      COMMUNICATIONS_OUTBOUND_ENABLED: '0'
+      DEMO_ENVIRONMENT: '1'
+      DEMONSTRATION_ENABLED: '1'
+      DEMONSTRATION_SYNTHETIC_ONLY: '1'
+      PUBLIC_APP_ORIGIN: http://127.0.0.1:3000
+      STAGE7_LOCAL_WEB: http://127.0.0.1:3000
+      DJANGO_API_URL: http://127.0.0.1:8000/api/v1
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          name: django-browser-traces
-          path: |
-            apps/web/test-results
-            /tmp/django.log
-            /tmp/web.log
+          repository: ibrodevs/AI-Manager-backend
+          ref: ${{ env.STAGE7_BACKEND_REF }}
+          path: .backend
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24', cache: pnpm}
+      - run: pip install -r .backend/requirements.txt && pnpm install --frozen-lockfile
+      - name: Build the exact candidate, without a demo identity or provider
+        run: pnpm --filter @all/web build && python .backend/manage.py migrate --noinput
+      - if: runner.os == 'macOS'
+        name: Enable Apple's native Safari driver in this disposable public runner
+        run: sudo /usr/bin/safaridriver --enable
+      - name: Exercise seven public routes and six real demo roles in each named native browser
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Disposable SQLite only for visual/metadata test. PostgreSQL is exercised separately above.
+          python .backend/manage.py runserver --noreload 127.0.0.1:8000 >/tmp/native-api.log 2>&1 & api=$!
+          pnpm --filter @all/web exec next start -H 127.0.0.1 -p 3000 >/tmp/native-web.log 2>&1 & web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+          for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8000/health/ >/dev/null && curl -fsS "$STAGE7_LOCAL_WEB/" >/dev/null && break; sleep 1; done
+          node scripts/stage7-native-browsers.mjs ${{ matrix.brands }}
+          if [ "${{ matrix.brands }}" = chrome ]; then
+            STAGE7_CHROME_BIN="$(command -v google-chrome)" node scripts/stage7-lcp.mjs
+          fi
+      - name: Verify genuine Microsoft Edge on its native Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $api = $null
+          $web = $null
+          try {
+            $next = (node -e "console.log(require('node:module').createRequire(require('node:path').resolve('apps/web/package.json')).resolve('next/dist/bin/next'))").Trim()
+            if (-not (Test-Path -LiteralPath $next)) { throw 'Exact Next.js CLI was not installed.' }
+            $api = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList @('.backend/manage.py','runserver','--noreload','127.0.0.1:8000') -NoNewWindow -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/native-api.out" -RedirectStandardError "$env:RUNNER_TEMP/native-api.err"
+            $web = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList @(('"' + $next + '"'),'start','-H','127.0.0.1','-p','3000') -WorkingDirectory (Resolve-Path 'apps/web').Path -NoNewWindow -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/native-web.out" -RedirectStandardError "$env:RUNNER_TEMP/native-web.err"
+            $ready = $false
+            for ($i=0; $i -lt 75; $i++) {
+              if ($web.HasExited -or $api.HasExited) { throw 'An isolated synthetic test service exited.' }
+              try {
+                $a = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/health/' -TimeoutSec 3
+                $w = Invoke-WebRequest -Uri 'http://127.0.0.1:3000/' -TimeoutSec 3
+                if ($a.StatusCode -eq 200 -and $w.StatusCode -eq 200) { $ready = $true; break }
+              } catch { Start-Sleep -Milliseconds 750 }
+            }
+            if (-not $ready) { throw 'The isolated loopback candidate is unavailable.' }
+            node scripts/stage7-native-browsers.mjs edge
+            if ($LASTEXITCODE -ne 0) { throw 'The native Windows Edge verification failed.' }
+          } finally {
+            foreach ($proc in @($web,$api)) { if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue } }
+          }

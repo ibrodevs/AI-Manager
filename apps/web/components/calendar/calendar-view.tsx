@@ -1,13 +1,20 @@
 "use client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Bot, Check, ChevronLeft, ChevronRight, Lock, Phone, Plus, Ticket as TicketIcon, UserPlus, UserX, X } from "lucide-react";
 import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, Tooltip, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
 import type { Appointment, Resource, Ticket, WaitlistEntry } from "@all/types";
 import { addToWaitlist, cancelTicket, createAppointment, createCalendarResource, moveAppointment, updateAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
 import { useRealtime } from "@/lib/use-realtime";
+import { reviewedBooking } from "@/lib/schedule-read";
 import { formatPhone, formatTime as baseFormatTime } from "@/lib/format";
+
+type StatusControls = {
+  statusBusy: boolean;
+  onStatus: (row: Appointment, status: Appointment["status"], notify?: boolean) => void;
+};
 
 type Data = {
   resources: Resource[];
@@ -15,7 +22,8 @@ type Data = {
   services: { id: string; name: string; durationMin: number }[];
   tickets: Ticket[];
   waitlist: WaitlistEntry[];
-  branches: { id: string; name: string }[];
+  hours?: unknown;
+  branches: { id: string; name: string; hours?: unknown }[];
 };
 
 import { calendarClock } from "@/lib/calendar-clock";
@@ -25,8 +33,9 @@ function useCalendarClock() {
   return React.useMemo(() => ({ ...calendarClock(timezone), formatTime: (iso: string) => baseFormatTime(iso, timezone) }), [timezone]);
 }
 const STEP = 15;
-const DAY_START = 8;
-const DAY_END = 21;
+const subscribeHydration = () => () => {};
+const isClient = () => true;
+const isServer = () => false;
 const ROW_PX = 14; // высота 15-минутного слота
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -37,22 +46,29 @@ const SERVICE_SHADES = ["rgba(237,237,237,0.16)", "rgba(237,237,237,0.10)", "rgb
 const shadeFor = (id?: string) => SERVICE_SHADES[id ? Math.abs([...id].reduce((h, c) => h * 31 + c.charCodeAt(0), 0)) % SERVICE_SHADES.length : 0]!;
 const STATUS_TONE: Record<Appointment["status"], Tone> = { held: "warning", booked: "info", cancelled: "neutral", done: "success", no_show: "danger", blocked: "neutral" };
 
-export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false, canEdit = false }: { data: Data; timezone?: string; canManageResources?: boolean; canEdit?: boolean }) {
-  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} canManageResources={canManageResources} canEdit={canEdit} /></TimezoneContext.Provider>;
+const clinicResource = (r: Resource | undefined) => !!r?.kind.startsWith("clinic_");
+
+export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false, canEdit = false, legacyTickets = true, showClinic = false }: { data: Data; timezone?: string; canManageResources?: boolean; canEdit?: boolean; legacyTickets?: boolean; showClinic?: boolean }) {
+  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} canManageResources={canManageResources} canEdit={canEdit} legacyTickets={legacyTickets} showClinic={showClinic} /></TimezoneContext.Provider>;
 }
 
-function CalendarContent({ data: initial, canManageResources, canEdit }: { data: Data; canManageResources: boolean; canEdit: boolean }) {
-  const { dayStart, localDate, timezone } = useCalendarClock();
+function CalendarContent({ data: initial, canManageResources, canEdit, legacyTickets, showClinic }: { data: Data; canManageResources: boolean; canEdit: boolean; legacyTickets: boolean; showClinic: boolean }) {
+  const { dayStart, localDate, fromLocal, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const router = useRouter();
+  const hydrated = React.useSyncExternalStore(subscribeHydration, isClient, isServer);
   const [data, setData] = React.useState(() => ({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }));
   React.useEffect(() => setData({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }), [initial]);
   const [mode, setMode] = React.useState<"appointments" | "tickets">("appointments");
-  const [view, setView] = React.useState<"day" | "week" | "board">("day");
+  const [view, setView] = React.useState<"day" | "week" | "month" | "board">("day");
   const [day, setDay] = React.useState(() => dayStart(Date.now()));
+  const [branchFilter, setBranchFilter] = React.useState("");
+  const [serviceFilter, setServiceFilter] = React.useState("");
   const [hidden, setHidden] = React.useState<Set<string>>(new Set());
   const [selected, setSelected] = React.useState<Appointment | null>(null);
   const [editing, setEditing] = React.useState(false);
+  const [reviewId, setReviewId] = React.useState<string>();
+  const [statusBusy, startStatus] = React.useTransition();
   const [draft, setDraft] = React.useState<{ resourceId: string; startsAt: number } | null>(null);
   const [resourceOpen, setResourceOpen] = React.useState(false);
   const [now, setNow] = React.useState(() => Date.now());
@@ -63,14 +79,51 @@ function CalendarContent({ data: initial, canManageResources, canEdit }: { data:
       setData((d) => ({ ...d, appointments: [...d.appointments.filter((a) => a.id !== e.appointment.id), e.appointment].filter((a) => a.status !== "cancelled") }));
     }
     if (e.type === "waitlist.changed") router.refresh();
+  }, () => {
+    // A reopened stream starts at a new cursor. Restore the active grid
+    // from its authorized server snapshot, not by replaying earlier events.
+    if (window.location.pathname === "/app/calendar") router.refresh();
   });
 
-  const resources = data.resources.filter((r) => !hidden.has(r.id));
-  const days = view !== "week" ? [day] : Array.from({ length: 7 }, (_, i) => dayStart(day - ((localDate(day).getUTCDay() + 6) % 7) * 24 * HOUR) + i * 24 * HOUR);
+  const resources = data.resources.filter((r) => !hidden.has(r.id) && (!branchFilter || r.branchId === branchFilter));
+  const bookingResources = data.resources.filter((r) => !clinicResource(r));
+  const bookable = resources.filter((r) => !clinicResource(r));
+  const usable = new Set(resources.map((r) => r.id));
+  const filtered = data.appointments.filter((a) => usable.has(a.resourceId) && (!serviceFilter || a.serviceId === serviceFilter));
+  const wall = localDate(day);
+  const shift = (days: number) => fromLocal(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + days));
+  const shiftMonth = (months: number) => fromLocal(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + months, 1));
+  const days = view !== "week" ? [day] : Array.from({ length: 7 }, (_, i) => shift(i - (wall.getUTCDay() + 6) % 7));
+  const hours = [data.hours, ...data.branches.filter(b => resources.some(r => r.branchId === b.id)).map(b => b.hours)];
   const columns = days.flatMap((d) => resources.map((r) => ({ day: d, resource: r })));
 
+  // Resolve all read-only details from the same row, including its resource.
+  // Keep an already-open edit draft independent of the refreshed grid.
+  const current = selected && data.appointments.find(row => row.id === selected.id);
+  const details = !editing && !draft && !resourceOpen && current;
+  const review = reviewId && <p role="alert" className="shrink-0 bg-danger-bg px-3 py-2 text-xs text-danger">{t("reviewChanged")}</p>;
+  const onStatus: StatusControls["onStatus"] = (row, status, notify) => {
+    if (statusBusy || !canEdit || !bookingResources.some(r => r.id === row.resourceId)) return;
+    setReviewId(undefined);
+    startStatus(async () => {
+      const result = await setAppointmentStatus(row.id, status, reviewedBooking(row));
+      if (!result.ok) {
+        if ("error" in result) toast.error(result.error);
+        else if (result.reason === "booking_changed") {
+          setReviewId(row.id);
+          router.refresh(); // Re-read the current grid, never repeat the decision.
+        } else toast.error(t("reviewUnavailable"));
+        return;
+      }
+      const updated = result.data!;
+      setData(d => ({ ...d, appointments: d.appointments.map(x => x.id === updated.id ? updated : x).filter(x => x.status !== "cancelled") }));
+      if (updated.status === "cancelled") setSelected(s => s?.id === updated.id ? null : s);
+      if (notify) toast(t(`status.${updated.status}`));
+    });
+  };
+
   const onMove = async (a: Appointment, resourceId: string, startsAt: number) => {
-    if (!canEdit) return;
+    if (!canEdit || !bookingResources.some((r) => r.id === a.resourceId) || !bookingResources.some((r) => r.id === resourceId)) return;
     const r = await moveAppointment(a.id, { resourceId, startsAt: new Date(startsAt).toISOString() });
     if (!r.ok) { toast.error(r.error); return; }
     setData((d) => ({ ...d, appointments: d.appointments.map((x) => x.id === a.id ? r.data! : x) }));
@@ -81,18 +134,21 @@ function CalendarContent({ data: initial, canManageResources, canEdit }: { data:
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")}>
-        <Segmented label="Режим" value={mode} onChange={setMode} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon /> }]} />
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {legacyTickets && <Segmented label="Режим" value={mode} onChange={setMode} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon /> }]} />}
+        {showClinic && <Link href="/app/clinic" className="whitespace-nowrap rounded px-2 py-1 text-xs underline">Талоны поликлиники</Link>}
         {mode === "appointments" && <>
-          <Segmented label="Масштаб" value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "board", label: t("board") }]} />
+          <Segmented label="Масштаб" value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "month", label: "Месяц" }, { value: "board", label: t("board") }]} />
           {canManageResources && <Button size="sm" icon={<Plus />} onClick={() => { setSelected(null); setDraft(null); setResourceOpen(true); }}>{t("addResource")}</Button>}
-          {!canEdit ? null : resources.length === 0 ? (
+          {!canEdit ? null : bookable.length === 0 ? (
             <Tooltip content={t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}>
               <span><Button size="sm" variant="primary" icon={<Plus />} disabled>{t("newAppt")}</Button></span>
             </Tooltip>
           ) : (
-            <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setDraft({ resourceId: resources[0]!.id, startsAt: day + 10 * HOUR })}>{t("newAppt")}</Button>
+            <Button size="sm" variant="primary" icon={<Plus />} disabled={!hydrated} onClick={() => setDraft({ resourceId: bookable[0]!.id, startsAt: fromLocal(wall.getTime() + 10 * HOUR) })}>{t("newAppt")}</Button>
           )}
         </>}
+        </div>
       </PageHeader>
       {mode === "tickets" ? <TicketsMode tickets={data.tickets} waitlist={data.waitlist} /> : (
         <div className="flex min-h-0 flex-1">
@@ -118,36 +174,45 @@ function CalendarContent({ data: initial, canManageResources, canEdit }: { data:
           {/* Центр: сетка ресурсов */}
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-              <Button size="icon-sm" variant="ghost" aria-label="Назад" onClick={() => setDay((d) => d - (view === "week" ? 7 : 1) * 24 * HOUR)}><ChevronLeft /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label="Назад" disabled={!hydrated} onClick={() => setDay(view === "month" ? shiftMonth(-1) : shift(view === "week" ? -7 : -1))}><ChevronLeft /></Button>
               <Button size="sm" onClick={() => setDay(dayStart(Date.now()))}>{t("today")}</Button>
-              <Button size="icon-sm" variant="ghost" aria-label="Вперёд" onClick={() => setDay((d) => d + (view === "week" ? 7 : 1) * 24 * HOUR)}><ChevronRight /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label="Вперёд" disabled={!hydrated} onClick={() => setDay(view === "month" ? shiftMonth(1) : shift(view === "week" ? 7 : 1))}><ChevronRight /></Button>
               <span className="text-[13px] font-medium">{new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(day))}</span>
             </div>
+            <div className="flex flex-wrap gap-2 border-b border-line px-3 py-2 text-xs">
+              <label className="min-w-0">Филиал календаря <select className="max-w-full" aria-label="Филиал календаря" value={branchFilter} onChange={(e)=>setBranchFilter(e.target.value)}><option value="">Все</option>{data.branches.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <label className="min-w-0">Услуга календаря <select className="max-w-full" aria-label="Услуга календаря" value={serviceFilter} onChange={(e)=>setServiceFilter(e.target.value)}><option value="">Все</option>{data.services.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+            </div>
+            {(!details || details.id !== reviewId) && review}
             {resources.length === 0 ? (
               <p className="p-6 text-sm text-fg-muted">{t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}</p>
+            ) : view === "month" ? (
+              <MonthView day={day} appointments={filtered} onPick={(next)=>{setDay(next);setView("day");}} />
             ) : view === "board" ? (
-              <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={setSelected} canEdit={canEdit}
-                onChanged={(a) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }))} />
+              <DayBoard day={day} now={now} appointments={filtered} resources={data.resources} selectedId={selected?.id} onOpen={setSelected} canEdit={canEdit}
+                onStatus={onStatus} statusBusy={statusBusy} />
             ) : (
-              <Grid columns={columns} appointments={data.appointments} now={now} multiDay={view === "week"}
-                onSelect={(a) => { setResourceOpen(false); setEditing(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { if (!canEdit) return; setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} canEdit={canEdit} />
+              <Grid columns={columns} selectedDay={day} hours={hours} appointments={filtered} occupancy={data.appointments} now={now} multiDay={view === "week"}
+                onSelect={(a) => { setResourceOpen(false); setEditing(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { if (!canEdit || !bookingResources.some((r) => r.id === resourceId)) return; setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} canEdit={canEdit} />
             )}
           </div>
 
           {/* Справа: панель записи */}
-          {(selected || draft || resourceOpen) && (
-            <aside className="flex w-[340px] shrink-0 flex-col border-l border-line max-md:fixed max-md:inset-0 max-md:z-30 max-md:w-full max-md:bg-app">
+          {(details || (editing && selected) || draft || resourceOpen) && (
+            <aside className="flex w-[340px] shrink-0 flex-col border-l border-line max-md:fixed max-md:inset-0 max-md:z-40 max-md:w-full max-md:overflow-y-auto max-md:bg-app">
+              {details && details.id === reviewId && review}
               {resourceOpen ? (
                 <NewResource onClose={() => setResourceOpen(false)} onCreated={(resource) => { setData((d) => ({ ...d, resources: [...d.resources, resource] })); setResourceOpen(false); }} />
               ) : draft ? (
-                <NewAppointment key={`${draft.resourceId}_${draft.startsAt}`} draft={draft} resources={data.resources} services={data.services} onClose={() => setDraft(null)}
+                <NewAppointment key={`${draft.resourceId}_${draft.startsAt}`} draft={draft} resources={bookingResources} services={data.services} onClose={() => setDraft(null)}
                   onCreated={(a) => { setData((d) => ({ ...d, appointments: [...d.appointments.filter((x) => x.id !== a.id), a] })); setDraft(null); setSelected(a); }} />
               ) : selected && editing ? (
-                <NewAppointment key={`edit_${selected.id}`} draft={{ resourceId: selected.resourceId, startsAt: Date.parse(selected.startsAt) }} existing={selected} resources={data.resources} services={data.services} onClose={() => setEditing(false)}
+                <NewAppointment key={`edit_${selected.id}`} draft={{ resourceId: selected.resourceId, startsAt: Date.parse(selected.startsAt) }} existing={selected} resources={bookingResources} services={data.services} onClose={() => setEditing(false)}
                   onCreated={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => x.id === a.id ? a : x) })); setSelected(a); setEditing(false); }} />
-              ) : selected ? (
-                <AppointmentPanel key={selected.id} a={data.appointments.find((x) => x.id === selected.id) ?? selected} resource={data.resources.find((r) => r.id === selected.resourceId)} onClose={() => setSelected(null)} canEdit={canEdit} onEdit={() => setEditing(true)}
-                  onChanged={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") })); if (a.status === "cancelled") setSelected(null); }} />
+              ) : details ? (
+                <AppointmentPanel key={details.id} a={details} resource={data.resources.find(r => r.id === details.resourceId)}
+                  onClose={() => { setSelected(null); setReviewId(undefined); }} canEdit={canEdit && bookingResources.some(r => r.id === details.resourceId)}
+                  onEdit={() => { setSelected(details); setEditing(true); }} onStatus={onStatus} statusBusy={statusBusy} />
               ) : null}
             </aside>
           )}
@@ -157,24 +222,82 @@ function CalendarContent({ data: initial, canManageResources, canEdit }: { data:
   );
 }
 
-function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, selectedId, canEdit }: {
-  columns: { day: number; resource: Resource }[]; appointments: Appointment[]; now: number; multiDay: boolean; selectedId?: string; canEdit: boolean;
+
+const weekdayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+const minutesAt = (wall: Date) => wall.getUTCHours() * 60 + wall.getUTCMinutes();
+const timeLabel = (minutes: number) => String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+
+// These bounds describe the drawing only. Actual availability, breaks, exceptions
+// and permission to book stay with the server. Keep the usual office grid as a
+// minimum, but never clip an existing appointment after a schedule has changed.
+function visibleHours(dayKeys: Set<number>, hours: unknown[], appointments: Appointment[], clock: ReturnType<typeof calendarClock>) {
+  let first = 8 * 60;
+  let last = 21 * 60;
+  const parse = (raw: unknown) => {
+    const match = typeof raw === "string" && /^([01]\d|2[0-3]):([0-5]\d)$/.exec(raw);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+  };
+  for (const day of dayKeys) {
+    const key = weekdayKeys[clock.localDate(day).getUTCDay()]!;
+    for (const source of hours) {
+      if (!source || typeof source !== "object") continue;
+      const windows = (source as Record<string, unknown>)[key];
+      if (!Array.isArray(windows)) continue;
+      for (const span of windows) {
+        const start = parse(Array.isArray(span) ? span[0] : span?.start);
+        const end = parse(Array.isArray(span) ? span[1] : span?.end);
+        if (start < end) { first = Math.min(first, start); last = Math.max(last, end); }
+      }
+    }
+  }
+  for (const item of appointments) {
+    const start = Date.parse(item.startsAt), end = Date.parse(item.endsAt);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const day = clock.dayStart(start);
+    if (!dayKeys.has(day)) continue;
+    const minute = minutesAt(clock.localDate(start));
+    first = Math.min(first, minute);
+    last = Math.max(last, minute + STEP, clock.dayStart(end) === day ? minutesAt(clock.localDate(end)) : 24 * 60);
+  }
+  return { first: Math.floor(first / 60) * 60, last: Math.min(24, Math.ceil(last / 60)) * 60 };
+}
+
+function Grid({ columns, selectedDay, hours, appointments, occupancy, now, multiDay, onSelect, onSlot, onMove, selectedId, canEdit }: {
+  selectedDay: number; hours: unknown[];
+  columns: { day: number; resource: Resource }[]; appointments: Appointment[]; occupancy: Appointment[]; now: number; multiDay: boolean; selectedId?: string; canEdit: boolean;
   onSelect: (a: Appointment) => void; onSlot: (resourceId: string, startsAt: number) => void; onMove: (a: Appointment, resourceId: string, startsAt: number) => void;
 }) {
-  const { dayStart, localDate, formatTime } = useCalendarClock();
+  const clock = useCalendarClock();
+  const { dayStart, localDate, fromLocal, formatTime } = clock;
   const t = useTranslations("calendar");
-  const slots = (DAY_END - DAY_START) * (60 / STEP);
+  const dayKeys = new Set(columns.map(c => c.day));
+  const { first, last } = visibleHours(dayKeys, hours, appointments, clock);
+  const slots = (last - first) / STEP;
+  const rowAt = (instant: number) => (minutesAt(localDate(instant)) - first) / STEP * ROW_PX;
+  // Resolve each wall time once per date, not once per resource. A missing
+  // spring-forward quarter is not a valid click or drop destination.
+  const times = new Map<number, (number | null)[]>();
+  for (const day of dayKeys) {
+    const midnight = localDate(day);
+    midnight.setUTCHours(0, 0, 0, 0);
+    times.set(day, Array.from({ length: slots }, (_, i) => {
+      const wall = midnight.getTime() + (first + i * STEP) * MIN;
+      const instant = fromLocal(wall);
+      return localDate(instant).getTime() === wall ? instant : null;
+    }));
+  }
   const [drag, setDrag] = React.useState<{ id: string; resourceId: string; day: number; slot: number } | null>(null);
   const scroller = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    const h = localDate(now).getUTCHours();
-    scroller.current?.scrollTo({ top: Math.max(0, (h - DAY_START - 1) * 4 * ROW_PX) });
-  }, [now, localDate]);
-  const slotTime = (day: number, slot: number) => day + (DAY_START * 60 + slot * STEP) * MIN;
   const colW = multiDay ? 120 : 180;
+  const selectedColumn = columns.findIndex(c => c.day === selectedDay);
+  React.useEffect(() => {
+    const current = Date.now();
+    const offset = dayStart(current) === selectedDay ? minutesAt(localDate(current)) - first - 60 : 0;
+    scroller.current?.scrollTo({ top: Math.max(0, offset / STEP * ROW_PX), left: Math.max(0, selectedColumn) * colW });
+  }, [selectedDay, selectedColumn, first, colW, dayStart, localDate]);
 
   return (
-    <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto">
+    <div ref={scroller} className="relative min-h-0 flex-1 scroll-pl-12 scroll-pt-10 overflow-auto">
       <div className="grid" style={{ gridTemplateColumns: `48px repeat(${columns.length}, minmax(${colW}px, 1fr))` }}>
         {/* Шапка ресурсов */}
         <div className="sticky left-0 top-0 z-20 h-10 border-b border-r border-line bg-subtle" />
@@ -186,15 +309,16 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
         ))}
         {/* Шкала времени */}
         <div className="sticky left-0 z-10 border-r border-line bg-app">
-          {Array.from({ length: DAY_END - DAY_START }, (_, i) => (
+          {Array.from({ length: (last - first) / 60 }, (_, i) => (
             <div key={i} className="relative border-b border-line text-right" style={{ height: ROW_PX * 4 }}>
-              <span className="absolute -top-2 right-1.5 text-[10px] tabular-nums text-fg-faint">{i ? `${DAY_START + i}:00` : ""}</span>
+              <span className={cn("absolute right-1.5 text-[10px] tabular-nums text-fg-faint", i ? "-top-2" : "top-0")}>{timeLabel(first + i * 60)}</span>
             </div>
           ))}
         </div>
         {columns.map((c) => {
           const colAppts = appointments.filter((a) => a.resourceId === c.resource.id && dayStart(new Date(a.startsAt).getTime()) === c.day);
-          const nowOffset = dayStart(now) === c.day ? Math.round(((Math.floor(now / MIN) * MIN - c.day) / MIN - DAY_START * 60) / STEP * ROW_PX) : -1;
+          const nowOffset = dayStart(now) === c.day ? rowAt(now) : -1;
+          const starts = times.get(c.day)!;
           return (
             <div key={`${c.day}_${c.resource.id}`} className="relative border-r border-line" style={{ height: slots * ROW_PX }}
               onDragOver={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); const slot = Math.max(0, Math.min(slots - 1, Math.floor((e.clientY - r.top) / ROW_PX))); setDrag((d) => d && { ...d, resourceId: c.resource.id, day: c.day, slot }); }}
@@ -206,15 +330,17 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
                 const grab = Number(e.dataTransfer.getData("text/offset") || 0);
                 const slot = Math.max(0, Math.floor((e.clientY - r.top - grab) / ROW_PX));
                 setDrag(null);
-                if (a) onMove(a, c.resource.id, slotTime(c.day, slot));
+                const instant = starts[slot];
+                if (a && instant != null) onMove(a, c.resource.id, instant);
               }}>
               {/* Слоты: свободные подсвечиваются при наведении, клик — новая запись */}
               {Array.from({ length: slots }, (_, s) => {
-                const tStart = slotTime(c.day, s);
-                const busy = colAppts.some((a) => new Date(a.startsAt).getTime() < tStart + STEP * MIN && new Date(a.endsAt).getTime() > tStart);
+                const tStart = starts[s];
+                if (tStart == null) return <div key={s} className="bg-subtle" style={{ height: ROW_PX }} />;
+                const busy = occupancy.some((a) => a.resourceId === c.resource.id && new Date(a.startsAt).getTime() < tStart + STEP * MIN && new Date(a.endsAt).getTime() > tStart);
                 const past = tStart + STEP * MIN < now;
                 return (
-                  <button key={s} type="button" disabled={!canEdit || busy || past} aria-label={`${c.resource.name} ${formatTime(new Date(tStart).toISOString())}`}
+                  <button key={s} type="button" disabled={!canEdit || clinicResource(c.resource) || busy || past} aria-label={`${c.resource.name} ${timeLabel(first + s * STEP)}`}
                     onClick={() => onSlot(c.resource.id, tStart)}
                     className={cn("block w-full", s % 4 === 3 ? "border-b border-line" : "border-b border-line/40", !busy && !past && "hover:bg-success-bg", past && "bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,var(--bg-hover)_4px,var(--bg-hover)_5px)]")}
                     style={{ height: ROW_PX }} />
@@ -223,13 +349,15 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
               {drag && drag.resourceId === c.resource.id && drag.day === c.day && (
                 <div className="pointer-events-none absolute inset-x-1 rounded-[6px] border border-dashed border-fg-muted" style={{ top: drag.slot * ROW_PX, height: 4 * ROW_PX }} />
               )}
-              {nowOffset >= 0 && <div className="pointer-events-none absolute inset-x-0 z-[5] h-px bg-danger" style={{ top: nowOffset }}><span className="absolute -left-1 -top-1 size-2 rounded-full bg-danger" /></div>}
+              {nowOffset >= 0 && nowOffset < slots * ROW_PX && <div className="pointer-events-none absolute inset-x-0 z-[5] h-px bg-danger" style={{ top: nowOffset }}><span className="absolute -left-1 -top-1 size-2 rounded-full bg-danger" /></div>}
               {colAppts.map((a) => {
-                const top = ((new Date(a.startsAt).getTime() - c.day) / MIN - DAY_START * 60) / STEP * ROW_PX;
-                const h = Math.min(slots * ROW_PX - top - 2, Math.max(ROW_PX * 2, (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / MIN / STEP * ROW_PX - 2));
+                const top = rowAt(Date.parse(a.startsAt));
+                const end = Date.parse(a.endsAt);
+                const bottom = dayStart(end) === c.day ? rowAt(end) : slots * ROW_PX;
+                const h = Math.min(slots * ROW_PX - top, Math.max(ROW_PX * 2, bottom - top - 2));
                 const blocked = a.status === "blocked";
                 return (
-                  <button key={a.id} type="button" draggable={canEdit && !blocked && ["held", "booked"].includes(a.status)}
+                  <button key={a.id} type="button" draggable={canEdit && !clinicResource(c.resource) && !blocked && ["held", "booked"].includes(a.status)}
                     onDragStart={(e) => { e.dataTransfer.setData("text/appt", a.id); e.dataTransfer.setData("text/offset", String(e.clientY - e.currentTarget.getBoundingClientRect().top)); setDrag({ id: a.id, resourceId: c.resource.id, day: c.day, slot: 0 }); }}
                     onDragEnd={() => setDrag(null)}
                     onClick={() => onSelect(a)}
@@ -254,10 +382,31 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
   );
 }
 
+function MonthView({ day, appointments, onPick }: { day: number; appointments: Appointment[]; onPick: (d:number)=>void; }) {
+  const { localDate, fromLocal, dayStart } = useCalendarClock();
+  const current = localDate(day);
+  const y=current.getUTCFullYear(), m=current.getUTCMonth();
+  const first = new Date(Date.UTC(y,m,1));
+  const pad=(first.getUTCDay()+6)%7;
+  const size=new Date(Date.UTC(y,m+1,0)).getUTCDate();
+  return <div className="grid grid-cols-7 gap-1 overflow-auto p-3" aria-label="Календарь на месяц">
+    {["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map(d=><div key={d} className="text-xs text-fg-muted">{d}</div>)}
+    {Array.from({length:pad},(_,i)=><span key={"empty"+i} />)}
+    {Array.from({length:size},(_,i)=>{
+      const n=i+1;
+      const t=fromLocal(Date.UTC(y,m,n));
+      const items=appointments.filter(a=>dayStart(Date.parse(a.startsAt))===t);
+      return <button key={n} type="button" className="min-h-12 rounded border border-line bg-subtle p-1 text-left text-xs hover:bg-input" onClick={()=>onPick(t)}>
+        <strong>{n}</strong>{!!items.length && <div className="text-fg-muted"><span className="max-sm:sr-only">Записей: </span>{items.length}</div>}
+      </button>;
+    })}
+  </div>;
+}
+
 type DayCol = "upcoming" | "soon" | "done" | "no_show";
 
 /** Доска дня для ресепшена: кто скоро придёт, кто пришёл, кто не пришёл — отметка одним кликом или перетаскиванием */
-function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onChanged, canEdit }: { day: number; now: number; appointments: Appointment[]; resources: Resource[]; selectedId?: string; onOpen: (a: Appointment) => void; onChanged: (a: Appointment) => void; canEdit: boolean }) {
+function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onStatus, statusBusy, canEdit }: StatusControls & { day: number; now: number; appointments: Appointment[]; resources: Resource[]; selectedId?: string; onOpen: (a: Appointment) => void; canEdit: boolean }) {
   const { dayStart, formatTime } = useCalendarClock();
   const t = useTranslations("calendar");
   const items = appointments.filter((a) => dayStart(new Date(a.startsAt).getTime()) === day && a.status !== "blocked" && a.status !== "cancelled")
@@ -270,13 +419,7 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
     { key: "done", label: t("boardCols.done"), tone: "success" },
     { key: "no_show", label: t("boardCols.no_show"), tone: "danger", hint: t("boardHints.no_show") },
   ];
-  const set = async (a: Appointment, status: Appointment["status"]) => {
-    if (!canEdit) return;
-    const r = await setAppointmentStatus(a.id, status);
-    if (!r.ok) { toast.error(r.error); return; }
-    onChanged(r.data!);
-    toast(t(`status.${status}`));
-  };
+  const set = (a: Appointment, status: Appointment["status"]) => onStatus(a, status, true);
   return (
     <KanbanBoard columns={columns} items={items} getId={(a) => a.id} getColumn={colOf} activeId={selectedId} onOpen={onOpen} storageKey="calendar:board"
       isUrgent={(a) => a.status === "booked" && new Date(a.startsAt).getTime() < now - 10 * MIN}
@@ -293,12 +436,12 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
             </div>
             <p className="mt-0.5 truncate text-[13px]">{a.serviceName}</p>
             <p className="truncate text-xs text-fg-muted">{a.contactName}</p>
-            {canEdit && a.status === "booked" && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
+            {canEdit && !clinicResource(resources.find((item) => item.id === a.resourceId)) && a.status === "booked" && (
+              <fieldset disabled={statusBusy} className="mt-1.5 flex flex-wrap gap-1">
                 <CardAction primary onClick={() => set(a, "done")}><Check />{t("markDone")}</CardAction>
                 <CardAction onClick={() => set(a, "no_show")}><UserX />{t("markNoShow")}</CardAction>
                 {a.contactPhone && <CardAction onClick={() => { window.location.href = `tel:${a.contactPhone}`; }}><Phone /></CardAction>}
-              </div>
+              </fieldset>
             )}
           </>
         );
@@ -390,7 +533,12 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
     }
     const [year, month, day] = date.split("-").map(Number);
     const [h, mm] = time.split(":").map(Number);
-    const startsAt = fromLocal(Date.UTC(year!, month! - 1, day!, h!, mm!));
+    const wall = Date.UTC(year!, month! - 1, day!, h!, mm!);
+    const startsAt = fromLocal(wall);
+    if (!Number.isFinite(startsAt) || localDate(startsAt).getTime() !== wall || startsAt <= Date.now()) {
+      setError("Укажите существующие будущие дату и время в часовом поясе компании.");
+      return;
+    }
     const input = { resourceId, serviceId: block ? undefined : serviceId, startsAt: new Date(startsAt).toISOString(), durationMin: duration, contactName: name.trim(), contactPhone: phone.trim(), note, block };
     const r = existing ? await updateAppointment(existing.id, input) : await createAppointment(input);
     if (!r.ok) { setError(r.error); return; }
@@ -403,20 +551,20 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
         <h2 className="text-[13px] font-medium">{existing ? t("edit") : block ? t("block") : t("newAppt")}</h2>
         <button onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
       </div>
-      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      <form aria-label={existing ? t("edit") : t("newAppt")} onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         {!existing && <Segmented label="Тип" value={block ? "block" : "appt"} onChange={(v) => setBlock(v === "block")} items={[{ value: "appt", label: t("newAppt") }, { value: "block", label: t("block") }]} />}
         <Field label={t("staff")}><Select value={resourceId} onChange={(e) => setResourceId(e.target.value)}>{resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
         {!block && <Field label={t("service")}><Select required value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDuration(services.find((s) => s.id === e.target.value)?.durationMin ?? 60); }}>{!serviceId && <option value="">Выберите услугу</option>}{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
         <div className="grid grid-cols-2 gap-2">
-          <Field label={t("date")}><Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Field label={t("start")}><Input type="time" required step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+          <Field label={t("date")}><Input aria-label={t("date")} type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label={t("start")}><Input aria-label={t("start")} type="time" required step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
         </div>
         <Field label={t("duration")}><Input type="number" required min={15} max={720} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></Field>
         {!block && <>
-          <Field label={t("client")}><Input required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label={t("phone")}><Input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" /></Field>
+          <Field label={t("client")}><Input aria-label={t("client")} required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t("phone")}><Input aria-label={t("phone")} required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" /></Field>
         </>}
-        <Field label={t("note")}><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={block ? "Обед, выходной, ремонт подъёмника" : ""} /></Field>
+        <Field label={t("note")}><Textarea aria-label={t("note")} rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={block ? "Обед, выходной, ремонт подъёмника" : ""} /></Field>
         {error && <p className="rounded-[10px] bg-danger-bg px-3 py-2 text-xs text-danger" role="alert">{error}</p>}
         <p className="text-xs text-fg-muted">{t("awaitingNote")}</p>
         <Button variant="primary" loading={pending} disabled={pending || (!block && !serviceId)} className="mt-auto justify-center">{existing ? t("save") : tc("create")}</Button>
@@ -425,18 +573,18 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
   );
 }
 
-function AppointmentPanel({ a, resource, onClose, onChanged, onEdit, canEdit }: { a: Appointment; resource?: Resource; onClose: () => void; onChanged: (a: Appointment) => void; onEdit: () => void; canEdit: boolean }) {
+function AppointmentPanel({ a, resource, onClose, onStatus, statusBusy, onEdit, canEdit }: StatusControls & { a: Appointment; resource?: Resource; onClose: () => void; onEdit: () => void; canEdit: boolean }) {
   const { formatTime, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const tc = useTranslations("common");
-  const set = async (status: Appointment["status"]) => { const r = await setAppointmentStatus(a.id, status); if (r.ok) onChanged(r.data!); else toast.error(r.error); };
+  const set = (status: Appointment["status"]) => onStatus(a, status);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
         <h2 className="truncate text-[13px] font-medium">{a.status === "blocked" ? t("blocked") : a.serviceName}</h2>
         <button onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
       </div>
-      <div className="flex flex-col gap-3 p-3">
+      <fieldset disabled={statusBusy} className="flex min-w-0 flex-col gap-3 p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <Pill tone={STATUS_TONE[a.status]}>{t(`status.${a.status}`)}</Pill>
           {a.createdByAi && <Pill tone="neutral"><Bot className="mr-0.5 inline size-3" />{t("createdByAi")}</Pill>}
@@ -460,7 +608,7 @@ function AppointmentPanel({ a, resource, onClose, onChanged, onEdit, canEdit }: 
         {canEdit && a.status === "held" && <Button size="sm" variant="danger" onClick={() => set("cancelled")}>{t("cancel")}</Button>}
         {canEdit && a.status === "blocked" && <Button size="sm" variant="danger" className="w-fit" onClick={() => set("cancelled")}>Снять блокировку</Button>}
         {canEdit && <p className="text-[11px] text-fg-faint">{t("dragHint")}</p>}
-      </div>
+      </fieldset>
     </div>
   );
 }

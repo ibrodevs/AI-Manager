@@ -1,0 +1,15 @@
+export type Pair = { id: string; name: string };
+export type Resource = Pair & { kind: string; branchId: string | null; staffId: string | null };
+export type Service = Pair & { durationMin: number };
+export type Rule = { bufferBeforeMin: number; bufferAfterMin: number; changeNoticeMin: number };
+export type CalendarOptions = { timezone: string; resources: Resource[]; branches: Pair[]; staff: Pair[]; services: Service[]; policy: Rule };
+export type Slot = { startsAt: string; endsAt: string; available: boolean; reason: string };
+export type Slots = { timezone: string; configured: boolean; slots: Slot[] };
+export type BookingState = "held" | "booked" | "cancelled" | "done" | "no_show" | "blocked";
+export type Booking = { id: string; resourceId: string; serviceId: string | null; contactId: string | null; leadId: string | null; contactName?: string;
+  startsAt: string; endsAt: string; status: BookingState; note: string; };
+export type BookingExpected = Pick<Booking, "status" | "startsAt" | "endsAt" | "resourceId" | "serviceId" | "contactId" | "leadId">;
+export type BookingInput = { resourceId?: string; serviceId?: string; contactId?: string; startsAt?: string; note?: string };
+export type History = { at: string; action: string; before: unknown; after: unknown };
+export type Window = { start: string; end: string };
+export type CalendarException = { id: string; resourceId: string | null; branchId: string | null; day: string; windows: Window[]; label: string };

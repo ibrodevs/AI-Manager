@@ -16,8 +16,8 @@ const VOICES = [
   { id: "timur", name: "Тимур", desc: "спокойный мужской" }, { id: "ermek", name: "Эрмек", desc: "энергичный мужской" },
 ];
 
-export function AssistantView({ settings, numbers, plan, members, canEdit, canBilling, autoTest, engine }: {
-  settings: AssistantSettings; numbers: PhoneNumber[]; plan: Plan; members: { userId: string; name: string }[]; canEdit: boolean; canBilling: boolean; autoTest: boolean;
+export function AssistantView({ settings, numbers, plan, members, canEdit, canBilling, autoTest, allowVoiceTest = true, engine }: {
+  settings: AssistantSettings; numbers: PhoneNumber[]; plan: Pick<Plan, "modes">; members: { userId: string; name: string }[]; canEdit: boolean; canBilling: boolean; autoTest: boolean; allowVoiceTest?: boolean;
   engine: { llm: boolean; model?: string; mock: boolean; pending?: boolean };
 }) {
   const t = useTranslations("assistant");
@@ -59,7 +59,7 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
                   <button key={v.id} type="button" onClick={() => set("voice", v.id)}
                     className={cn("flex items-center gap-2 rounded-[10px] border px-3 py-2 text-left", s.voice === v.id ? "border-fg-muted bg-active" : "border-line hover:border-line-strong")}>
                     <span className="min-w-0 flex-1"><span className="block text-[13px]">{v.name}</span><span className="block text-xs text-fg-muted">{v.desc}</span></span>
-                    <span role="button" tabIndex={0} aria-label={t("voiceListen")} onClick={(e) => { e.stopPropagation(); preview(s.greeting); }} className="inline-flex size-6 items-center justify-center rounded-full border border-line hover:bg-hover"><Play className="size-3" /></span>
+                    {allowVoiceTest && <span role="button" tabIndex={0} aria-label={t("voiceListen")} onClick={(e) => { e.stopPropagation(); preview(s.greeting); }} className="inline-flex size-6 items-center justify-center rounded-full border border-line hover:bg-hover"><Play className="size-3" /></span>}
                   </button>
                 ))}
               </div>
@@ -169,9 +169,9 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
             </section>
           </fieldset>
         </div>
-        {/* На телефоне тест AI — первым: это главный сценарий демо */}
         <aside className="flex min-h-0 flex-col border-l border-line max-lg:order-first max-lg:h-[78dvh] max-lg:border-b max-lg:border-l-0">
-          <TestCall greeting={s.greeting} autoStart={autoTest} voiceRate={s.speed} engine={engine} />
+          <TestCall greeting={allowVoiceTest ? s.greeting : `Сохранённое приветствие: ${s.greeting}`} autoStart={autoTest} voiceRate={s.speed} engine={engine} allowVoice={allowVoiceTest}
+            title={allowVoiceTest ? undefined : "Проверка прежнего текстового контура"} />
         </aside>
       </div>
     </div>

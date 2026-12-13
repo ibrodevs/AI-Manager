@@ -6,17 +6,18 @@ import type { AppNotification } from "@all/types";
 import { markNotificationsRead } from "@/lib/actions";
 import { relativeTime } from "@/lib/format";
 
-const GROUP: Record<AppNotification["kind"], "leads" | "calls" | "system"> = {
+const GROUP: Record<string, "leads" | "calls" | "system"> = {
   lead_new: "leads", lead_urgent: "leads", complaint: "leads", chat_takeover: "leads",
   call_missed: "calls", limit_80: "system", limit_100: "system", integration_error: "system", payment_due: "system", kb_published: "system",
 };
 
 export function NotificationsPanel({ open, onOpenChange, items, onRead }: { open: boolean; onOpenChange: (v: boolean) => void; items: AppNotification[]; onRead: (ids?: string[]) => void }) {
   const t = useTranslations("notifications");
-  const groups = (["leads", "calls", "system"] as const).map((g) => ({ g, list: items.filter((n) => GROUP[n.kind] === g) })).filter((x) => x.list.length);
+  const groups = (["leads", "calls", "system"] as const).map((g) => ({ g, list: items.filter((n) => (GROUP[n.kind] ?? (n.kind.startsWith("lead.") || String(n.kind)==="staff.assigned" ? "leads" : n.kind.startsWith("call.") ? "calls" : "system")) === g) })).filter((x) => x.list.length);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={t("title")} width={400}
-      footer={<Button size="sm" onClick={async () => { await markNotificationsRead(); onRead(); }}>{t("readAll")}</Button>}>
+      footer={<div className="flex justify-between gap-3"><Button size="sm" onClick={async () => { await markNotificationsRead(); onRead(); }}>{t("readAll")}</Button>
+        <Link href="/app/notifications" className="self-center text-sm underline" onClick={()=>onOpenChange(false)}>История и настройки</Link></div>}>
       {items.length === 0 ? <EmptyState title={t("empty")} /> : (
         <div className="-mx-4 -my-3">
           {groups.map(({ g, list }) => (

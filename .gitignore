@@ -27,3 +27,6 @@ HACKATHON_ACCESS.md
 .backend/
 
 *.tsbuildinfo
+
+# Generated output for the separate synthetic widget acceptance site
+/stage4-widget-site/

@@ -158,6 +158,7 @@ export interface Service {
   name: string;
   synonyms: string[];
   description?: string;
+  knowledgeDetails?: { limits?:string; upsell?:string; exclusions?:string };
   priceType: PriceType;
   priceMin?: number;
   priceMax?: number;
@@ -315,7 +316,7 @@ export interface ChatMessage {
   attachments: Attachment[];
   /** Расшифровка голосового сообщения */
   transcript?: string;
-  status: "draft" | "queued" | "sent" | "delivered" | "failed";
+  status: "draft" | "queued" | "saved_local" | "sent" | "delivered" | "failed";
   createdAt: IsoDate;
 }
 

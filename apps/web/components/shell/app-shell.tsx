@@ -28,6 +28,7 @@ export interface ShellProps {
   counts: { leads: number; unanswered: number; chats: number };
   notifications: AppNotification[];
   banners: BannerData;
+  django?: boolean;
   mock: boolean;
   /** Hackathon MVP на Supabase: без тарифа и минут в навигации */
   mvp: boolean;
@@ -118,6 +119,15 @@ export function AppShell(props: ShellProps) {
     { href: "/app/settings", key: "settings", icon: Settings },
   ].filter((n) => !props.hidden.includes(n.key));
 
+  // Split the already permission-filtered list once, keeping the mobile order.
+  const mobilePrimary = [
+    nav.find((n) => n.key === "overview"),
+    nav.find((n) => n.key === "leads"),
+    nav.find((n) => n.key === "contacts"),
+    nav.find((n) => n.key === "inbox") ?? nav.find((n) => n.key === "assistant"),
+  ].filter((item) => item !== undefined);
+  const mobileMore = nav.filter((item) => !mobilePrimary.includes(item));
+
   const isActive = (href: string) => (href === "/app" ? pathname === "/app" : pathname.startsWith(href));
   const current = nav.find((n) => isActive(n.href));
   const unread = notifications.filter((n) => !n.readAt).length;
@@ -145,6 +155,7 @@ export function AppShell(props: ShellProps) {
             </MenuTrigger>
             <MenuContent align="start">
               <MenuLabel>{props.company.name}</MenuLabel>
+              {props.django && <MenuItem onSelect={() => router.push("/workspaces")}>{t("nav.myCompanies")}</MenuItem>}
               <MenuItem>{t("nav.allBranches")}</MenuItem>
               {props.company.branches.map((b) => <MenuItem key={b.id}>{b.name}</MenuItem>)}
             </MenuContent>
@@ -215,6 +226,7 @@ export function AppShell(props: ShellProps) {
                   </>
                 )}
                 <MenuSeparator />
+                {props.django && <MenuItem icon={<UserCog />} onSelect={() => router.push("/app/account")}>{t("nav.myAccount")}</MenuItem>}
                 <MenuItem icon={<LogOut />} onSelect={async () => { await logout(); router.push("/login"); router.refresh(); }}>{t("nav.logout")}</MenuItem>
               </MenuContent>
             </Menu>
@@ -241,19 +253,20 @@ export function AppShell(props: ShellProps) {
               </span>
             </Tooltip>
           )}
-          <button type="button" onClick={() => setPaletteOpen(true)}
+          <button type="button" onClick={() => setPaletteOpen(true)} aria-label={t("common.search")}
             className="ml-auto flex h-8 w-64 items-center gap-2 rounded-full border border-line px-3 text-[13px] text-fg-faint hover:border-line-strong max-lg:w-auto">
             <Search className="size-3.5" />
             <span className="flex-1 text-left max-lg:hidden">{t("common.search")}</span>
             <span className="flex gap-0.5 max-lg:hidden"><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
           </button>
-          <AiSwitch mode={props.aiMode} disabled={!props.canToggleAi} />
+          {props.django && <span className="hidden text-xs text-fg-muted sm:inline" title="Переключатель показывает сохранённый режим, а не факт подключения.">Провайдер не подключён</span>}
+          <AiSwitch mode={props.aiMode} disabled={!props.canToggleAi} savedOnly={props.django} />
           <button type="button" onClick={() => setNotifOpen(true)} aria-label={t("notifications.title")}
             className="relative inline-flex size-8 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg">
             <Bell className="size-[18px]" />
             {unread > 0 && <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-fg px-1 text-[9px] font-semibold tabular-nums text-bg-app">{unread}</span>}
           </button>
-          {props.aiMode !== "off" && <div className="glow-line pointer-events-none absolute inset-x-0 -bottom-px opacity-70" aria-hidden />}
+          {!props.django && props.aiMode !== "off" && <div className="glow-line pointer-events-none absolute inset-x-0 -bottom-px opacity-70" aria-hidden />}
         </header>
         {props.banners.support && (
           <div className="flex h-8 shrink-0 items-center justify-center gap-3 bg-warning-bg text-xs text-warning">
@@ -267,11 +280,11 @@ export function AppShell(props: ShellProps) {
 
       {/* Мобильная нижняя навигация */}
       <nav aria-label="Нижняя навигация" className="fixed inset-x-0 bottom-0 z-30 flex h-14 items-stretch border-t border-line bg-elevated md:hidden">
-        {[nav.find((n) => n.key === "overview"), nav.find((n) => n.key === "leads"), nav.find((n) => n.key === "contacts"), nav.find((n) => n.key === "inbox") ?? nav.find((n) => n.key === "assistant")].filter(Boolean).map((item) => {
-          const Icon = item!.icon;
+        {mobilePrimary.map((item) => {
+          const Icon = item.icon;
           return (
-            <Link key={item!.key} href={item!.phase1b ? "#" : item!.href} className={cn("flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]", isActive(item!.href) ? "text-fg" : "text-fg-muted", item!.phase1b && "opacity-45")}>
-              <Icon className="size-5" />{t(`nav.${item!.key}`)}
+            <Link key={item.key} href={item.phase1b ? "#" : item.href} className={cn("flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px]", isActive(item.href) ? "text-fg" : "text-fg-muted", item.phase1b && "opacity-45")}>
+              <Icon className="size-5" />{t(`nav.${item.key}`)}
             </Link>
           );
         })}
@@ -280,14 +293,16 @@ export function AppShell(props: ShellProps) {
             <MoreHorizontal className="size-5" />{t("nav.more")}
           </MenuTrigger>
           <MenuContent>
-            {nav.filter((n) => !["overview", "leads", "contacts", props.hidden.includes("inbox") ? "assistant" : "inbox", "calendar"].includes(n.key)).map((n) => (
+            {props.django && <MenuItem onSelect={() => router.push("/workspaces")}>{t("nav.myCompanies")}</MenuItem>}
+            {props.django && <MenuItem onSelect={() => router.push("/app/account")}>{t("nav.myAccount")}</MenuItem>}
+            {mobileMore.map((n) => (
               <MenuItem key={n.key} onSelect={() => router.push(n.href)}>{t(`nav.${n.key}`)}</MenuItem>
             ))}
           </MenuContent>
         </Menu>
       </nav>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi}
+      <CommandPalette savedOnly={props.django} open={paletteOpen} onOpenChange={setPaletteOpen} canToggleAi={props.canToggleAi}
         canPublish={props.member.role === "owner"} hidden={props.hidden} />
       <NotificationsPanel open={notifOpen} onOpenChange={setNotifOpen} items={notifications} onRead={(ids) => setNotifications((list) => list.map((n) => (!ids || ids.includes(n.id) ? { ...n, readAt: n.readAt ?? new Date().toISOString() } : n)))} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />

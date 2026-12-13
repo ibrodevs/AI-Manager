@@ -19,6 +19,8 @@ const config: NextConfig = {
   // Server Function arguments may contain passwords, MFA codes and customer data.
   logging: { serverFunctions: false, incomingRequests: false, browserToTerminal: false },
   devIndicators: false,
+  // One upload of up to 1 MiB plus multipart/Server Action framing.
+  experimental: { serverActions: { bodySizeLimit: "2mb" } },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

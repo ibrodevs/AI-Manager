@@ -1,0 +1,14 @@
+export const PLAN_NAMES={start:"Старт",business:"Бизнес",pro:"Профи",corporate:"Корпоративный",institution:"Учреждение"} as const;
+export const COUNTERS={users:"Пользователи",branches:"Филиалы",numbers:"Телефонные номера",lines:"Одновременные линии",minutes:"Минуты",dialogs:"Диалоги"} as const;
+export const CHANNELS={widget:"Виджет",telegram:"Telegram",whatsapp:"WhatsApp",instagram:"Instagram",facebook:"Messenger",vk:"ВКонтакте",phone:"Телефония",email:"Email"};
+export const MODES={off:"Выключен",leads:"Лиды",consult:"Консультация (старый режим)",consultation:"Консультация",booking:"Запись",semi:"Полуавтоматический",human:"К человеку",all_human:"Только оператор",leads_only:"Только лиды",on:"Общий режим"};
+export const INTEGRATIONS={google_calendar:"Google Calendar",google_sheets:"Google Sheets",amocrm:"amoCRM",bitrix24:"Bitrix24",yclients:"YCLIENTS",altegio:"Altegio",medical:"МИС",external_rest:"REST",webhook:"Webhook",one_c:"1С",postgres:"PostgreSQL"};
+export const FEATURES={crm:"CRM",calendar:"Календарь",clinic:"Поликлиника",inbox:"Inbox",phone:"Телефония",widget:"Виджет"};
+export const STATUS:Record<string,string>={draft:"Внутренняя версия",published:"Утверждён для публикации",withdrawn:"Снят с публикации"};
+export type Counter=keyof typeof COUNTERS;
+export type PlanCode=keyof typeof PLAN_NAMES;
+export type Limits=Record<Counter,number|null>&{channels:string[];assistantModes:string[];integrations:string[];features:string[];audioRetentionDays:number|null;apiAccess:boolean};
+export type Plan={id:string;code:PlanCode;version:number;label:string;description:string;priceMinor:number|null;currency:string|null;state:string;limits:Limits;createdAt:string};
+export type Assignment={assigned:boolean;active:boolean|null;configuredActive:boolean|null;revision:number;plan:Plan|null;startsAt:string|null;endsAt:string|null;usage:Partial<Record<Counter,{used:number;limit:number|null;threshold:number|null}>>;
+  history:{revision:number;active:boolean;reason:string;createdAt:string;code:PlanCode;version:number}[]};
+export type Company={id:string;name:string;status:string};

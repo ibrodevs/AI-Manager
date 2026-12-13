@@ -22,11 +22,13 @@ const HREF: Record<(typeof PAGES)[number], string> = {
   analytics: "/app/analytics", integrations: "/app/integrations", team: "/app/team", billing: "/app/billing", settings: "/app/settings",
 };
 
-export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hidden }: {
-  open: boolean; onOpenChange: (v: boolean) => void; canToggleAi: boolean; canPublish: boolean; hidden: string[];
+export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hidden, savedOnly }: {
+  open: boolean; onOpenChange: (v: boolean) => void; canToggleAi: boolean; canPublish: boolean; hidden: string[]; savedOnly?: boolean;
 }) {
   const t = useTranslations();
   const router = useRouter();
+  // The palette has no Radix Trigger: it can open from any control via ⌘/Ctrl+K.
+  const restoreFocus = React.useRef<HTMLElement | null>(null);
   const [q, setQ] = React.useState("");
   const [res, setRes] = React.useState<SearchResult>({ calls: [], contacts: [], leads: [] });
 
@@ -42,7 +44,7 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
     return () => { clearTimeout(id); ctl.abort(); };
   }, [q]);
 
-  const go = (href: string) => { onOpenChange(false); router.push(href); };
+  const go = (href: string) => { restoreFocus.current = null; onOpenChange(false); router.push(href); };
   const item = "flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13px] data-[selected=true]:bg-hover [&_svg]:size-4 [&_svg]:text-fg-muted";
   const group = "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-fg-faint";
 
@@ -50,10 +52,23 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-[12vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line-strong bg-elevated shadow-[var(--shadow-pop)]">
+        <Dialog.Content
+          onOpenAutoFocus={() => {
+            const origin = document.activeElement;
+            restoreFocus.current = origin instanceof HTMLElement ? origin : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            const origin = restoreFocus.current;
+            restoreFocus.current = null;
+            if (origin?.isConnected) {
+              event.preventDefault();
+              origin.focus({ preventScroll: true });
+            }
+          }}
+          className="fixed left-1/2 top-[12vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line-strong bg-elevated shadow-[var(--shadow-pop)]">
           <Dialog.Title className="sr-only">{t("palette.placeholder")}</Dialog.Title>
           <Command label={t("palette.placeholder")} shouldFilter={true}>
-            <Command.Input value={q} onValueChange={setQ} placeholder={t("palette.placeholder")} autoFocus
+            <Command.Input value={q} onValueChange={setQ} placeholder={t("palette.placeholder")}
               className="h-12 w-full border-b border-line bg-transparent px-4 text-sm placeholder:text-fg-faint focus:outline-none" />
             <Command.List className="max-h-[420px] overflow-y-auto p-1.5">
               <Command.Empty className="px-3 py-6 text-center text-[13px] text-fg-muted">{t("palette.empty")}</Command.Empty>
@@ -86,12 +101,12 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
               )}
               <Command.Group heading={t("palette.actions")} className={group}>
                 {!hidden.includes("leads") && <Command.Item onSelect={() => go("/app/leads?create=1")} className={item}><Plus /> {t("palette.createLead")}</Command.Item>}
-                {!hidden.includes("assistant") && <Command.Item onSelect={() => go("/app/assistant?test=1")} className={item}><PhoneCall /> {t("palette.testCall")}</Command.Item>}
+                {!hidden.includes("assistant") && <Command.Item onSelect={() => go(savedOnly ? "/app/assistant" : "/app/assistant?test=1")} className={item}><PhoneCall /> {savedOnly ? "Конфигурация ассистента" : t("palette.testCall")}</Command.Item>}
                 {canPublish && <Command.Item onSelect={async () => { onOpenChange(false); const r = await publishQuestionnaire(); if (r.ok) toast.success(t("knowledge.published_ok", { version: r.data ?? 0 })); else toast.error(r.error); router.refresh(); }} className={item}>
                   <Upload /> {t("palette.publish")}
                 </Command.Item>}
                 {canToggleAi && (["on", "leads_only", "all_human", "off"] as AiMode[]).map((m) => (
-                  <Command.Item key={m} value={`ai ${t(`ai.${m}`)}`} onSelect={async () => { onOpenChange(false); await setAiMode(m); toast(`${t("ai.label")}: ${t(`ai.${m}`)}`, { description: t("ai.applied") }); router.refresh(); }} className={item}>
+                  <Command.Item key={m} value={`ai ${t(`ai.${m}`)}`} onSelect={async () => { onOpenChange(false); const result = await setAiMode(m); if (!result.ok) { toast.error(result.error); return; } toast(`${t("ai.label")}: ${t(`ai.${m}`)}`, { description: savedOnly ? "Режим сохранён; провайдер не подключён." : t("ai.applied") }); router.refresh(); }} className={item}>
                     <Power /> {t("palette.toggleAi", { mode: t(`ai.${m}`) })}
                   </Command.Item>
                 ))}

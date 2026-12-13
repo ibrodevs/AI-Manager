@@ -12,30 +12,38 @@ import type { Faq, Service, UnansweredQuestion, Weekday } from "@all/types";
 import { answerUnanswered, publishQuestionnaire, rollbackQuestionnaire, setField } from "@/lib/actions";
 import type { QuestionnaireState } from "@/lib/data/types";
 import { relativeTime } from "@/lib/format";
+import { compareKnowledge, getQuestionnaireExport, importQuestionnaire, setKnowledgeApplicability } from "@/lib/knowledge-business-actions";
+import type { Compare } from "@/lib/knowledge-business-types";
+import { StaffTransferForm } from "./staff-transfer-form";
+import { FaqTemplate } from "./faq-template";
 import { AiPreview } from "./ai-preview";
 import { FieldEditor } from "./field-editor";
 
 type BlockKey = number | "unanswered";
 
-export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unansweredId }: { q: QuestionnaireState; canEdit: boolean; canPublish: boolean; initialBlock?: number; unansweredId?: string }) {
+export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unansweredId, django }: { django?:boolean; q: QuestionnaireState; canEdit: boolean; canPublish: boolean; initialBlock?: number; unansweredId?: string }) {
   const t = useTranslations("knowledge");
   const tc = useTranslations("common");
   const router = useRouter();
   const [fields, setFields] = React.useState<FieldValues>(q.fields);
-  const [block, setBlock] = React.useState<BlockKey>(unansweredId ? "unanswered" : initialBlock ?? 1);
+  const [block, setBlock] = React.useState<BlockKey>(unansweredId ? "unanswered" : BLOCKS.some((b)=>b.id===initialBlock)?initialBlock! : 1);
   const [saving, setSaving] = React.useState<"idle" | "saving" | "saved">("idle");
   const [changed, setChanged] = React.useState(new Set(q.changedSincePublish));
   const [publishOpen, setPublishOpen] = React.useState(false);
   const [rollbackTo, setRollbackTo] = React.useState<number | null>(null);
   const [diffOpen, setDiffOpen] = React.useState(false);
+  const [diff,setDiff]=React.useState<Compare>();
   const [unanswered, setUnanswered] = React.useState(q.unanswered);
   const [focusKey, setFocusKey] = React.useState<string>();
   React.useEffect(() => { setFields(q.fields); setChanged(new Set(q.changedSincePublish)); setUnanswered(q.unanswered); }, [q]);
 
   const counts = { services: q.services.filter((s) => s.active).length, staff: q.staff.length, faq: q.faq.filter((f) => f.active).length };
   // Индекс полноты обновляется сразу при вводе
-  const index = completeness(fields, counts);
-  const missing = missingRequired(fields, counts);
+  const index = django ? q.draft.completeness : completeness(fields, counts);
+  const missing = django && q.missingRequired ? q.missingRequired.map((key)=>{
+    const block = BLOCKS.find(b=>b.fields.some(f=>f.key===key) || b.key===key || key.startsWith(b.key+"."));
+    return {key,block:block?.id??1,label:block?.fields.find(f=>f.key===key)?.label??({"services":"Хотя бы одна услуга","faq":"Минимум 10 разных вопросов с ответом","services.duration":"Длительность у каждой услуги"} as Record<string,string>)[key]??key};
+  }) : missingRequired(fields, counts);
   const contradictions = React.useMemo(() => findContradictions(q.services, q.faq), [q.services, q.faq]);
   const visibleBlocks = BLOCKS;
 
@@ -49,8 +57,10 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
     if (prev) clearTimeout(prev);
     timers.current.set(key, setTimeout(async () => {
       const r = await setField(key, value === "" ? null : value);
-      if (!r.ok) { toast.error(r.error); setSaving("idle"); return; }
-      setSaving("saved");
+      if (!r.ok) { timers.current.delete(key); toast.error(r.error); setSaving(timers.current.size ? "saving" : "idle"); return; }
+      timers.current.delete(key);
+      setSaving(timers.current.size ? "saving" : "saved");
+      if (django && !timers.current.size) router.refresh();
     }, 600));
   };
 
@@ -69,21 +79,40 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
           {saving === "saving" && <><Loader2 className="size-3 animate-spin" />{tc("saving")}</>}
           {saving === "saved" && <><Check className="size-3" />{tc("saved")}</>}
         </span>
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" icon={<GitCompare />} onClick={() => setDiffOpen(true)} disabled={!changed.size}>{t("compare")}</Button>
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {django&&<>
+            <Link href="/app/knowledge/library" className="rounded border border-line px-2 py-1 text-xs">Каталог и документы</Link>
+            <Button size="sm" onClick={async()=>{
+              const r=await getQuestionnaireExport();if(!r.ok){toast.error(r.error);return;}
+              const url=URL.createObjectURL(new Blob([JSON.stringify(r.data,null,2)],{type:"application/json"}));
+              const link=document.createElement("a");link.href=url;link.download="all-manager-questionnaire.json";link.click();URL.revokeObjectURL(url);
+            }}>Экспорт анкеты</Button>
+            {canEdit&&<label className="cursor-pointer rounded border border-line px-2 py-1 text-xs">Импорт JSON<input type="file" accept=".json,application/json" className="sr-only" onChange={async(event)=>{
+              const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(!file)return;
+              if(file.size>500000){toast.error("Файл анкеты не должен превышать 500 КБ.");return;}
+              let data:object;try{data=JSON.parse(await file.text());}catch{toast.error("Некорректный JSON.");return;}
+              if(!data||typeof data!=="object"||!("fields" in data)){toast.error("Используйте формат экспорта анкеты.");return;}
+              const result=await importQuestionnaire(data);if(!result.ok){toast.error(result.error);return;}
+              toast.success("Поля анкеты импортированы.");router.refresh();
+            }} /></label>}
+          </>}
+          <Button size="sm" variant="ghost" icon={<GitCompare />} onClick={async () => {
+            if(django && q.published){const r=await compareKnowledge(q.published.version);if(!r.ok){toast.error(r.error);return;}setDiff(r.data);}
+            setDiffOpen(true);
+          }} disabled={django ? !q.published : !changed.size}>{t("compare")}</Button>
           <Menu>
             <MenuTrigger disabled={!canPublish} className="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-secondary hover:bg-hover disabled:opacity-50"><History className="size-3.5" />{t("rollback")}</MenuTrigger>
             <MenuContent>
               <MenuLabel>{t("versions")}</MenuLabel>
               {q.versions.map((v) => (
                 <MenuItem key={v.version} onSelect={() => v.status !== "published" && setRollbackTo(v.version)}>
-                  v{v.version} · {v.publishedAt ? relativeTime(v.publishedAt) : ""} {v.status === "published" ? "· текущая" : ""}
+                  v{v.version} · {v.publishedAt ? relativeTime(v.publishedAt) : ""} {("author" in v && typeof v.author==="string")?v.author:""} {v.status === "published" ? "· текущая" : ""}
                 </MenuItem>
               ))}
             </MenuContent>
           </Menu>
           <Tooltip content={canPublish ? (missing.length ? `${missing.length} обязательных не заполнено` : "") : "Публикует собственник"}>
-            <span><Button size="sm" variant="primary" icon={<Upload />} disabled={!canPublish} onClick={() => setPublishOpen(true)}>{t("publish")}</Button></span>
+            <span><Button size="sm" variant="primary" icon={<Upload />} disabled={!canPublish || saving==="saving"} onClick={() => setPublishOpen(true)}>{t("publish")}</Button></span>
           </Tooltip>
         </div>
       </div>
@@ -103,7 +132,7 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
           </button>
           <ol className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {visibleBlocks.map((b) => {
-              const p = blockProgress(b, fields, counts);
+              const p = django ? (q.blockProgress?.[b.id] ?? 0)/100 : blockProgress(b, fields, counts);
               const needs = missing.some((m) => m.block === b.id);
               return (
                 <li key={b.id}>
@@ -131,7 +160,11 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
             <UnansweredList items={unanswered} canEdit={canEdit} highlight={unansweredId} onAnswered={(id) => { setUnanswered((l) => l.filter((x) => x.id !== id)); router.refresh(); }} />
           ) : current ? (
             <BlockForm block={current} fields={fields} sources={q.fieldSources} onChange={update} canEdit={canEdit} counts={counts} focusKey={focusKey} q={q}
-              contradictions={current.table === "faq" || current.table === "services" ? contradictions : []} />
+              django={django} onApplicability={async(key,skip,reason)=>{
+                const r=await setKnowledgeApplicability(key,skip,reason); if(!r.ok){toast.error(r.error);return;}
+                router.refresh();
+              }}
+              contradictions={django ? q.contradictions??[] : current.table === "faq" || current.table === "services" ? contradictions : []} />
           ) : null}
         </div>
 
@@ -146,10 +179,10 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
 
       <PublishDialog open={publishOpen} onOpenChange={setPublishOpen} version={q.draft.version} missing={missing} onGo={(m) => { setPublishOpen(false); goToField(m.block, m.key); }}
         onPublished={() => { setChanged(new Set()); router.refresh(); }} />
-      <ConfirmDialog open={rollbackTo != null} onOpenChange={(v) => !v && setRollbackTo(null)} title={t("rollbackTitle", { version: rollbackTo ?? 0 })} description={t("rollbackDesc", { version: rollbackTo ?? 0 })}
+      <ConfirmDialog open={rollbackTo != null} onOpenChange={(v) => !v && setRollbackTo(null)} title={t("rollbackTitle", { version: rollbackTo ?? 0 })} description={django ? "Будет опубликована новая копия выбранной версии. Текущие услуги, цены, расписание, сотрудники и рабочие записи не изменятся." : t("rollbackDesc", { version: rollbackTo ?? 0 })}
         confirmLabel={t("rollback")} cancelLabel={tc("cancel")}
         onConfirm={async () => { const r = await rollbackQuestionnaire(rollbackTo!); if (r.ok) { toast.success(t("rolledBack", { version: r.data! })); router.refresh(); } else toast.error(r.error); }} />
-      <DiffSheet open={diffOpen} onOpenChange={setDiffOpen} keys={[...changed]} fields={fields} publishedVersion={q.published?.version ?? 0} />
+      <DiffSheet open={diffOpen} onOpenChange={setDiffOpen} keys={[...changed]} fields={fields} diff={diff} publishedVersion={q.published?.version ?? 0} />
     </div>
   );
 }
@@ -164,9 +197,9 @@ function Ring({ value }: { value: number }) {
   );
 }
 
-function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey, q, contradictions }: {
+function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey, q, contradictions, django, onApplicability }: {
   block: BlockDef; fields: FieldValues; sources: Record<string, string>; onChange: (k: string, v: unknown) => void; canEdit: boolean;
-  counts: { services: number; staff: number; faq: number }; focusKey?: string; q: QuestionnaireState; contradictions: string[];
+  counts: { services: number; staff: number; faq: number }; focusKey?: string; q: QuestionnaireState; contradictions: string[]; django?:boolean; onApplicability:(key:string,skip:boolean,reason:string)=>Promise<void>;
 }) {
   const t = useTranslations("knowledge");
   const te = useTranslations("enums");
@@ -191,11 +224,15 @@ function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey
         </div>
       )}
       {block.table ? (
-        <TableBlockSummary table={block.table} count={counts[block.table]} q={q} />
+        <><TableBlockSummary table={block.table} count={counts[block.table]} q={q} />
+        {django&&block.table==="staff"&&<StaffTransferForm staff={q.staff} initial={q.staffTransfer??{}} canEdit={canEdit}/>}
+        {django&&block.table==="faq"&&<FaqTemplate sphere={q.sphere??"other"} faq={q.faq} skipped={fields["faq.templateSkipped"]} canEdit={canEdit} onSkip={v=>onChange("faq.templateSkipped",v)} />}</>
       ) : (
         <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
-          {block.fields.map((f) => (
-            <FieldEditor key={f.key} def={f} value={fields[f.key]} source={sources[f.key]} onChange={(v) => onChange(f.key, v)} disabled={!canEdit} levelLabel={te(`level.${f.level}`)} levelFull={te(`levelFull.${f.level}`)} highlight={focusKey === f.key} />
+          {block.fields.filter(f=>!f.spheres || f.spheres.includes(String(fields["company.sphere"]??q.sphere??"other"))).map((f) => (
+            <FieldEditor key={f.key} def={f} applicability={django && (f.level!=="required" || f.requiredWhen==="booking" && !["booking","semi"].includes(q.mode??"") ) && !(f.requiredWhen==="has_promo"&&fields["promo.text"]) ? {
+              reason:q.notApplicable?.[f.key], change:(skip,reason)=>onApplicability(f.key,skip,reason)
+            }:undefined} value={fields[f.key]} source={sources[f.key]} onChange={(v) => onChange(f.key, v)} disabled={!canEdit} levelLabel={te(`level.${f.level}`)} levelFull={te(`levelFull.${f.level}`)} highlight={focusKey === f.key} />
           ))}
         </div>
       )}
@@ -282,14 +319,19 @@ function PublishDialog({ open, onOpenChange, version, missing, onGo, onPublished
   );
 }
 
-function DiffSheet({ open, onOpenChange, keys, fields, publishedVersion }: { open: boolean; onOpenChange: (v: boolean) => void; keys: string[]; fields: FieldValues; publishedVersion: number }) {
+function DiffSheet({ open, onOpenChange, keys, fields, diff, publishedVersion }: { diff?:Compare; open: boolean; onOpenChange: (v: boolean) => void; keys: string[]; fields: FieldValues; publishedVersion: number }) {
   const t = useTranslations("knowledge");
   const label = (k: string) => BLOCKS.flatMap((b) => b.fields).find((f) => f.key === k)?.label ?? k;
   const show = (v: unknown) => (v == null || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={t("diffTitle", { version: publishedVersion })} width={560}>
       <ul className="flex flex-col gap-3">
-        {keys.map((k) => (
+        {diff?.fields.map(item=><li className="rounded border border-line p-2" key={item.key}>
+          <p className="text-xs font-medium">{label(item.key)}</p><p className="whitespace-pre-wrap text-xs text-fg-muted">Было: {show(item.before)}</p><p className="whitespace-pre-wrap text-xs">Черновик: {show(item.after)}</p>
+        </li>)}
+        {diff?.entries.map(item=><li key={item.id} className="text-sm">{({added:"Добавлено",removed:"Убрано",changed:"Изменено"} as Record<string,string>)[item.state]}: {item.title}</li>)}
+        {diff&&!diff.fields.length&&!diff.entries.length&&<li className="text-sm">Нет изменений полей или разрешённых записей.</li>}
+        {!diff&&keys.map((k) => (
           <li key={k} className="rounded-[10px] border border-line p-2.5">
             <p className="mb-1.5 text-xs font-medium">{label(k)}</p>
             <p className="whitespace-pre-wrap text-[13px] text-success">+ {show(fields[k])}</p>

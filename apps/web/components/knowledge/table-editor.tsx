@@ -11,7 +11,7 @@ import { SheetGrid, type GridColumn, type GridRow } from "./sheet-grid";
 
 type Table = "services" | "staff" | "faq";
 
-type ServiceRow = GridRow & { id?: string; name?: string; synonyms?: string[]; priceType?: Service["priceType"]; priceMin?: number; priceMax?: number; currency?: string; durationMin?: number; staff?: string[]; active?: boolean };
+type ServiceRow = GridRow & { description?:string;limits?:string;upsell?:string;exclusions?:string;branchIds?:string[]; id?: string; name?: string; synonyms?: string[]; priceType?: Service["priceType"]; priceMin?: number; priceMax?: number; currency?: string; durationMin?: number; staff?: string[]; active?: boolean };
 type StaffRow = GridRow & { id?: string; name?: string; specialties?: string[]; services?: string[]; branchId?: string; hours?: Partial<Record<Weekday, [string, string][]>>; languages?: string[]; transferPhone?: string; bookable?: boolean };
 type FaqRow = GridRow & { id?: string; question?: string; synonyms?: string[]; shortAnswer?: string; longAnswer?: string; source?: string; active?: boolean };
 type AnyRow = ServiceRow & StaffRow & FaqRow;
@@ -28,7 +28,7 @@ export function TableEditor({ table, services, staff, faq, branches, canEdit, pr
   const router = useRouter();
 
   const initialRows = React.useMemo<AnyRow[]>(() => {
-    if (table === "services") return services.map((s) => ({ _id: s.id, id: s.id, name: s.name, synonyms: s.synonyms, priceType: s.priceType, priceMin: s.priceMin != null ? s.priceMin / 100 : undefined, priceMax: s.priceMax != null ? s.priceMax / 100 : undefined, currency: s.currency, durationMin: s.durationMin, staff: s.staffIds.map((id) => staff.find((x) => x.id === id)?.name ?? id), active: s.active }) as AnyRow);
+    if (table === "services") return services.map((s) => ({ _id: s.id, id: s.id, name: s.name, description:s.description, limits:s.knowledgeDetails?.limits, upsell:s.knowledgeDetails?.upsell, exclusions:s.knowledgeDetails?.exclusions, branchIds:s.branchIds, synonyms: s.synonyms, priceType: s.priceType, priceMin: s.priceMin != null ? s.priceMin / 100 : undefined, priceMax: s.priceMax != null ? s.priceMax / 100 : undefined, currency: s.currency, durationMin: s.durationMin, staff: s.staffIds.map((id) => staff.find((x) => x.id === id)?.name ?? id), active: s.active }) as AnyRow);
     if (table === "staff") return staff.map((s) => ({ _id: s.id, id: s.id, name: s.name, specialties: s.specialties, services: s.serviceIds.map((id) => services.find((x) => x.id === id)?.name ?? id), branchId: s.branchId, hours: s.hours, languages: s.languages, transferPhone: s.transferPhone, bookable: s.bookable }) as AnyRow);
     const rows = faq.map((f) => ({ _id: f.id, id: f.id, question: f.question, synonyms: f.synonyms, shortAnswer: f.shortAnswer, longAnswer: f.longAnswer, source: f.source, active: f.active }) as AnyRow);
     // «Добавить ответ в анкету» из звонка открывает FAQ с заполненным вопросом
@@ -49,6 +49,10 @@ export function TableEditor({ table, services, staff, faq, branches, canEdit, pr
   const columns: GridColumn<AnyRow>[] = table === "services" ? [
     { key: "name", label: t("cols.name"), width: 230, kind: "text", validate: (r) => (!r.name || r.name.length < 2 ? "Укажите название" : undefined) },
     { key: "synonyms", label: t("cols.synonyms"), width: 220, kind: "chips", placeholder: "через запятую" },
+    { key: "description", label:"Описание", width:220,kind:"text" },
+    { key: "limits", label:"Ограничения", width:220,kind:"text" },
+    { key: "upsell", label:"Что предложить вместе", width:200,kind:"text" },
+    { key: "exclusions", label:"Чего не делаем", width:200,kind:"text" },
     { key: "priceType", label: t("cols.priceType"), width: 130, kind: "select", options: (["exact", "range", "after_inspection"] as const).map((v) => ({ value: v, label: te(`priceType.${v}`) })) },
     { key: "priceMin", label: t("cols.priceMin"), width: 100, kind: "money", disabled: (r) => r.priceType === "after_inspection",
       validate: (r) => (r.priceType !== "after_inspection" && (r.priceMin == null || typeof r.priceMin !== "number") ? "Укажите цену числом" : undefined) },
@@ -89,10 +93,10 @@ export function TableEditor({ table, services, staff, faq, branches, canEdit, pr
     let r: { ok: boolean; error?: string; data?: { id: string }[] | undefined };
     if (table === "services") {
       r = await upsertServices(dirty.map((x) => ({
-        id: x.id, name: x.name!, synonyms: x.synonyms ?? [], priceType: x.priceType ?? "exact",
+        id: x.id, name: x.name!, description:x.description??"", knowledgeDetails:{limits:x.limits??"",upsell:x.upsell??"",exclusions:x.exclusions??""}, synonyms: x.synonyms ?? [], priceType: x.priceType ?? "exact",
         priceMin: x.priceType === "after_inspection" || x.priceMin == null ? undefined : Math.round(Number(x.priceMin) * 100),
         priceMax: x.priceType !== "range" || x.priceMax == null ? undefined : Math.round(Number(x.priceMax) * 100),
-        currency: (x.currency ?? "KGS") as Service["currency"], durationMin: x.durationMin, staffIds: (x.staff ?? []).map(nameToStaff).filter((v): v is string => !!v), branchIds: [], active: x.active ?? true,
+        currency: (x.currency ?? "KGS") as Service["currency"], durationMin: x.durationMin, staffIds: (x.staff ?? []).map(nameToStaff).filter((v): v is string => !!v), branchIds: x.branchIds??[], active: x.active ?? true,
       })));
     } else if (table === "staff") {
       const res = await upsertStaff(dirty.map((x) => ({ id: x.id, name: x.name!, specialties: x.specialties ?? [], serviceIds: (x.services ?? []).map(nameToService).filter((v): v is string => !!v), branchId: x.branchId, hours: (x.hours ?? {}) as Record<string, [string, string][]>, languages: x.languages ?? ["ru"], transferPhone: x.transferPhone || undefined, bookable: x.bookable ?? true })));

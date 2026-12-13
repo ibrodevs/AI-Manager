@@ -38,6 +38,13 @@ export interface AssistantSettings {
 }
 
 export interface QuestionnaireState {
+  staffTransfer?:Record<string,import("../knowledge-business-types").StaffTransfer>;
+  sphere?: string;
+  mode?: string;
+  notApplicable?: Record<string,string>;
+  missingRequired?: string[];
+  contradictions?: string[];
+  blockProgress?: Record<number,number>;
   draft: QuestionnaireVersion;
   published?: QuestionnaireVersion;
   versions: QuestionnaireVersion[];

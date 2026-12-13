@@ -1,17 +1,23 @@
+import { DjangoIdentityForm } from "@/components/auth/django-identity-form";
+import { readIdentityChannels } from "@/lib/django-identity-actions";
+import { identityReturn } from "@/lib/identity-return";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { SignupForm } from "@/components/auth/signup-form";
 import { isSupabase, isDjango } from "@/lib/env";
 
-export const metadata = { title: "Регистрация" };
+export async function generateMetadata() {
+  const t = await getTranslations("auth");
+  return { title: t("signupTitle") };
+}
 
-/** Фаза 1а: регистрация проходит с командой — оставить номер. Самостоятельная — фаза 2. */
-export default async function SignupPage() {
+export default async function SignupPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  if (isDjango) return <DjangoIdentityForm initialMode="register" next={identityReturn((await searchParams).next)} channels={await readIdentityChannels()} />;
   const t = await getTranslations("auth");
   return (
     <div className="flex flex-col gap-5">
       <h1 className="font-display text-2xl font-medium tracking-[-0.03em]">{t("signupTitle")}</h1>
-      {isSupabase || isDjango ? (
+      {isSupabase ? (
         <p className="text-[13px] text-fg-muted">{t("pilotRegistration")}</p>
       ) : (
         <>
