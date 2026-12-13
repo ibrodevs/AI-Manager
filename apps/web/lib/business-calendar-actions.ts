@@ -1,11 +1,11 @@
 "use server";
 
 import { DjangoError, djangoFetch } from "@/lib/django";
-import type { Booking, BookingInput, BookingState, CalendarException, CalendarOptions, History, Pair, Resource, Rule, Slots, Window } from "./business-calendar-types";
+import type { Booking, BookingExpected, BookingInput, BookingState, CalendarException, CalendarOptions, History, Pair, Resource, Rule, Slots, Window } from "./business-calendar-types";
 import { revalidatePath } from "next/cache";
 
 const prefix = "/business/calendar";
-type Result<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
+type Result<T> = { ok: true; data: T } | { ok: false; error: string; code?: string; httpStatus?: number };
 const uid = (s: string) => {
   if (!/^[0-9a-f-]{36}$/i.test(s)) throw new Error("Некорректный идентификатор.");
   return s;
@@ -16,7 +16,7 @@ const date = (s: string) => {
 };
 async function handle<T>(fn: () => Promise<T>): Promise<Result<T>> {
   try { return { ok: true, data: await fn() }; }
-  catch (e) { return { ok: false, error: e instanceof DjangoError ? e.message : "Проверьте данные расписания.", code: e instanceof DjangoError ? e.code : undefined }; }
+  catch (e) { return { ok: false, error: e instanceof DjangoError ? e.message : "Проверьте данные расписания.", code: e instanceof DjangoError ? e.code : undefined, httpStatus: e instanceof DjangoError ? e.status : undefined }; }
 }
 const body = (method: string, data: object) => ({ method, body: JSON.stringify(data), passDetail: true });
 export async function calendarOptions() { return handle(() => djangoFetch<CalendarOptions>(prefix + "/options/")); }
@@ -45,9 +45,9 @@ export async function saveCalendarBooking(key: string | null, data: BookingInput
     return record;
   });
 }
-export async function setCalendarBookingStatus(key: string, status: BookingState) {
+export async function setCalendarBookingStatus(key: string, status: BookingState, expected: BookingExpected) {
   return handle(async () => {
-    const record = await djangoFetch<Booking>(prefix + "/bookings/" + uid(key) + "/status/", body("POST", { status }));
+    const record = await djangoFetch<Booking>(prefix + "/bookings/" + uid(key) + "/status/", body("POST", { status, expected }));
     revalidatePath("/app/calendar");
     return record;
   });

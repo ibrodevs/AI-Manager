@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { changedDraft, checkedStart, readSchedule, reviewedBooking, type ScheduleRead } from "@/lib/schedule-read";
 import { Button, Input, Pill } from "@all/ui";
 import { useRouter } from "next/navigation";
-import { calendarBookingHistory, calendarBookings, calendarContacts, calendarExceptions, calendarOptions, calendarSchedule,
-  calendarSlots, createBusinessCalendarResource, putCalendarException, removeCalendarException, saveCalendarBooking, saveCalendarRules, setCalendarBookingStatus } from "@/lib/business-calendar-actions";
-import type { Booking, BookingState, CalendarException, CalendarOptions, History, Pair, Rule, Slots, Window } from "@/lib/business-calendar-types";
+import { calendarBookingHistory, calendarContacts, calendarExceptions, calendarOptions, calendarSchedule,
+  createBusinessCalendarResource, putCalendarException, removeCalendarException, saveCalendarBooking, saveCalendarRules, setCalendarBookingStatus } from "@/lib/business-calendar-actions";
+import type { Booking, BookingState, CalendarException, CalendarOptions, History, Pair, Rule, Window } from "@/lib/business-calendar-types";
 
 const label: Record<BookingState, string> = {
   held: "Ожидает подтверждения", booked: "Подтверждена", cancelled: "Отменена", done: "Выполнена", no_show: "Неявка", blocked: "Недоступно",
@@ -20,17 +22,19 @@ const cls = "w-full rounded-md border border-line bg-input px-2 py-1.5 text-sm";
 type Props = { timezone: string; canWrite: boolean; canManage: boolean; };
 export function ScheduleBooking({ timezone, canWrite, canManage }: Props) {
   const router = useRouter();
+  const t = useTranslations();
   const [option, setOption] = useState<CalendarOptions>();
   const [resource, setResource] = useState("");
   const [service, setService] = useState("");
   const [branch, setBranch] = useState("");
   const [day, setDay] = useState(() => localDay(timezone));
-  const [view, setView] = useState<Slots>();
-  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [open, setOpen] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [read, setRead] = useState<ScheduleRead>();
   const [contactText, setContactText] = useState("");
   const [contacts, setContacts] = useState<Pair[]>([]);
   const [contact, setContact] = useState("");
-  const [start, setStart] = useState("");
+  const [start, setStart] = useState<string | null>("");
   const [note, setNote] = useState("");
   const [edit, setEdit] = useState<Booking>();
   const [history, setHistory] = useState<History[]>([]);
@@ -38,6 +42,15 @@ export function ScheduleBooking({ timezone, canWrite, canManage }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setMessage] = useState("");
+  const query = useMemo(() => open && day ? { resource, service, day, branch, version, retry } : null,
+    [open, resource, service, day, branch, version, retry]);
+  // Old rows disappear synchronously, before the new request starts.
+  const current = read?.query === query ? read : undefined;
+  const view = current?.slots;
+  const bookings = current?.bookings ?? [];
+  const changed = changedDraft(edit, bookings);
+  const canSubmit = !busy && !!current?.bookings && !changed && start !== null &&
+    (!start || !!view) && (!!edit || (!!contact && !!start));
   const fmt = new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const offsetLabel = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, timeZoneName: "shortOffset" });
   const duplicateTimes = new Set(view?.slots.map((slot) => fmt.format(new Date(slot.startsAt)))
@@ -50,28 +63,16 @@ export function ScheduleBooking({ timezone, canWrite, canManage }: Props) {
     if (canWrite) void calendarContacts(contactText).then((x) => { if (active && x.ok) setContacts(x.data); });
     return () => { active = false; };
   }, [contactText, canWrite]);
-  useEffect(() => {
-    let active = true;
-    setView(undefined);
-    if (resource && service && day) {
-      void calendarSlots(resource, service, day).then((x) => {
-        if (!active) return;
-        if (x.ok) setView(x.data);
-        else setError(x.error);
-      });
-    }
-    if (day) void calendarBookings(resource, service, day, branch).then((x) => {
-      if (!active) return;
-      if (x.ok) setBookings(x.data.bookings);
-      else setError(x.error);
-    });
-    return () => { active = false; };
-  }, [resource, service, day, branch, version]);
+  useEffect(() => readSchedule(query, (result) => {
+    setRead(result);
+    const fresh = result.slots;
+    if (fresh) setStart(previous => checkedStart(previous, fresh));
+  }), [query]);
 
   function resetChoice() { setStart(""); setError(""); }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (!canSubmit || start === null) return;
     setBusy(true); setError("");
     const result = await saveCalendarBooking(edit?.id ?? null, edit
       ? { ...(start ? { startsAt: start, resourceId: resource, serviceId: service } : {}), note }
@@ -82,18 +83,32 @@ export function ScheduleBooking({ timezone, canWrite, canManage }: Props) {
     setStart(""); setEdit(undefined); setNote(""); setVersion((x) => x + 1); router.refresh();
   }
   async function setState(booking: Booking, next: BookingState) {
-    if (busy) return;
-    setBusy(true); setError("");
-    const result = await setCalendarBookingStatus(booking.id, next);
+    if (busy || !bookings.includes(booking)) return;
+    setBusy(true); setError(""); setMessage("");
+    const result = await setCalendarBookingStatus(booking.id, next, reviewedBooking(booking));
     setBusy(false);
-    if (!result.ok) { setError(result.error); return; }
+    if (!result.ok) {
+      if (result.httpStatus === 409 && result.code === "booking_changed") {
+        // Read the current list, never repeat the status decision.
+        setError(t("calendar.reviewChanged"));
+        setHistory([]);
+        setRetry(n => n + 1);
+      } else setError(result.error);
+      return;
+    }
     setMessage(label[result.data.status]); setVersion((x) => x+1); router.refresh();
   }
   function editBooking(row: Booking) {
     setEdit(row); setNote(row.note || ""); setResource(row.resourceId); setService(row.serviceId ?? ""); resetChoice();
     setMessage("Для переноса выберите другой свободный слот.");
   }
-  return <section className="grid gap-4 rounded-xl border border-line bg-subtle p-4" aria-label="Слоты и запись клиента">
+  return <details className="mx-3 mt-2 max-h-[55%] shrink-0 overflow-auto" onToggle={event => {
+    if (event.target !== event.currentTarget) return;
+    setOpen(event.currentTarget.open);
+    if (!event.currentTarget.open) { setHistory([]); setMessage(""); }
+  }}>
+    <summary className="cursor-pointer py-2 text-sm font-medium">Расписание и запись клиента</summary>
+    <section className="grid gap-4 rounded-xl border border-line bg-subtle p-4" aria-label="Слоты и запись клиента">
     <div><h2 className="text-base font-semibold">Свободные слоты и запись</h2><p className="text-xs text-fg-muted">Часовой пояс: {timezone}. Свободные слоты считает сервер по расписанию, исключениям и длительности услуги.</p></div>
     <div className="grid gap-2 md:grid-cols-4">
       <label className="text-xs">Дата записи<Input type="date" value={day} onChange={(e)=>{setDay(e.target.value);resetChoice();}} /></label>
@@ -103,7 +118,12 @@ export function ScheduleBooking({ timezone, canWrite, canManage }: Props) {
     </div>
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     {status && <p role="status" className="text-sm text-fg-muted">{status}</p>}
-    {resource && service && !view && !error && <p className="text-sm">Загружаем слоты…</p>}
+    {query && !current && <p className="text-sm" aria-live="polite">{t("common.loading")}</p>}
+    {current?.error !== undefined && <p className="text-sm text-danger" role="alert">
+      {current.error || t("common.errorTitle")} <Button type="button" size="sm" onClick={() => setRetry(n => n + 1)}>{t("common.retry")}</Button>
+    </p>}
+    {start === null && <p className="text-sm text-danger" role="alert">{t("calendar.reselectTime")}</p>}
+    {changed && <p className="text-sm text-danger" role="alert">{t("calendar.changedDraft")}</p>}
     {view && (!view.configured ? <p>График не настроен. Слоты не выдаются.</p> : view.slots.length ?
       <div className="flex flex-wrap gap-2" aria-label="Время записи">
         {view.slots.map((s)=><button key={s.startsAt} type="button" data-slot={s.available ? "free" : "busy"} disabled={!canWrite || !s.available || busy}
@@ -118,13 +138,13 @@ export function ScheduleBooking({ timezone, canWrite, canManage }: Props) {
       {!edit && <label className="text-xs">Клиент записи<select className={cls} value={contact} onChange={(e)=>setContact(e.target.value)}><option value="">Выберите контакт CRM</option>{contacts.map((x)=><option key={x.id} value={x.id}>{x.name || "Без имени"}</option>)}</select></label>}
       <label className="text-xs">Заметка к записи<Input maxLength={500} value={note} onChange={(e)=>setNote(e.target.value)} /></label>
       <div className="flex gap-2">
-        <Button type="submit" variant="primary" disabled={busy || (!edit && (!start || !contact))}>{edit ? "Сохранить изменения записи" : "Создать запись клиента"}</Button>
+        <Button type="submit" variant="primary" disabled={!canSubmit}>{edit ? "Сохранить изменения записи" : "Создать запись клиента"}</Button>
         {edit && <Button type="button" onClick={()=>{setEdit(undefined);setNote("");resetChoice();}}>Не изменять</Button>}
       </div>
     </form>}
     <div className="grid gap-2">
       <h3 className="text-sm font-medium">Записи за день</h3>
-      {!bookings.length && <p className="text-sm text-fg-muted">Нет записей по этим фильтрам.</p>}
+      {current?.bookings && !bookings.length && <p className="text-sm text-fg-muted">Нет записей по этим фильтрам.</p>}
       {bookings.map((row)=><div key={row.id} data-booking={row.id} className="flex flex-wrap items-center gap-2 rounded border border-line p-2 text-sm">
         <span>{fmt.format(new Date(row.startsAt))} · {row.contactName || "Без контакта"}</span><Pill tone="neutral">{label[row.status]}</Pill>
         {canWrite && ["held","booked"].includes(row.status) && !option?.resources.find((x)=>x.id===row.resourceId)?.kind.startsWith("clinic_") && <>
@@ -137,7 +157,7 @@ export function ScheduleBooking({ timezone, canWrite, canManage }: Props) {
       {!!history.length && <ol aria-label="История изменений" className="grid gap-1 text-sm">{history.map((x,i)=><li key={x.at+i}>{fmt.format(new Date(x.at))} · {x.action.replace("calendar.","")}</li>)}</ol>}
     </div>
     {canManage && option && <ManageSchedule option={option} day={day} onChange={()=>{setVersion(x=>x+1);setMessage("Расписание сохранено.");}} onError={setError} />}
-  </section>;
+  </section></details>;
 }
 
 function ManageSchedule({option, day, onChange, onError}: {option: CalendarOptions; day: string; onChange(): void; onError(s: string): void}) {

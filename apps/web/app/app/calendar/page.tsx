@@ -15,10 +15,7 @@ export default async function CalendarPage() {
   if (s.member.role === "accountant") redirect("/app/billing");
   const [data, company] = await Promise.all([getCalendar(s), getCompany(s)]);
   return <div className="flex min-h-0 flex-1 flex-col gap-3">
-    {isDjango && <details className="mx-3 mt-2 max-h-[55%] shrink-0 overflow-auto">
-      <summary className="cursor-pointer py-2 text-sm font-medium">Расписание и запись клиента</summary>
-      <ScheduleBooking timezone={company.timezone} canWrite={s.member.role === "owner" || s.member.role === "admin"} canManage={s.member.role === "owner"} />
-    </details>}
+    {isDjango && <ScheduleBooking timezone={company.timezone} canWrite={s.member.role === "owner" || s.member.role === "admin"} canManage={s.member.role === "owner"} />}
     <CalendarView legacyTickets={!isDjango} showClinic={isDjango && ["clinic", "polyclinic"].includes(company.sphere) && ["owner", "admin"].includes(s.member.role)} data={{ ...data, hours: "hours" in company ? company.hours : undefined }} timezone={company.timezone} canManageResources={s.member.role === "owner"} canEdit={s.member.role === "owner" || s.member.role === "admin"} />
   </div>;
 }

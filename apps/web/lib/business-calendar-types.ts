@@ -6,8 +6,9 @@ export type CalendarOptions = { timezone: string; resources: Resource[]; branche
 export type Slot = { startsAt: string; endsAt: string; available: boolean; reason: string };
 export type Slots = { timezone: string; configured: boolean; slots: Slot[] };
 export type BookingState = "held" | "booked" | "cancelled" | "done" | "no_show" | "blocked";
-export type Booking = { id: string; resourceId: string; serviceId: string | null; contactId: string | null; contactName?: string;
+export type Booking = { id: string; resourceId: string; serviceId: string | null; contactId: string | null; leadId: string | null; contactName?: string;
   startsAt: string; endsAt: string; status: BookingState; note: string; };
+export type BookingExpected = Pick<Booking, "status" | "startsAt" | "endsAt" | "resourceId" | "serviceId" | "contactId" | "leadId">;
 export type BookingInput = { resourceId?: string; serviceId?: string; contactId?: string; startsAt?: string; note?: string };
 export type History = { at: string; action: string; before: unknown; after: unknown };
 export type Window = { start: string; end: string };
