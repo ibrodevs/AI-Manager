@@ -13,6 +13,10 @@ async function proxy(request:Request, {params}:Args) {
   if(!isDjango||path.length<1||path.length>7||!modules.has(path[0]!)||!path.every(v=>safe.test(v)))return reject(404,"Раздел не найден.");
   const url=new URL(request.url),method=request.method;
   const journal = path[0] === "incidents";
+  const settings = path[0] === "control" && path[1] === "settings";
+  if (settings && (path.length !== 2 || !["GET", "PATCH"].includes(method) || url.search)) {
+    return reject(404, "Раздел не найден.");
+  }
   if (journal && !incidentRoute(method, path)) return reject(404, "Раздел не найден.");
   if(method!=="GET"){
     const origin=request.headers.get("origin");
@@ -22,13 +26,13 @@ async function proxy(request:Request, {params}:Args) {
   const publicRoute=path.join("/")==="marketing/intake"||path.join("/")==="plans/catalog";
   const jar=await cookies();const token=jar.get(DJANGO_COOKIE)?.value;
   if(!publicRoute&&!token)return reject(401,"Войдите снова.");
-  const limit=journal?2048:path[0]==="control"?64*1024:MAX;
+  const limit=(journal||settings)?2048:path[0]==="control"?64*1024:MAX;
   const out=new Headers();if(!publicRoute&&token)out.set("Authorization","Bearer "+token);
   const cid=jar.get("company")?.value;if(!publicRoute&&!journal&&path[0]!=="control"&&cid&&safe.test(cid))out.set("X-Company-ID",cid);
   let body:Uint8Array<ArrayBuffer>|undefined;
   if(method!=="GET"){
     const mime=request.headers.get("content-type")||"";
-    if (journal && !/^application\/json(?:\s*;|$)/i.test(mime)) return reject(415, "Ожидается JSON.");
+    if ((journal || settings) && !/^application\/json(?:\s*;|$)/i.test(mime)) return reject(415, "Ожидается JSON.");
     if(!/^application\/json(?:\s*;|$)/i.test(mime)&&!/^multipart\/form-data;\s*boundary=[A-Za-z0-9'()+_,.\/:=?-]{1,100}$/i.test(mime))
       return reject(415,"Ожидается JSON или форма с файлом.");
     if(Number(request.headers.get("content-length")||0)>limit)return reject(413,"Слишком большой запрос.");

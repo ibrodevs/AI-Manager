@@ -24,6 +24,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
     ["support.queue", "/platform/support", "support"],
     ["plans.manage", "/platform/plans", "plans"],
     ["incidents.inspect", "/platform/incidents", "incidents"],
+    ["settings.inspect", "/platform/settings", "settings"],
   ] as const;
   return <main className="mx-auto max-w-[1120px] space-y-6 p-4 sm:p-8">
     <header className="space-y-3 border-b border-line pb-5">

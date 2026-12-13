@@ -16,7 +16,7 @@ function keys(value: unknown, prefix = ""): string[] {
 }
 
 describe("public journeys", () => {
-  it.each(["auth", "authCore", "publicNav", "publicIntake", "demoWeb", "platformConsole", "platformIncidents", "knowledgeLibrary"] as const)("uses matching RU/KY keys for %s", section => {
+  it.each(["auth", "authCore", "publicNav", "publicIntake", "demoWeb", "platformConsole", "platformIncidents", "knowledgeLibrary", "incidentSettings"] as const)("uses matching RU/KY keys for %s", section => {
     expect(keys(ky[section])).toEqual(keys(ru[section]));
   });
 

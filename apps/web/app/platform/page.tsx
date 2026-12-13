@@ -4,6 +4,7 @@ import { z } from "zod";
 import { djangoFetch } from "@/lib/django";
 import { controlAccess } from "@/lib/platform-management";
 import { counters } from "@/lib/platform-incidents";
+import { preview } from "@/lib/incident-settings";
 import { IncidentCounters } from "@/components/platform5/incident-counters";
 
 const count = z.number().int().nonnegative();
@@ -14,11 +15,12 @@ const dashboard = z.object({
     name: z.string(), checked_at: z.iso.datetime({ offset: true }), failed_count: count, processed_count: count,
   })).optional(),
   incidentCounters: z.unknown().optional(),
+  incidentPreview: z.unknown().optional(),
 });
 
 export default async function Page() {
-  const [t, journal, format, access] = await Promise.all([
-    getTranslations("platformConsole"), getTranslations("platformIncidents"), getFormatter(), controlAccess(),
+  const [t, journal, format, access, settings] = await Promise.all([
+    getTranslations("platformConsole"), getTranslations("platformIncidents"), getFormatter(), controlAccess(), getTranslations("incidentSettings"),
   ]);
   if (access.state !== "ready") return null;
   let data: z.infer<typeof dashboard> | null = null;
@@ -27,6 +29,9 @@ export default async function Page() {
     data = dashboard.parse(body.result);
   } catch { /* Do not render unknown metrics as zeros. */ }
   const incidents = counters.safeParse(data?.incidentCounters);
+  // An omitted field means the preview is off or outside this audience.
+  // Only an explicit empty list means there are currently no active incidents.
+  const recent = data?.incidentPreview === undefined ? null : preview.safeParse(data.incidentPreview);
   const metrics = data ? [
     ...(["companyCount", "accountCount", "activeAccountCount", "supportCount"] as const)
       .map(key => [t(key), data[key]] as const),
@@ -44,6 +49,21 @@ export default async function Page() {
     {data && access.identity.capabilities.includes("incidents.inspect") && <section className="space-y-3">
       <h2 className="text-lg font-semibold">{journal("title")}</h2>
       {incidents.success ? <IncidentCounters values={incidents.data} /> : <p role="alert">{journal("noSummary")}</p>}
+      {recent && <section data-testid="incident-preview" className="space-y-2">
+        <h3 className="font-medium">{settings("preview")}</h3>
+        {!recent.success ? <p role="alert">{settings("previewFailed")}</p> : !recent.data.length
+          ? <p role="status">{settings("empty")}</p>
+          : <ul className="divide-y divide-line rounded-xl border border-line px-3">
+            {recent.data.map(row => <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3 text-sm" key={row.id}>
+              <span className="font-semibold">{row.signalKey}</span>
+              <span>{journal("component." + row.component)} · {journal("severity." + row.severity)}</span>
+              <span>{journal("status." + row.status)}</span>
+              <time className="text-fg-muted" dateTime={row.createdAt}>
+                {format.dateTime(new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })}
+              </time>
+            </li>)}
+          </ul>}
+      </section>}
       <Link className="inline-block underline" href="/platform/incidents">{journal("openRegistry")}</Link>
     </section>}
     {data?.workers && <div className="space-y-2">

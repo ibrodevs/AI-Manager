@@ -27,6 +27,8 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
 }) {
   const t = useTranslations();
   const router = useRouter();
+  // The palette has no Radix Trigger: it can open from any control via ⌘/Ctrl+K.
+  const restoreFocus = React.useRef<HTMLElement | null>(null);
   const [q, setQ] = React.useState("");
   const [res, setRes] = React.useState<SearchResult>({ calls: [], contacts: [], leads: [] });
 
@@ -42,7 +44,7 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
     return () => { clearTimeout(id); ctl.abort(); };
   }, [q]);
 
-  const go = (href: string) => { onOpenChange(false); router.push(href); };
+  const go = (href: string) => { restoreFocus.current = null; onOpenChange(false); router.push(href); };
   const item = "flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13px] data-[selected=true]:bg-hover [&_svg]:size-4 [&_svg]:text-fg-muted";
   const group = "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-fg-faint";
 
@@ -50,10 +52,23 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-[12vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line-strong bg-elevated shadow-[var(--shadow-pop)]">
+        <Dialog.Content
+          onOpenAutoFocus={() => {
+            const origin = document.activeElement;
+            restoreFocus.current = origin instanceof HTMLElement ? origin : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            const origin = restoreFocus.current;
+            restoreFocus.current = null;
+            if (origin?.isConnected) {
+              event.preventDefault();
+              origin.focus({ preventScroll: true });
+            }
+          }}
+          className="fixed left-1/2 top-[12vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line-strong bg-elevated shadow-[var(--shadow-pop)]">
           <Dialog.Title className="sr-only">{t("palette.placeholder")}</Dialog.Title>
           <Command label={t("palette.placeholder")} shouldFilter={true}>
-            <Command.Input value={q} onValueChange={setQ} placeholder={t("palette.placeholder")} autoFocus
+            <Command.Input value={q} onValueChange={setQ} placeholder={t("palette.placeholder")}
               className="h-12 w-full border-b border-line bg-transparent px-4 text-sm placeholder:text-fg-faint focus:outline-none" />
             <Command.List className="max-h-[420px] overflow-y-auto p-1.5">
               <Command.Empty className="px-3 py-6 text-center text-[13px] text-fg-muted">{t("palette.empty")}</Command.Empty>

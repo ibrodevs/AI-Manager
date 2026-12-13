@@ -11,3 +11,26 @@ test("stage 3: ordinary mobile CRM and calendar routes keep navigation and contr
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(2);
   }
 });
+
+test("stage 3: 360px search button has a spoken name and opens the command palette", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await stage3SignIn(page, "OTHER");
+  await page.goto("/app/contacts");
+  const search = page.locator("header").getByRole("button", { name: "Поиск", exact: true });
+  await expect(search).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await search.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(search).toBeFocused();
+
+  // The shortcut must restore its actual origin, not always the header button.
+  const contacts = page.getByRole("navigation", { name: "Нижняя навигация" }).getByRole("link", { name: "Контакты" });
+  await contacts.focus();
+  await page.keyboard.press("Control+k");
+  await expect(dialog.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(contacts).toBeFocused();
+});

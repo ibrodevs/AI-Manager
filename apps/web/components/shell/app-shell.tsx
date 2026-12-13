@@ -244,7 +244,7 @@ export function AppShell(props: ShellProps) {
               </span>
             </Tooltip>
           )}
-          <button type="button" onClick={() => setPaletteOpen(true)}
+          <button type="button" onClick={() => setPaletteOpen(true)} aria-label={t("common.search")}
             className="ml-auto flex h-8 w-64 items-center gap-2 rounded-full border border-line px-3 text-[13px] text-fg-faint hover:border-line-strong max-lg:w-auto">
             <Search className="size-3.5" />
             <span className="flex-1 text-left max-lg:hidden">{t("common.search")}</span>
