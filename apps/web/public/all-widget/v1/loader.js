@@ -76,18 +76,26 @@
   (document.body ?? document.documentElement).append(host);
 
   let token = getStoredToken(), nonce = "", next = null, polling = false, busy = false;
-  let config = null, recentMetadata = 0, threadClosed = false, backoff = 0, retry = null, openedBefore = false;
+  let config = null, recentMetadata = 0, threadClosed = false, retry = null;
+  const pollDelay = () => threadClosed ? 10_000 : 7_500;
+  const visible = () => !panel.hidden && document.visibilityState === "visible";
+  let timer, resumeTimer, lastRead = 0, backoff = 0, notice = "", finishing = false;
   const known = new Map();
-  function tell(text) { status.textContent = text ?? ""; status.hidden = !text; }
+  function tell(text) { status.textContent = notice || text || ""; status.hidden = !status.textContent; }
   function apply() {
     initial.hidden = !config || !!token;
     composer.hidden = !config || !token;
     draft.disabled = threadClosed;
     upload.disabled = threadClosed;
-    send.disabled = threadClosed || busy;
+    send.disabled = threadClosed || busy || finishing || !!notice;
+    reset.disabled = busy || finishing || !!notice;
   }
   function sessionLoss() {
+    clearTimeout(timer); clearTimeout(resumeTimer);
+    lastRead = backoff = 0; notice = "";
     token = ""; remember(""); nonce = ""; known.clear(); log.replaceChildren(); next = null;
+    // Hiding or archiving a chat is not a session boundary. A 204 or revocation is.
+    draft.value = ""; upload.value = "";
     threadClosed = false; retry = null; apply();
     tell("Сеанс истёк. Начните новый чат.");
   }
@@ -97,7 +105,32 @@
     // must reach their handler without redirects.
     return prefix.href + (resource ? "/" + resource.replace(/\/$/, "") : "") + (query ? "?" + query : "");
   }
+  function pause(path, response) {
+    // A denied preflight is opaque to the page. Don't assume that a network
+    // error was a 429, and never retry the visitor's POST automatically.
+    const value = response?.headers.get("Retry-After")?.trim();
+    const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+    const wait = Number.isFinite(delay) && delay >= 0 ? Math.max(1000, delay) : response ? 60_000 : 15_000;
+    backoff = Math.max(backoff, Date.now() + wait);
+    const finish = path === "finish/";
+    const reason = response ? "Слишком много запросов." : "Нет ответа от сервера.";
+    notice = (finish ? "Завершение сеанса не подтверждено. " : "") + reason +
+      " Повторите через " + Math.ceil((backoff - Date.now()) / 1000) + " с.";
+    clearTimeout(timer); clearTimeout(resumeTimer);
+    apply(); tell(notice);
+    function resume() {
+      const left = backoff - Date.now();
+      if (left > 0) { resumeTimer = setTimeout(resume, Math.min(left, 2_147_000_000)); return; }
+      notice = ""; apply();
+      tell(finish ? "Чтобы завершить сеанс, нажмите «Завершить сеанс» ещё раз." : "Можно повторить.");
+      if (!finish) void refresh();
+    }
+    resume();
+    return Error(notice);
+  }
   async function call(path, option = {}) {
+    if (notice) throw Error(notice);
+    const session = token;
     const headers = new Headers();
     if (option.auth) headers.set("Authorization", "Widget " + token);
     if (option.body && !(option.body instanceof FormData)) headers.set("Content-Type", "application/json");
@@ -105,15 +138,17 @@
       method: option.body ? "POST" : "GET", mode: "cors", credentials: "omit", cache: "no-store", redirect: "error",
       headers, body: option.body instanceof FormData ? option.body : option.body ? JSON.stringify(option.body) : undefined,
       signal: AbortSignal.timeout(12_000),
+    }).catch(() => {
+      if (option.auth && session !== token) throw Error("Сеанс изменился.");
+      throw pause(path);
     });
+    if (option.auth && session !== token) throw Error("Сеанс изменился.");
     if (res.status === 401 && option.auth) {
       sessionLoss();
       throw Error("Сеанс истёк. Начните новый чат.");
     }
-    if (res.status === 429) {
-      backoff = Date.now() + Math.max(3, Math.min(60, Number(res.headers.get("Retry-After")) || 60)) * 1000;
-      throw Error("Слишком много запросов. Попробуйте позже.");
-    }
+    if (res.status === 429) throw pause(path, res);
+    if (path === "finish/" && res.status !== 204) throw Error("Завершение сеанса не подтверждено. Повторите позже.");
     if (!res.ok) {
       const details = await res.json().catch(() => ({}));
       const err = Error(typeof details.detail === "string" && details.detail.length <= 400 ? details.detail : "Чат временно недоступен.");
@@ -204,17 +239,18 @@
     if (known.size > 500) { const first = known.keys().next().value; known.get(first)?.remove(); known.delete(first); }
   }
   async function history() {
-    if (!token || polling || panel.hidden || Date.now() < backoff) return;
-    polling = true;
+    const session = token;
     try {
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 6 && visible() && !finishing; i++) {
         const q = next ? `?after=${encodeURIComponent(next)}` : "";
         const res = await call("history/" + q, { auth: true });
+        if (session !== token || finishing) return;
         if (!Array.isArray(res.messages)) throw Error("История временно недоступна.");
         const oldCount = known.size;
         const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight <= 90;
         for (const row of res.messages) message(row);
         if (atEnd && known.size !== oldCount) log.scrollTop = log.scrollHeight;
+        if (threadClosed && !res.closed) tell("");
         threadClosed = !!res.closed;
         if (threadClosed) tell("Диалог закрыт. Можно завершить сеанс и начать новый чат.");
         apply();
@@ -223,25 +259,50 @@
         if (res.messages.length < 50 || !last) break;
       }
     } catch (err) {
+      if (session !== token || finishing) return;
       if (err.status === 404 && next) {
         // A tenant retention action can remove a previous page cursor.
         next = null; known.clear(); log.replaceChildren();
       }
       tell(err.message || "История временно недоступна.");
-    } finally { polling = false; }
+    }
   }
-  async function open() {
+  // History and its cross-origin preflight both consume the anonymous budget.
+  // Serialize metadata and history; reopening a fresh panel needs neither.
+  async function refresh(force = false) {
+    if (force) lastRead = 0;
+    if (polling || finishing || notice || !visible()) return;
+    clearTimeout(timer);
+    polling = true;
+    try {
+      if (!config || Date.now() - recentMetadata >= 45_000) await getMetadata();
+      if (token && visible() && !finishing && Date.now() - lastRead >= pollDelay()) {
+        lastRead = Date.now();
+        await history();
+      }
+    } catch { configurationFailure(); }
+    finally {
+      polling = false;
+      if (visible() && !finishing && !notice) {
+        const delay = token && config ? Math.max(0, pollDelay() - (Date.now() - lastRead)) : 45_000;
+        timer = setTimeout(() => void refresh(), delay);
+      }
+    }
+  }
+  function open() {
     panel.hidden = false;
     launcher.setAttribute("aria-expanded", "true");
     hide.focus();
-    try {
-      await getMetadata();
-      if (!openedBefore) tell("");
-      openedBefore = true;
-      await history();
-    } catch { configurationFailure(); }
+    void refresh();
   }
-  function close() { panel.hidden = true; launcher.setAttribute("aria-expanded", "false"); launcher.focus(); }
+  function close() {
+    clearTimeout(timer);
+    panel.hidden = true; launcher.setAttribute("aria-expanded", "false"); launcher.focus();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (visible()) void refresh();
+    else clearTimeout(timer);
+  });
   hide.addEventListener("click", close);
   launcher.addEventListener("click", () => { if (panel.hidden) void open(); else close(); });
   panel.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
@@ -256,14 +317,17 @@
       token = result.token; remember(token); nonce = "";
       initial.reset(); apply();
       draft.focus();
-      await history();
+      // A newly created session starts empty. The first send refreshes it
+      // immediately, while restored sessions still load on open.
+      lastRead = Date.now();
+      await refresh();
     } catch (err) { tell(err.message || "Не удалось начать чат."); }
     finally { begin.disabled = false; }
   });
   composer.addEventListener("submit", async (event) => {
     event.preventDefault();
     const body = draft.value.trim(), file = upload.files?.[0];
-    if (!token || busy || threadClosed || (!body && !file)) return;
+    if (!token || busy || threadClosed || finishing || notice || (!body && !file)) return;
     if (file && file.size > 1024 * 1024) { tell("Файл больше 1 МБ."); return; }
     const signature = JSON.stringify([body, file?.name, file?.size, file?.lastModified]);
     if (!retry || retry.signature !== signature) retry = { signature, id: crypto.randomUUID() };
@@ -276,23 +340,15 @@
         await call("messages/", { auth: true, body: { body, clientEventId: retry.id } });
       }
       retry = null; draft.value = ""; upload.value = ""; tell("Сообщение сохранено в чате.");
-      await history();
+      await refresh(true);
     } catch (err) { tell(err.message || "Не удалось сохранить сообщение."); }
     finally { busy = false; apply(); }
   });
   reset.addEventListener("click", async () => {
-    if (busy) return;
-    reset.disabled = true;
+    if (!token || busy || finishing || notice) return;
+    finishing = true; clearTimeout(timer); apply();
     try { await call("finish/", { auth: true, body: {} }); sessionLoss(); tell("Сеанс завершён."); }
-    catch (err) { tell(err.message || "Не удалось завершить сеанс."); }
-    finally { reset.disabled = false; }
+    catch (err) { tell(err.message || "Не удалось завершить сеанс. Повторите позже."); }
+    finally { finishing = false; apply(); }
   });
-  // Poll only while the panel is open and the page is visible. Metadata is
-  // periodically reloaded so closing an operator shift is not stale.
-  setInterval(() => {
-    if (!panel.hidden && document.visibilityState === "visible" && Date.now() >= backoff) {
-      if (Date.now() - recentMetadata > 45_000) void getMetadata().catch(configurationFailure);
-      void history();
-    }
-  }, 2_500);
 })();

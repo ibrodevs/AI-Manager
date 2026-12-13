@@ -113,6 +113,24 @@ test("Stage 4: real separate-site widget, canonical Inbox, attachments, receipt 
     await page.setViewportSize({ width: 360, height: 800 });
     await page.reload();
     await verifyLead();
+    await page.goto("/app/widget-settings");
+    await page.getByRole("button", { name: "Снять отметку доступности" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Оператор отмечен как недоступный" })).toBeVisible();
+    await guest.reload(); await open(guest).click();
+    await expect(guest.getByText("Оператор сейчас не в сети", { exact: true })).toBeVisible();
+    await expect(guest.getByText("Если нас нет онлайн, оставьте сообщение здесь.", { exact: true })).toBeVisible();
+    await expect(guest.getByRole("log")).toContainText(responseText);
+
+    // A draft belongs to this visitor, not to the next user of the same device.
+    const unsent = "Черновик первого посетителя";
+    const file = guest.getByLabel("Прикрепить файл до 1 МБ");
+    const collapse = guest.getByRole("button", { name: "Закрыть панель чата" });
+    await composer(guest).fill(unsent);
+    await file.setInputFiles({ name: "pending.txt", mimeType: "text/plain", buffer: Buffer.from("Unsent") });
+    await collapse.click(); await open(guest).click();
+    await expect(composer(guest)).toHaveValue(unsent);
+    await expect(file).toHaveValue(/pending\.txt$/);
+
     await page.goto(thread);
     await expect(messages).toContainText(requestText);
     await expect(receipt).toHaveText("Доставлено");
@@ -124,13 +142,28 @@ test("Stage 4: real separate-site widget, canonical Inbox, attachments, receipt 
     await expect(detail.getByLabel("Текущий статус")).toHaveText("Архив");
     await expect(guest.getByRole("status")).toContainText("Диалог закрыт.");
     await expect(composer(guest)).toBeDisabled();
+    await expect(composer(guest)).toHaveValue(unsent);
+    await expect(file).toHaveValue(/pending\.txt$/);
 
-    await page.goto("/app/widget-settings");
-    await page.getByRole("button", { name: "Снять отметку доступности" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Оператор отмечен как недоступный" })).toBeVisible();
-    await guest.reload(); await open(guest).click();
-    await expect(guest.getByText("Оператор сейчас не в сети", { exact: true })).toBeVisible();
-    await expect(guest.getByText("Если нас нет онлайн, оставьте сообщение здесь.", { exact: true })).toBeVisible();
-    await expect(guest.getByRole("log")).toContainText(responseText);
+    // Ending a session requires the server's 204, not an opaque preflight or a local reset.
+    const finish = guest.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/finish"));
+    await guest.getByRole("button", { name: "Завершить сеанс" }).click();
+    expect((await finish).status()).toBe(204);
+    await expect(guest.getByRole("status")).toHaveText("Сеанс завершён.");
+    // Keep the same DOM: a page reload would itself discard the previous fields.
+    await collapse.click(); await open(guest).click();
+    const consent = guest.getByRole("checkbox", { name: /Согласен на обработку/ });
+    await expect(consent).toBeVisible();
+    await expect(consent).not.toBeChecked();
+    await expect(guest.getByLabel("Имя (необязательно)")).toHaveValue("");
+    await expect(guest.getByRole("log")).toBeEmpty();
+    await consent.check();
+    const start = guest.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/session"));
+    await guest.getByRole("button", { name: "Начать чат" }).click();
+    expect((await start).status()).toBe(201);
+    await expect(composer(guest)).toBeEnabled();
+    await expect(composer(guest)).toHaveValue("");
+    await expect(file).toHaveValue("");
+    await expect(guest.getByRole("log")).toBeEmpty();
   } finally { await session.close(); }
 });
