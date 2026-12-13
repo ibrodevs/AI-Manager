@@ -3,7 +3,7 @@ on: [push, pull_request]
 permissions: {contents: read}
 env:
   # Exact matching source for both browser jobs. Only update in the paired FE PR.
-  STAGE7_BACKEND_REF: a42cefe023a3530a543196b668c5cc2f6c0036bc
+  STAGE7_BACKEND_REF: 0129c620a7a92893649dfccb170b58a8134cb64f
 jobs:
   django:
     # Independent disposable databases. The suite does not change application authentication limits.
@@ -125,7 +125,9 @@ jobs:
             python -c 'import time; time.sleep(31-time.time()%30)'
             pnpm --filter @all/web exec playwright test 'stage6-.*[.]spec[.]ts$' --workers=1
           elif [ "$E2E_SUITE" = demonstration ]; then
-            pnpm --filter @all/web exec playwright test 'stage7-demo[.]spec[.]ts$' --workers=1
+            # Required only for this disposable PostgreSQL fixture; leave production limits and provider delivery unchanged.
+            python .backend/manage.py shell -c "from datetime import timedelta; from django.utils import timezone; from core.identity import tag; from core.identity_models import IdentityRate; IdentityRate.objects.create(key=tag('login-account','pmfe-limit@example.invalid'),attempts=12,expires_at=timezone.now()+timedelta(seconds=600))"
+            E2E_PM_FE_THROTTLE=1 pnpm --filter @all/web exec playwright test 'stage7-(demo|incidents)[.]spec[.]ts$' --workers=1
           elif [ "$E2E_SUITE" = platform ]; then
             pnpm --filter @all/web exec playwright test 'stage5-.*[.]spec[.]ts$' --workers=2
           else

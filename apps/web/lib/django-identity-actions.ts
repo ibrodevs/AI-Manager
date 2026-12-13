@@ -20,7 +20,7 @@ const credentials = z.object({
   otp: z.string().max(6).optional(),
 });
 
-type Failure = { ok: false; error: string; code?: string };
+type Failure = { ok: false; error: string; code?: string; status?: number; retryAfterSeconds?: number };
 type AuthOutcome = Failure | { ok: true; kind: "session" }
   | { ok: true; kind: "completed"; reason: "register" | "reset" }
   | { ok: true; kind: "totp"; challenge: string; setupSecret?: string }
@@ -32,6 +32,8 @@ type RemoteAuthResponse = {
 const failure = (e?: unknown): Failure => ({
   ok: false, error: e instanceof DjangoError ? e.message : "Не удалось выполнить запрос. Проверьте данные и повторите попытку.",
   code: e instanceof DjangoError ? e.code : undefined,
+  status: e instanceof DjangoError ? e.status : undefined,
+  retryAfterSeconds: e instanceof DjangoError ? e.retryAfterSeconds : undefined,
 });
 const post = <T>(path: string, payload: unknown) => djangoFetch<T>(path, {
   method: "POST", body: JSON.stringify(payload), passDetail: true,
@@ -55,8 +57,11 @@ export async function readIdentityChannels(): Promise<IdentityChannels> {
   if (!isDjango) return channelOff;
   try {
     const value = await djangoFetch<Partial<IdentityChannels>>("/auth/channels/");
-    return { email: value.email === true, sms: value.sms === true, google: value.google === true };
-  } catch { return channelOff; }
+    if (typeof value?.email === "boolean" && typeof value.sms === "boolean" && typeof value.google === "boolean") {
+      return { email: value.email, sms: value.sms, google: value.google };
+    }
+  } catch { /* A failed read is not a confirmed provider configuration. */ }
+  return { ...channelOff, unavailable: true };
 }
 
 export async function runIdentityFlow(input: z.input<typeof credentials>): Promise<AuthOutcome> {

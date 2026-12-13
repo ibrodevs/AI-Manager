@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { isDjango } from "@/lib/env";
@@ -6,7 +7,9 @@ import { djangoFetch, DjangoError } from "@/lib/django";
 import { KnowledgeLibrary } from "@/components/knowledge/knowledge-library";
 import type { Entry, Change } from "@/lib/knowledge-business-types";
 
-export const metadata={title:"Каталог базы знаний"};
+export async function generateMetadata() {
+  return { title: (await getTranslations("knowledgeLibrary"))("title") };
+}
 async function read<T>(path:string):Promise<T> {
   try { return await djangoFetch<T>(path); }
   catch (error) {
@@ -27,5 +30,5 @@ export default async function KnowledgeLibraryPage({searchParams}:{searchParams:
     read<{items:Entry[];page:number;next:number|null;count:number}>(`/business/knowledge/entries/?${new URLSearchParams(filters)}`),
     read<{items:Change[]}>("/business/knowledge/history/"),
   ]);
-  return <KnowledgeLibrary key={new URLSearchParams(filters).toString()} entries={items} page={page} next={next} count={count} filters={filters} history={history} canEdit={can(session.member.role,"edit_questionnaire",session.member.permissions)}/>;
+  return <KnowledgeLibrary companyId={session.companyId} key={session.companyId + ":" + new URLSearchParams(filters).toString()} entries={items} page={page} next={next} count={count} filters={filters} history={history} canEdit={can(session.member.role,"edit_questionnaire",session.member.permissions)}/>;
 }

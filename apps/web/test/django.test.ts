@@ -41,6 +41,16 @@ describe("Django transport errors never produce successful actions", () => {
     expect(result.ok).toBe(false); expect(revalidate).not.toHaveBeenCalled();
     if (status >= 500) expect(result).toEqual({ ok: false, error: "Сервер временно недоступен. Повторите попытку." });
   });
+  it.each([
+    [429, "49", 49], [429, "-5", undefined], [429, "retry in 30 seconds", undefined],
+    [429, "99999999999", undefined], [503, "49", undefined],
+  ] as const)("uses Retry-After only for throttled responses: %s, %s", async (status, value, expected) => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ detail: "Expected available in 99 seconds." },
+      { status, headers: { "Retry-After": value } }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(djangoFetch("/auth/login/", { method: "POST" })).rejects.toMatchObject({ status, retryAfterSeconds: expected });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it("reports unavailable Django to reads and actions", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("connection refused")));
     await expect(djangoFetch("/read/getCompany/")).rejects.toMatchObject({ status: 503 });

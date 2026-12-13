@@ -5,7 +5,16 @@ import { revalidatePath } from "next/cache";
 import { env } from "./env";
 
 export class DjangoError extends Error {
-  constructor(message: string, public status: number, public code?: string) { super(message); }
+  constructor(message: string, public status: number, public code?: string, public retryAfterSeconds?: number) { super(message); }
+}
+
+// Accept an HTTP delay, never parse human or provider-supplied error text.
+function retryAfterSeconds(header: string | null) {
+  if (!header) return;
+  const seconds = /^\d+$/.test(header) ? Number(header)
+    : /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), .+ GMT$/.test(header)
+      ? Math.ceil((Date.parse(header) - Date.now()) / 1000) : NaN;
+  return Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 86400 ? seconds : undefined;
 }
 import { DJANGO_COOKIE } from "./django-session-cookies";
 export { DJANGO_COOKIE } from "./django-session-cookies";
@@ -38,7 +47,8 @@ export async function djangoFetch<T>(path: string, init?: RequestInit & { timeou
     // Only routes that opt in (AI turns) show server reasons for 409/429/503; other 5xx stay generic.
     const honest = passDetail && [409, 429, 503].includes(res.status) && typeof error?.detail === "string";
     const detail = honest ? error.detail as string : res.status >= 500 ? "Сервер временно недоступен. Повторите попытку." : typeof error?.detail === "string" ? error.detail : res.status === 401 ? "Войдите снова." : res.status === 403 ? "Недостаточно прав." : res.status === 404 ? "Объект не найден." : "Проверьте введённые данные.";
-    throw new DjangoError(detail, res.status, typeof error?.code === "string" ? error.code : undefined);
+    throw new DjangoError(detail, res.status, typeof error?.code === "string" ? error.code : undefined,
+      res.status === 429 ? retryAfterSeconds(res.headers.get("Retry-After")) : undefined);
   }
   if (res.status === 204) return undefined as T;
   try { return await res.json() as T; }

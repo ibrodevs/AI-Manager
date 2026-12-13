@@ -2,11 +2,17 @@ import { DemoResult } from "@/components/demonstration/result";
 import { MarketingPage } from "@/components/public/marketing-page";
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
-  title: "Результат веб-демо",
+import { getTranslations } from "next-intl/server";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("demoWeb");
+  return {
+  title: t("resultTitle"),
   robots: { index: false, follow: false, nocache: true },
   referrer: "no-referrer",
-};
-export default function Page() {
-  return <MarketingPage title="Результат веб-демо"><DemoResult /></MarketingPage>;
+  };
+}
+export default async function Page() {
+  const t = await getTranslations("demoWeb");
+  return <MarketingPage title={t("resultTitle")}><DemoResult /></MarketingPage>;
 }

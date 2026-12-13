@@ -1,4 +1,4 @@
-export type IdentityChannels = { email: boolean; sms: boolean; google: boolean };
+export type IdentityChannels = { email: boolean; sms: boolean; google: boolean; unavailable?: boolean };
 export type IdentityProfile = {
   name: string;
   email: string;

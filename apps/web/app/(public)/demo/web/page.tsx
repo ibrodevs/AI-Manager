@@ -1,8 +1,12 @@
 import { DemoExperience } from "@/components/demonstration/demo-experience";
 import { MarketingPage, publicMetadata } from "@/components/public/marketing-page";
+import { getTranslations } from "next-intl/server";
 
-const intro = "Выберите вымышленный бизнес, создайте тестовую заявку и запись и посмотрите результат. Мы не звоним, не отправляем сообщения и не подключаем AI.";
-export const metadata = publicMetadata("Интерактивное веб-демо", intro, "/demo/web", false);
-export default function Page() {
-  return <MarketingPage title="Интерактивное веб-демо" intro={intro}><DemoExperience /></MarketingPage>;
+export async function generateMetadata() {
+  const t = await getTranslations("demoWeb");
+  return publicMetadata(t("title"), t("intro"), "/demo/web", false);
+}
+export default async function Page() {
+  const t = await getTranslations("demoWeb");
+  return <MarketingPage title={t("title")} intro={t("intro")}><DemoExperience /></MarketingPage>;
 }

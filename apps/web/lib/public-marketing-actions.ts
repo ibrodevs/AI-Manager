@@ -15,17 +15,17 @@ const formDataSchema = z.object({
 
 export async function submitMarketingRequest(form: unknown) {
   const parsed = formDataSchema.safeParse(form);
-  if (!parsed.success) return { ok: false, message: "Проверьте имя, email и согласие на обработку." };
+  if (!parsed.success) return { ok: false, message: "check" };
   try {
     const data = { ...parsed.data, utm: Object.fromEntries(UTM_KEYS.filter((key) => parsed.data.utm[key]).map((key) => [key, parsed.data.utm[key]])) };
     const response = await publicBackend("/marketing/intake/", data);
     if (response?.status === 202 && (await response.json()).status === "saved") {
-      return { ok: true, message: "Запрос сохранён. Автоматическое письмо или сообщение не отправлялось." };
+      return { ok: true, message: "saved" };
     }
-    if (response?.status === 400) return { ok: false, message: "Проверьте поля и согласие. Если условия изменились, обновите страницу." };
-    if (response?.status === 429) return { ok: false, message: "Слишком много запросов. Повторите немного позже." };
+    if (response?.status === 400) return { ok: false, message: "invalid" };
+    if (response?.status === 429) return { ok: false, message: "limit" };
   } catch { /* A retry keeps its request ID when response is unknown. */ }
-  return { ok: false, message: "Не удалось подтвердить сохранение запроса. Повторите позже." };
+  return { ok: false, message: "error" };
 }
 
 const staffResult = z.object({

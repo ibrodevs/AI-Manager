@@ -171,3 +171,103 @@ test("a platform owner edits a role and reviews an explicitly supplied synthetic
   } finally { await account.close(); }
   await page.getByRole("button", { name: "Закрыть и отозвать доступ" }).click();
 });
+
+async function fitsViewport(page: Page) {
+  await expect(page.getByRole("main")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+}
+
+test("RU and KY preserve the registration destination, typed contact and accessible layout", async ({ page }) => {
+  await page.goto("/register?next=%2Fapp%2Fdemo-import");
+  const form = page.getByTestId("login-form");
+  await expect(form.getByRole("heading")).toHaveText("Регистрация");
+  await form.locator("#email").fill("ux-demo@example.invalid");
+  await page.getByRole("button", { name: "Кыргызча", exact: true }).click();
+  await expect(form.getByRole("heading")).toHaveText("Каттоо");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ky");
+  await expect(form.locator("#email")).toHaveValue("ux-demo@example.invalid");
+  await expect(form.getByRole("note")).toHaveText("Бул байланыш үчүн ырастоо каналы туташкан эмес.");
+  await expect(form.getByRole("button", { name: "Код алуу" })).toBeDisabled();
+  await expect(form.getByText("Google аркылуу кирүү азырынча туташкан эмес.")).toBeVisible();
+  await expect(form.getByRole("link", { name: "Кирүү" })).toHaveAttribute("href", "/login?next=%2Fapp%2Fdemo-import");
+  await fitsViewport(page);
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ["/login", "/reset", "/register"]) {
+      await page.goto(path);
+      await expect(page.locator("html")).toHaveAttribute("lang", "ky");
+      await fitsViewport(page);
+    }
+  }
+});
+
+test("KY demo at 360px keeps the original lead role after switching and never claims link delivery", async ({ page }) => {
+  await page.goto("/demo");
+  await page.getByRole("button", { name: "Кыргызча", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Үн менен иштеген демону баштоо" })).toBeDisabled();
+  await fitsViewport(page);
+  await page.getByRole("link", { name: "Интерактивдүү веб-демону ачуу" }).click();
+  await expect(page.getByLabel("Демо-роль").locator("option")).toHaveCount(6);
+  await page.getByLabel("Демо-роль").selectOption("salon");
+  await expect(page.getByRole("heading", { name: "Сулуулук салону · демо-компания" })).toBeVisible();
+  await fitsViewport(page);
+  await page.getByRole("button", { name: "Сыноо сессиясын баштоо" }).click();
+  await expect(page.getByTestId("demo-summary")).toContainText("Азырынча аракеттер жок.");
+  await page.getByRole("button", { name: "Демо-өтүнмө түзүү" }).click();
+  await expect(page.getByTestId("demo-lead")).toHaveText("Демо-өтүнмө: түзүлдү");
+  await page.getByLabel("Жаңы роль").selectOption("polyclinic");
+  await page.getByRole("button", { name: "Ролду алмаштыруу" }).click();
+  await expect(page.getByTestId("demo-lead")).toHaveText("Демо-өтүнмө: түзүлдү · Сулуулук салону");
+  await page.getByLabel("Демонстрация үчүн убакыт").selectOption("demo-morning");
+  await page.getByRole("button", { name: "Сыноо үчүн жазылуу" }).click();
+  await expect(page.getByTestId("demo-booking")).toContainText("Кийинки сыноо күнү, 10:00");
+  await fitsViewport(page);
+  await page.getByRole("button", { name: "Демо-сессияны аяктоо" }).click();
+  await page.getByLabel("Ойдон чыгарылган жыйынтыкты убактылуу шилтеме аркылуу ачууга уруксат берем.").check();
+  await page.getByRole("button", { name: "Шилтемени даярдоо" }).click();
+  await expect(page.getByRole("status")).toContainText("Билдирүү жөнөтүлгөн жок.");
+  await fitsViewport(page);
+  await page.getByRole("button", { name: "Шилтемени жокко чыгаруу" }).click();
+  await expect(page.getByRole("status")).toContainText("Шилтеме аркылуу кирүү токтотулду.");
+  await page.getByRole("button", { name: "Жабуу жана кирүүгө тыюу салуу" }).click();
+  await expect(page.getByTestId("demo-summary")).toHaveCount(0);
+});
+
+test("failed reads offer a retry; an empty catalogue and an expired result are distinct states", async ({ page }) => {
+  // Only negative states are injected. No mock is treated as evidence of a successful operation.
+  const templates = "**/api/demonstration/templates";
+  await page.route(templates, route => route.fulfill({ status: 503, json: { detail: "private diagnostic" } }));
+  await page.goto("/demo/web");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Демонстрационный сервис временно недоступен.");
+  await expect(page.getByText("private diagnostic")).toHaveCount(0);
+  await page.unroute(templates);
+  await page.route(templates, route => route.fulfill({ json: { enabled: true, templates: [] } }));
+  await page.getByRole("button", { name: "Повторить загрузку" }).click();
+  await expect(page.getByRole("status")).toContainText("В каталоге пока нет демонстрационных ролей.");
+  await expect(page.getByRole("button", { name: "Начать тестовую сессию" })).toHaveCount(0);
+  await page.unroute(templates);
+  await page.goto("/demo/web");
+  await expect(page.getByLabel("Демо-роль").locator("option")).toHaveCount(6);
+  const result = "**/api/demonstration/session/result";
+  await page.route(result, route => route.abort());
+  await page.goto("/demo/web/result");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Не удалось загрузить результат.");
+  await expect(page.getByText(/ссылка отозвана/)).toHaveCount(0);
+  await page.unroute(result);
+  await page.getByRole("button", { name: "Повторить загрузку" }).click();
+  await expect(page.getByRole("status")).toContainText("Результат недоступен");
+});
+
+test("synthetic Django 429 uses Retry-After in RU and KY, not the upstream text", async ({ page }) => {
+  test.skip(process.env.E2E_PM_FE_THROTTLE !== "1", "Requires a pre-seeded login cooldown for this synthetic contact.");
+  await page.goto("/login");
+  await page.locator("#email").fill("pmfe-limit@example.invalid");
+  await page.locator("#password").fill("unused-synthetic-input");
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const error = page.getByTestId("login-error");
+  await expect(error).toHaveText(/^Слишком много попыток\. Повторите через \d+ сек\.$/);
+  await expect(page.getByRole("button", { name: "Войти", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Кыргызча", exact: true }).click();
+  await expect(error).toHaveText(/^Өтө көп аракет жасалды\. \d+ секундадан кийин кайталаңыз\.$/);
+  await fitsViewport(page);
+});

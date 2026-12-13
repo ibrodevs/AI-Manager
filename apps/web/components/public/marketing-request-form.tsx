@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useTranslations } from "next-intl";
 import { UTM_KEYS, type MarketingSource } from "@/lib/marketing-constants";
 import { submitMarketingRequest } from "@/lib/public-marketing-actions";
 
 let pageAttribution: Record<string, string> = {};
 const noSubscribe = () => () => {};
-const fieldStyle = "block w-full rounded-lg border border-white/35 bg-[#181818] px-3 py-2 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+const fieldStyle = "block w-full min-w-0 rounded-lg border border-white/35 bg-[#181818] px-3 py-2 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 
 function attribution() {
   const current = new URLSearchParams(window.location.search);
@@ -27,6 +28,7 @@ export function TrackPublicAttribution() {
 }
 
 export function MarketingRequestForm({ source, noticeVersion }: { source: MarketingSource; noticeVersion: string }) {
+  const t = useTranslations("publicIntake");
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
@@ -48,7 +50,7 @@ export function MarketingRequestForm({ source, noticeVersion }: { source: Market
         contactEmail: form.get("contactEmail"), consent: form.get("consent") === "on",
       }));
     } catch {
-      setResult({ ok: false, message: "Не удалось подтвердить сохранение запроса. Повторите позже." });
+      setResult({ ok: false, message: "error" });
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -56,20 +58,20 @@ export function MarketingRequestForm({ source, noticeVersion }: { source: Market
   }
 
   return <div className="max-w-xl">
-    {!result?.ok && <form className="grid gap-4" onSubmit={submit}>
-      <label className="grid gap-1">Имя<input name="name" autoComplete="name" maxLength={100} required className={fieldStyle} /></label>
-      <label className="grid gap-1">Компания (необязательно)<input name="companyName" autoComplete="organization" maxLength={140} className={fieldStyle} /></label>
-      <label className="grid gap-1">Email для ответа<input type="email" name="contactEmail" autoComplete="email" maxLength={254} required className={fieldStyle} /></label>
+    {!result?.ok && <form className="grid min-w-0 grid-cols-1 gap-4" onSubmit={submit}>
+      <label className="grid gap-1">{t("name")}<input name="name" autoComplete="name" maxLength={100} required className={fieldStyle} /></label>
+      <label className="grid gap-1">{t("company")}<input name="companyName" autoComplete="organization" maxLength={140} className={fieldStyle} /></label>
+      <label className="grid gap-1">{t("email")}<input type="email" name="contactEmail" autoComplete="email" maxLength={254} required className={fieldStyle} /></label>
       <label className="flex items-start gap-2">
         <input type="checkbox" name="consent" required className="mt-1 size-5 shrink-0" />
-        <span>Согласен на обработку этих данных, источника и UTM-меток для рассмотрения запроса отделом продаж.</span>
+        <span>{t("consent")}</span>
       </label>
-      <button type="submit" disabled={!ready || busy} className="min-h-11 w-fit rounded-full bg-white px-5 text-black disabled:opacity-50">
-        {busy ? "Сохраняем…" : "Отправить запрос"}
+      <button type="submit" disabled={!ready || busy} className="min-h-11 w-fit max-w-full rounded-full bg-white px-5 text-black disabled:opacity-50">
+        {busy ? t("saving") : t("submit")}
       </button>
     </form>}
     <div aria-live="polite" className="mt-2">
-      {result && <p role={result.ok ? "status" : "alert"}>{result.message}</p>}
+      {result && <p role={result.ok ? "status" : "alert"}>{t(result.message)}</p>}
     </div>
   </div>;
 }

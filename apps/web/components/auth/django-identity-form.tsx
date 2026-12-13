@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { Button, Field, Input } from "@all/ui";
 import { startGoogleIdentity } from "@/lib/django-google-actions";
 import { runIdentityFlow } from "@/lib/django-identity-actions";
@@ -32,30 +32,52 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
   const [code, setCode] = useState("");
   const [resetMfa, setResetMfa] = useState(false);
   const [resetOtp, setResetOtp] = useState("");
-  const [error, setError] = useState<string | undefined>(googleError === "google_terms_required" ? t("googleTermsRequired") : googleError ? t("googleFailed") : undefined);
+  const [error, setError] = useState<string | undefined>(googleError === "google_terms_required" ? "googleTermsRequired" : googleError ? "googleFailed" : undefined);
+  const [cooldown, setCooldown] = useState(0);
+  useEffect(() => {
+    if (!cooldown) return;
+    const timer = window.setTimeout(() => {
+      setCooldown(cooldown - 1);
+      if (cooldown === 1) setError(previous => previous === "rateLimit" ? undefined : previous);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
   const [status, setStatus] = useState<string>();
   const [pending, start] = useTransition();
+  const [refreshing, refresh] = useTransition();
   const channelAvailable = contact.trim().startsWith("+") ? channels.sms : contact.trim() ? channels.email : channels.sms || channels.email;
   const startDisabled = !contact.trim() || (mode !== "password" && !channelAvailable) || (mode === "register" && !consent);
 
   function changeMode(nextMode: Mode) {
     setMode(nextMode); setStep("start"); setChallenge(undefined); setSecret(undefined);
-    setResetMfa(false); setResetOtp(""); setCode(""); setError(undefined); setStatus(undefined); setPassword(""); setConsent(false);
+    setCooldown(0); setResetMfa(false); setResetOtp(""); setCode(""); setError(undefined); setStatus(undefined); setPassword(""); setConsent(false);
   }
 
   function submit() {
+    if (pending || cooldown || (step === "start" && startDisabled)) return;
     start(async () => {
       setError(undefined);
       setStatus(undefined);
-      const result = await runIdentityFlow({ mode, step, contact, password, name, consent, challenge, code, otp: resetOtp });
+      const result = await runIdentityFlow({ mode, step, contact, password, name, consent, challenge, code, otp: resetOtp })
+        .catch(() => null);
+      if (!result) { setError("requestFailed"); return; }
       if (!result.ok) {
         if (mode === "reset" && result.code === "mfa_required") { setResetMfa(true); return; }
-        setError(result.code === "mfa_recovery_required" ? t("mfaRecoveryRequired") : result.error); return;
+        if (result.status === 429) setCooldown(result.retryAfterSeconds ?? 0);
+        const reason = result.status === 429 ? "rateLimit"
+          : result.code === "mfa_recovery_required" ? "mfaRecoveryRequired"
+          : result.code === "mfa_enrol_password_required" ? "mfaSetupRequired"
+          : result.code === "invalid_credentials" ? "invalidCredentials"
+          : result.code === "invalid_challenge" ? "invalidCode"
+          : result.status === 400 ? "invalidInput"
+          : result.status && result.status >= 500 ? "serviceUnavailable" : "requestFailed";
+        setError(reason);
+        return;
       }
       if (result.kind === "session") { router.replace(identityDestination(next)); router.refresh(); return; }
       if (result.kind === "completed") {
         changeMode("password");
-        setStatus(result.reason === "reset" ? t("passwordReset") : t("registrationDone"));
+        setStatus(result.reason === "reset" ? "passwordReset" : "registrationDone");
         return;
       }
       setChallenge(result.challenge);
@@ -64,7 +86,7 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
         setStep("totp"); setSecret(result.setupSecret); setPassword(""); return;
       }
       setStep("challenge");
-      setStatus(t("deliveryConditional"));
+      setStatus("deliveryConditional");
       if (mode !== "register") setPassword("");
     });
   }
@@ -87,7 +109,13 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
             <input type="checkbox" id="agreements" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <label htmlFor="agreements">{t("agreements")} <Link href="/legal/offer" className="underline" target="_blank" rel="noopener noreferrer">{t("offer")}</Link> · <Link href="/legal/privacy" className="underline" target="_blank" rel="noopener noreferrer">{t("privacy")}</Link></label>
           </div>}
-          {(mode === "register" || mode === "reset" || mode === "code") && !channelAvailable &&
+          {channels.unavailable && <div className="space-y-2 text-sm" data-testid="channel-check-failed">
+            <p role="alert">{t("channelsFailed")}</p>
+            <button type="button" className="min-h-10 underline" disabled={refreshing || pending} onClick={() => refresh(() => router.refresh())}>
+              {refreshing ? t("checking") : t("checkAgain")}
+            </button>
+          </div>}
+          {!channels.unavailable && mode !== "password" && !channelAvailable &&
             <p className="text-xs text-fg-muted" role="note">{contact.trim() ? t("channelDisabled") : t("channelOptions", { email: channels.email ? t("available") : t("unavailable"), sms: channels.sms ? t("available") : t("unavailable") })}</p>}
         </>
       )}
@@ -104,9 +132,10 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
           <button type="button" className="text-left text-xs underline" onClick={() => changeMode(mode)}>{t("startAgain")}</button>
         </>
       )}
-      {error && <p className="text-xs text-danger" role="alert" data-testid="login-error">{error}</p>}
-      {status && <p className="text-xs text-fg-muted" role="status">{status}</p>}
-      <Button variant="primary" className="h-10 justify-center" loading={pending} disabled={!ready || (step === "start" ? startDisabled : code.length !== 6 || (resetMfa && resetOtp.length !== 6))}>
+      {error && <p className="text-xs text-danger" role="alert" aria-live={error === "rateLimit" && cooldown ? "polite" : "assertive"} data-testid="login-error">{error === "rateLimit" && cooldown
+        ? t("rateLimitWait", { seconds: cooldown }) : t(error)}</p>}
+      {status && <p className="text-xs text-fg-muted" role="status">{t(status)}</p>}
+      <Button variant="primary" className="h-10 justify-center" loading={pending} disabled={!ready || cooldown > 0 || (step === "start" ? startDisabled : code.length !== 6 || (resetMfa && resetOtp.length !== 6))}>
         {step === "totp" || mode === "password" ? auth("signIn") : step === "challenge" ? t("confirm") : auth("getCode")}
       </Button>
       {initialMode === "password" && step === "start" && (
@@ -117,11 +146,11 @@ export function DjangoIdentityForm({ initialMode, next, channels, googleError }:
         </div>
       )}
       {initialMode !== "password" && <Link href={identityLink("/login", next)} className="text-xs underline">{auth("login")}</Link>}
-      {step === "start" && initialMode !== "reset" && (channels.google
+      {step === "start" && initialMode !== "reset" && !channels.unavailable && (channels.google
         ? <Button type="button" variant="secondary" className="self-start" loading={pending} disabled={mode === "register" && !consent} onClick={() => start(async () => {
           setError(undefined);
-          const result = await startGoogleIdentity(mode === "register" && consent, next);
-          if (!result.ok) { setError(result.error); return; }
+          const result = await startGoogleIdentity(mode === "register" && consent, next).catch(() => null);
+          if (!result?.ok) { setError("googleFailed"); return; }
           window.location.assign(result.authorizationUrl);
         })}>{auth("google")}</Button>
         : <p className="text-xs text-fg-faint">{t("googleUnavailable")}</p>)}

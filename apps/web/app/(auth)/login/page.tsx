@@ -11,7 +11,10 @@ import { PasswordLoginForm } from "@/components/auth/password-login-form";
 import { getSession } from "@/lib/auth";
 import { isSupabase, isDjango, mockAuthAllowed } from "@/lib/env";
 
-export const metadata = { title: "Вход" };
+export async function generateMetadata() {
+  const t = await getTranslations("auth");
+  return { title: t("loginTitle") };
+}
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const query = await searchParams;
@@ -33,7 +36,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (isSupabase) return <PasswordLoginForm />;
   const t = await getTranslations("auth");
   if (!mockAuthAllowed) {
-    return <p className="text-[13px] text-fg-muted" role="alert">Вход не настроен: укажите DATA_SOURCE=supabase и ключи Supabase.</p>;
+    return <p className="text-[13px] text-fg-muted" role="alert">{(await getTranslations("authCore"))("loginUnavailable")}</p>;
   }
   return (
     <>

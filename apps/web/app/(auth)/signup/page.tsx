@@ -6,7 +6,10 @@ import { getTranslations } from "next-intl/server";
 import { SignupForm } from "@/components/auth/signup-form";
 import { isSupabase, isDjango } from "@/lib/env";
 
-export const metadata = { title: "Регистрация" };
+export async function generateMetadata() {
+  const t = await getTranslations("auth");
+  return { title: t("signupTitle") };
+}
 
 export default async function SignupPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   if (isDjango) return <DjangoIdentityForm initialMode="register" next={identityReturn((await searchParams).next)} channels={await readIdentityChannels()} />;

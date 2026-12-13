@@ -6,7 +6,10 @@ import { LoginForm } from "@/components/auth/login-form";
 import Link from "next/link";
 import { env, isSupabase, isDjango } from "@/lib/env";
 
-export const metadata = { title: "Восстановление доступа" };
+export async function generateMetadata() {
+  const t = await getTranslations("auth");
+  return { title: t("resetTitle") };
+}
 
 export default async function ResetPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   if (isDjango) return <DjangoIdentityForm initialMode="reset" next={identityReturn((await searchParams).next)} channels={await readIdentityChannels()} />;

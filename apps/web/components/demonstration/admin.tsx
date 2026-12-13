@@ -3,7 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { demoCode } from "@/lib/demonstration-routes";
 import { box, button, dateLabel, DemoError, demoFetch, field, reviewLabels, type DemoSession, type Template } from "./contract";
-import { templateRole } from "./view";
+import ru from "@/messages/ru.json";
+const templateRole: Record<string, string> = ru.demoWeb.role;
 
 const labels = new Map([
   ["name", "Название"], ["amount", "Значение"], ["currency", "Валюта"],

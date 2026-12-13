@@ -3,39 +3,87 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '17 3 * * *'
+permissions: {}
 jobs:
   published:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      # No user-supplied workflow inputs. Configure approved repository variables
+      # with the release; never derive an expected SHA from the system under test.
+      EXPECTED_COMMIT: ${{ github.sha }}
+      EXPECTED_FRONTEND_COMMIT: ${{ vars.EXPECTED_FRONTEND_COMMIT }}
+      EXPECTED_BACKEND_COMMIT: ${{ vars.EXPECTED_BACKEND_COMMIT }}
+      REQUIRE_RELEASE_IDENTITY: ${{ vars.REQUIRE_RELEASE_IDENTITY }}
     steps:
-      - name: Verify published frontend reaches its configured Django backend
-        env:
-          EXPECTED_COMMIT: ${{ github.sha }}
+      - name: Verify liveness, database, cache and published release identity
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 15 \
-            https://all-manager.vercel.app/api/deployment-status > /tmp/deployment-status.json
+          fetch_json() {
+            local status
+            status=$(curl --fail --silent --show-error --max-time 15 --header 'Accept: application/json' \
+              --header 'Cache-Control: no-cache' --output "$2" --write-out '%{http_code}' "$1")
+            test "$status" = 200
+          }
+          fetch_json https://all-manager.vercel.app/api/deployment-status /tmp/deployment-status.json
+          fetch_json https://aimanagerbackend.pythonanywhere.com/health/ /tmp/backend-health.json
+          fetch_json https://aimanagerbackend.pythonanywhere.com/ready/ /tmp/backend-ready.json
           python - <<'PY'
-          import json, os
-          with open('/tmp/deployment-status.json') as f:
-              state = json.load(f)
-          assert state.get('status') == 'ready' and state.get('backendReady') is True, 'Frontend cannot reach a ready backend'
-          assert state.get('frontendCommit') == os.environ['EXPECTED_COMMIT'], 'Published frontend is not the main SHA'
-          print('Published main frontend reaches ready Django backend')
+          import json, os, re
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def read(name):
+              with open('/tmp/' + name + '.json') as f:
+                  value = json.load(f)
+              require(type(value) is dict, 'Expected a JSON object')
+              return value
+
+          def sha(value):
+              return isinstance(value, str) and bool(re.fullmatch(r'[0-9a-f]{40}', value))
+
+          frontend = read('deployment-status')
+          health = read('backend-health')
+          ready = read('backend-ready')
+          ref = os.environ['EXPECTED_COMMIT']
+          pinned_frontend = os.environ.get('EXPECTED_FRONTEND_COMMIT', '')
+          pinned_backend = os.environ.get('EXPECTED_BACKEND_COMMIT', '')
+          switch = os.environ.get('REQUIRE_RELEASE_IDENTITY', '')
+          require(switch in ('', '0', '1'), 'Invalid release-identity setting')
+          strict = switch == '1'
+          require(sha(ref) and frontend.get('frontendCommit') == ref, 'Published frontend differs from workflow SHA')
+          require(not pinned_frontend or pinned_frontend == ref, 'Approved frontend differs from workflow SHA')
+          require(not pinned_backend or sha(pinned_backend), 'Invalid approved backend SHA')
+          require(not strict or pinned_backend, 'Strict verification needs an approved backend SHA')
+          require(frontend.get('status') == 'ready' and frontend.get('backendReady') is True,
+                  'Frontend cannot reach a ready backend')
+          require(health == {'status': 'ok'} and ready.get('status') == 'ready', 'Backend is not healthy')
+          checks = ready.get('checks')
+          keys = {'database', 'cache'}
+          if strict:
+              keys.update({'tenantDatabase', 'releaseIdentity'})
+          require(isinstance(checks, dict) and keys.issubset(checks) and all(v == 'ok' for v in checks.values()),
+                  'Readiness checks missing or degraded')
+          seen = frontend.get('backendCommit')
+          live = ready.get('backendCommit')
+          state = frontend.get('pairStatus')
+          require(state in (None, 'unverified', 'matched'), 'Frontend reports incompatible releases')
+          require(all(v is None or sha(v) for v in (seen, live)), 'Malformed backend release metadata')
+          if seen is not None or state == 'matched':
+              require(seen is not None and seen == live, 'Frontend backend differs from direct API')
+          if pinned_backend:
+              require(seen == live == pinned_backend, 'Published backend differs from approved SHA')
+          if strict:
+              require(state == 'matched', 'Frontend did not confirm the approved release pair')
+          if not strict:
+              print('Compatibility mode: strict release acceptance is not enabled')
+          print('Public health, readiness and configured commit checks passed')
           PY
-      - name: Verify backend liveness, database, cache, authentication and CORS
+      - name: Verify authentication and CORS
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 15 https://aimanagerbackend.pythonanywhere.com/health/ > /tmp/backend-health.json
-          curl --fail --silent --show-error --max-time 15 https://aimanagerbackend.pythonanywhere.com/ready/ > /tmp/backend-ready.json
-          python - <<'PY'
-          import json
-          with open('/tmp/backend-health.json') as f: health = json.load(f)
-          with open('/tmp/backend-ready.json') as f: ready = json.load(f)
-          assert health == {'status': 'ok'}
-          assert ready.get('status') == 'ready' and ready.get('checks') == {'database': 'ok', 'cache': 'ok'}
-          print('Public health and database/cache readiness passed')
-          PY
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 \
             https://aimanagerbackend.pythonanywhere.com/api/v1/read/listContacts/)
           test "$status" = 401

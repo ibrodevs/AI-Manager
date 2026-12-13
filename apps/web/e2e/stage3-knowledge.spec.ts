@@ -77,4 +77,45 @@ test("Django: author edits questionnaire and publishes only allowed knowledge", 
   expect(published.staffTransfer).toHaveLength(1);
   expect(published.staffTransfer[0].hours).toEqual({thu:[["09:00","18:00"]]});
   expect(JSON.stringify(published.knowledge.fragments)).not.toContain("Не включать");
+
+  // Only a fresh loopback CI database with the restricted allmanager_worker
+  // can accept a file. A queued API reply is not successful text extraction.
+  if (process.env.STAGE3_SYNTHETIC_ONLY === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(page.url()).hostname)) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto("/app/knowledge/library");
+    const kbFile = page.getByLabel("Файл базы знаний");
+    const enqueue = page.getByRole("button", { name: "Загрузить в фоновую очередь" });
+    async function queue(name: string, mimeType: string, contents: string, final: string) {
+      const row = page.getByRole("article").filter({ hasText: name });
+      await kbFile.setInputFiles({ name, mimeType, buffer: Buffer.from(contents) });
+      await enqueue.click();
+      await expect(row.getByTestId("kb-file-state")).toContainText("Файл в очереди");
+      await expect(row.getByRole("button", { name: "Редактировать" })).toHaveCount(0);
+      await expect(row.getByText("Текст записи", { exact: true })).toHaveCount(0);
+      await expect(enqueue).toBeDisabled();
+      const refresh = row.getByRole("button", { name: "Обновить статус файла" });
+      await expect(async () => {
+        if (await refresh.isVisible()) await refresh.click();
+        await expect(row.getByTestId("kb-file-state")).toContainText(final, { timeout: 800 });
+      }).toPass({ timeout: 25_000 });
+      await expect(row).toContainText("Не разрешена для ассистента");
+      await expect(row).toHaveCount(1);
+      return row;
+    }
+    const queued = await queue("pm-kb.txt", "text/plain", "Справка для проверки очереди", "Текст готов");
+    await expect(queued.getByRole("button", { name: "Редактировать" })).toBeEnabled();
+    await queued.getByText("Текст записи", { exact: true }).click();
+    await expect(queued.getByText("Справка для проверки очереди", { exact: true })).toBeVisible();
+    const failed = await queue("pm-broken.pdf", "application/pdf", "Not a PDF", "Извлечь текст не удалось.");
+    await expect(failed.getByRole("button", { name: "Редактировать" })).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    const publishedAfter = await (await request.get(root + "/published/", { headers })).json();
+    expect(publishedAfter.knowledge.entries).toEqual(published.knowledge.entries);
+    await context.addCookies([{ url: new URL(page.url()).origin, name: "locale", value: "ky" }]);
+    await page.reload();
+    await expect(queued.getByTestId("kb-file-state")).toContainText("Текст даяр");
+    await expect(failed.getByTestId("kb-file-state")).toContainText("Текстти чыгаруу мүмкүн болгон жок.");
+    await expect(page.getByRole("button", { name: "Фондук иштетүүгө жөнөтүү" })).toBeDisabled();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
 });
