@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackgroundReports } from "./background-reports";
 import { Button, PageHeader } from "@all/ui";
 import { analyticsSearch, type AnalyticsReport, type AnalyticsSection, type AnalyticsDaily } from "@/lib/platform5-analytics";
 
@@ -42,7 +43,7 @@ function Metrics({ section }: { section: AnalyticsSection }) {
   return <section className={group}><h2 className="mb-2 font-display text-lg">{section.label}</h2>{table}</section>;
 }
 
-export function Platform5Analytics({ report }: { report: AnalyticsReport }) {
+export function Platform5Analytics({ report, scope }: { report: AnalyticsReport; scope: string }) {
   const {filters}=report;
   const download=(fileType:"csv"|"xlsx")=>{
     const q=analyticsSearch(filters);q.set("fileType",fileType);
@@ -69,6 +70,7 @@ export function Platform5Analytics({ report }: { report: AnalyticsReport }) {
           <a href={download("csv")} className="underline" download>Скачать CSV</a>
           <a href={download("xlsx")} className="underline" download>Скачать XLSX</a>
         </div>
+        <BackgroundReports key={scope + ":" + analyticsSearch(filters)} filters={filters} scope={scope} zone={report.timezone} />
         <Trend days={report.trend} />
         <div className="grid min-w-0 gap-3 lg:grid-cols-2">{report.sections.map(section=><Metrics key={section.key} section={section}/>)}</div>
         <section aria-label="Как рассчитан отчёт" className={group}><h2 className="font-display text-lg">Как рассчитан отчёт</h2>

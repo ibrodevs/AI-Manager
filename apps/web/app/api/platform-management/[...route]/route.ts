@@ -23,6 +23,10 @@ async function proxy(request:Request, {params}:Args) {
     const expected=process.env.PUBLIC_APP_ORIGIN||url.origin;
     if(!origin||origin!==expected||!["same-origin","none",null].includes(request.headers.get("sec-fetch-site")))return reject(403,"Отправьте форму с сайта сервиса.");
   }
+  if (path[0] === "analytics" && path[1] === "exports") {
+    const { analyticsReportProxy } = await import("@/lib/analytics-report-proxy");
+    return analyticsReportProxy(request, path.slice(2));
+  }
   const publicRoute=path.join("/")==="marketing/intake"||path.join("/")==="plans/catalog";
   const jar=await cookies();const token=jar.get(DJANGO_COOKIE)?.value;
   if(!publicRoute&&!token)return reject(401,"Войдите снова.");

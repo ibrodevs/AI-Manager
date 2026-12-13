@@ -25,7 +25,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <Link href="/app/analytics" className="text-sm underline">Сбросить фильтры и сформировать заново</Link>
       </section>;
     }
-    return <Platform5Analytics report={report}/>;
+    return <Platform5Analytics report={report} scope={s.companyId + ":" + s.member.id}/>;
   }
   const days = userFilters.days === "7" ? 7 : 30;
   const [data,branches] = await Promise.all([getAnalytics(s,days),getBranches(s)]);

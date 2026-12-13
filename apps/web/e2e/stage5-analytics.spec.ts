@@ -94,3 +94,135 @@ test("Stage 5: analytics totals and binary exports match on a narrow real browse
     await expect(other.getByRole("alert").filter({hasText:"Филиал не найден."})).toBeVisible();
   }finally{await outsider.close();}
 });
+
+test("Stage 5: private report queue, explicit file hand-off and cancellation at 360px", async ({ page, browser, context, baseURL }) => {
+  test.skip(process.env.STAGE5_SYNTHETIC_ONLY !== "1", "Only in the synthetic database with a separate worker.");
+  test.setTimeout(200_000);
+  if (!baseURL || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseURL).hostname)) {
+    throw new Error("Background reports require an isolated loopback origin.");
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
+  await stage5SignIn(page, "ANALYTICS");
+  const root = "/api/platform-management/analytics/exports";
+  const path = "/app/analytics?from=" + DAY + "&to=" + DAY;
+  const urls: string[] = [];
+  const panel = (target: Page) => target.getByRole("region", { name: "Фоновые отчёты" });
+  const queue = panel(page);
+  const compact = async () =>
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  page.on("request", req => {
+    const pathname = new URL(req.url()).pathname;
+    if (pathname.startsWith(root)) urls.push(pathname);
+  });
+  await page.goto(path);
+  await expect(metric(page, "Звонки", "Всего звонков")).toHaveText("3");
+  expect(urls).toHaveLength(0);
+  await queue.getByRole("button", { name: "Показать мои фоновые отчёты" }).click();
+  await expect(queue).toContainText("За последние сутки вы не заказывали");
+  await compact();
+
+  // Django accepts the request, but the response is lost. Retry must recover
+  // the original job, not create a second background export.
+  let originalId = "";
+  let originalKey = "";
+  await page.route("**" + root, async route => {
+    originalKey = route.request().postDataJSON().requestId;
+    const accepted = await route.fetch();
+    expect(accepted.status()).toBe(202);
+    const job = await accepted.json();
+    expect(job.status).toBe("queued");
+    originalId = job.id;
+    await route.abort();
+  }, { times: 1 });
+  const prepare = queue.getByRole("button", { name: "Подготовить CSV" });
+  await prepare.click();
+  await expect(queue.getByRole("alert")).toContainText("Не удалось подтвердить");
+  const retried = page.waitForResponse(res => res.url().endsWith(root) && res.request().method() === "POST");
+  await prepare.click();
+  const repeat = await retried;
+  expect(repeat.request().postDataJSON().requestId).toBe(originalKey);
+  expect((await repeat.json()).id).toBe(originalId);
+  await queue.getByRole("button", { name: "Подготовить XLSX" }).click();
+
+  const csv = queue.getByRole("article").filter({ hasText: "CSV · " });
+  const xlsx = queue.getByRole("article").filter({ hasText: "XLSX · " });
+  for (const row of [csv, xlsx]) {
+    await expect(row).toHaveCount(1);
+    await expect(async () => {
+      await row.getByRole("button", { name: "Проверить статус" }).click();
+      await expect(row.getByRole("button", { name: /^Загрузить / })).toBeVisible({ timeout: 1200 });
+    }).toPass({ timeout: 30_000, intervals: [500, 1000, 2000] });
+  }
+  expect(urls.filter(url => url.endsWith("/file"))).toHaveLength(0);
+  await compact();
+  for (const [row, format] of [[csv, "csv"], [xlsx, "xlsx"]] as const) {
+    const ready = page.waitForEvent("download");
+    const delivered = page.waitForResponse(res => res.url().endsWith("/file"));
+    await row.getByRole("button", { name: /^Загрузить / }).click();
+    const download = await ready;
+    expect(download.suggestedFilename()).toBe("all-manager-analytics." + format);
+    expect((await delivered).headers()["cache-control"]).toContain("no-store");
+    const bytes = await read(download);
+    if (format === "csv") {
+      const text = bytes.toString("utf8");
+      expect(text).toContain("Звонки,Всего звонков,3,шт.");
+      expect(text).toContain("Заявки,Всего заявок,4,шт.");
+    } else {
+      const xml = sheet(bytes);
+      expect(xml.split("</row>").find(x => x.includes(">Всего звонков</t>"))).toContain("<v>3</v>");
+      expect(xml.split("</row>").find(x => x.includes(">Всего заявок</t>"))).toContain("<v>4</v>");
+    }
+  }
+  expect(urls.filter(url => url.endsWith("/file"))).toHaveLength(2);
+
+  const peer = await browser.newContext({ baseURL });
+  const staff = await browser.newContext({ baseURL });
+  try {
+    const other = await peer.newPage();
+    const limited = await staff.newPage();
+    await stage5SignIn(other, "ANALYTICS_OTHER");
+    await other.goto(path);
+    const ownList = other.waitForResponse(res => res.url().endsWith(root));
+    await panel(other).getByRole("button", { name: "Показать мои фоновые отчёты" }).click();
+    const response = await ownList;
+    expect(response.status()).toBe(200);
+    expect((await response.json()).items).toEqual([]);
+    const scope = response.request().headers()["x-report-scope"]!;
+    const url = root + "/" + originalId;
+    expect(await other.evaluate(async ({ url, scope }) => {
+      const headers = { "X-Report-Scope": scope };
+      return [(await fetch(url, { headers })).status, (await fetch(url + "/file", { headers })).status];
+    }, { url, scope })).toEqual([404, 404]);
+    await stage5SignIn(limited, "ANALYTICS_STAFF");
+    expect(await limited.evaluate(async url => (await fetch(url)).status, root)).toBe(403);
+  } finally { await peer.close(); await staff.close(); }
+
+  const stale = await context.newPage();
+  await stale.goto(path);
+  await panel(stale).getByRole("button", { name: "Показать мои фоновые отчёты" }).click();
+  await expect(panel(stale).getByRole("button", { name: "Загрузить CSV" })).toBeVisible();
+  await csv.getByRole("button", { name: "Удалить файл" }).click();
+  const discarded = page.waitForResponse(res => res.url().endsWith("/" + originalId) && res.request().method() === "DELETE");
+  await csv.getByRole("button", { name: "Подтвердить удаление" }).click();
+  expect((await discarded).status()).toBe(204);
+  await expect(queue.getByRole("status")).toContainText("Файл больше недоступен");
+  const gone = stale.waitForResponse(res => res.url().endsWith("/file"));
+  await panel(stale).getByRole("button", { name: "Загрузить CSV" }).click();
+  expect((await gone).status()).toBe(410);
+  await expect(panel(stale).getByRole("alert")).toContainText("отчёт отменён");
+  await expect(panel(stale).getByRole("article")).toHaveCount(0);
+  await stale.close();
+
+  await context.addCookies([{ url: new URL(page.url()).origin, name: "locale", value: "ky" }]);
+  await page.reload();
+  await page.getByRole("button", { name: "Фондук отчётторумду көрсөтүү" }).click();
+  const ky = page.getByRole("region", { name: "Фондук отчёттор" });
+  await expect(ky).toContainText("CSV · Жокко чыгарылды");
+  await expect(ky.getByRole("article")).toHaveCount(2);
+  await compact();
+  await context.clearCookies({ name: "all_django_session" });
+  await ky.getByRole("button", { name: "XLSX жүктөп алуу" }).click();
+  await expect(ky.getByRole("alert")).toContainText("Сессия аяктады");
+  await expect(ky.getByRole("article")).toHaveCount(0);
+  await expect(ky.getByRole("button", { name: "CSV даярдоо" })).toBeDisabled();
+});
