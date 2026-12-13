@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { DEMO_ACCOUNT_PATH, DEMO_IMPORT_PATH, DEMO_WORKSPACES_PATH } from "@/lib/identity-return";
 import { navigateAfterWorkspaceChange } from "@/lib/organization-navigation";
 import { Button, Input, Select } from "@all/ui";
 import { archiveOrganization, requestOrganizationDeletion, saveOrganization, selectOrganization, updateOrganizationLogo } from "@/lib/organization-actions";
@@ -12,8 +13,8 @@ import { caption, FormField, grid, HoursFields, hoursData, Notice, panel, roles 
 
 const SPHERES = { autoservice: "Автосервис", salon: "Салон", clinic: "Клиника", dental: "Стоматология", service: "Услуги", polyclinic: "Поликлиника", other: "Другое" };
 
-export function PageLinks({ path, search, offset, page, group }: { path: string; search: string; offset: number; page: Page<unknown>; group?: string }) {
-  const href = (next: number) => path + "?" + new URLSearchParams({ search, offset: String(next), ...(group ? { view: group } : {}) });
+export function PageLinks({ path, search, offset, page, group, demoImport = false }: { path: string; search: string; offset: number; page: Page<unknown>; group?: string; demoImport?: boolean }) {
+  const href = (next: number) => path + "?" + new URLSearchParams({ search, offset: String(next), ...(group ? { view: group } : {}), ...(demoImport ? { continue: "demo-import" } : {}) });
   return <nav aria-label="Страницы результатов" className="flex items-center gap-3 text-sm">
     {!!page.previous && <Link href={href(Math.max(0, offset - 20))} className="underline">Назад</Link>}
     <span className={caption}>Всего: {page.count}</span>
@@ -21,17 +22,18 @@ export function PageLinks({ path, search, offset, page, group }: { path: string;
   </nav>;
 }
 
-export function SearchBox({ path, search, group, children }: { path: string; search: string; group?: string; children?: React.ReactNode }) {
+export function SearchBox({ path, search, group, children, demoImport = false }: { path: string; search: string; group?: string; children?: React.ReactNode; demoImport?: boolean }) {
   return <form action={path} className="flex flex-wrap items-end gap-2">
+    {demoImport && <input type="hidden" name="continue" value="demo-import" />}
     {group && <input type="hidden" name="view" value={group} />}
     <FormField label="Поиск">{(id) => <Input id={id} name="search" defaultValue={search} maxLength={100} className="w-56 max-w-full" />}</FormField>
     <Button type="submit">Найти</Button>
-    {!!search && <Link href={group ? `${path}?view=${group}` : path} className="self-center text-xs underline">Сбросить</Link>}
+    {!!search && <Link href={demoImport ? DEMO_WORKSPACES_PATH : group ? `${path}?view=${group}` : path} className="self-center text-xs underline">Сбросить</Link>}
     {children}
   </form>;
 }
 
-export function CompanyForm({ company, onSaved }: { company?: OrgCompany; onSaved?: (company: OrgCompany) => void }) {
+export function CompanyForm({ company, onSaved, demoImport = false }: { company?: OrgCompany; onSaved?: (company: OrgCompany) => void; demoImport?: boolean }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [error, setError] = useState("");
@@ -57,7 +59,7 @@ export function CompanyForm({ company, onSaved }: { company?: OrgCompany; onSave
       if (!response.ok) { setError(response.error); return; }
       setStatus(company ? "Реквизиты сохранены." : "Компания создана.");
       onSaved?.(response.data);
-      if (!company) { navigateAfterWorkspaceChange("/app/settings/company"); return; }
+      if (!company) { navigateAfterWorkspaceChange(demoImport ? DEMO_IMPORT_PATH : "/app/settings/company"); return; }
       router.refresh();
     });
   }
@@ -78,8 +80,8 @@ export function CompanyForm({ company, onSaved }: { company?: OrgCompany; onSave
     {company && !readOnly && <Link href="/onboarding" className="inline-block text-sm underline">Продолжить пошаговую настройку компании</Link>}
     {company?.organization && <p className={caption}>Организация сети: {company.organization.name}</p>}
     {readOnly && <p className={caption}>Редактирование этих реквизитов доступно собственнику активной компании.</p>}
-    {!company && <p className={caption}>Сначала подтвердите контакт и двухфакторный вход в <Link href="/account" className="underline">настройках аккаунта</Link>.</p>}
-    <form onSubmit={submit} className="space-y-4">
+    {!company && <p className={caption}>Сначала подтвердите контакт и двухфакторный вход в <Link href={demoImport ? DEMO_ACCOUNT_PATH : "/account"} className="underline">настройках аккаунта</Link>.</p>}
+    <form method="post" onSubmit={submit} className="space-y-4">
       <fieldset disabled={readOnly || busy} className={grid}>
         <FormField label="Название компании">{(id) => <Input id={id} name="name" required maxLength={160} defaultValue={company?.name} />}</FormField>
         <FormField label="Сфера деятельности">{(id) => <Select id={id} name="sphere" defaultValue={company?.sphere ?? "other"}>{Object.entries(SPHERES).map(([value, name]) => <option value={value} key={value}>{name}</option>)}</Select>}</FormField>
@@ -97,7 +99,7 @@ export function CompanyForm({ company, onSaved }: { company?: OrgCompany; onSave
     {company && <div className="space-y-2 border-t border-line pt-3">
       <h3 className="text-sm font-medium">Логотип компании</h3>
       {hasLogo && <Image unoptimized alt="Текущий логотип компании" width="80" height="80" className="size-20 rounded-md border border-line object-contain" src={`/api/organization/logo?company=${company.id}&v=${logoVersion}`} />}
-      {!readOnly && <form onSubmit={(e) => { e.preventDefault(); setLogo(new FormData(e.currentTarget)); }} className="flex flex-wrap items-end gap-2">
+      {!readOnly && <form method="post" onSubmit={(e) => { e.preventDefault(); setLogo(new FormData(e.currentTarget)); }} className="flex flex-wrap items-end gap-2">
         <FormField label="Файл логотипа">{(id) => <Input id={id} name="logo" type="file" accept="image/png,image/jpeg" required />}</FormField>
         <Button type="submit" disabled={busy}>Загрузить логотип</Button>
         {hasLogo && <Button type="button" disabled={busy} onClick={() => setLogo(null)}>Удалить логотип</Button>}
@@ -128,15 +130,15 @@ function DeletionRequest({ company }: { company: OrgCompany }) {
     </div>
   </details>;
 }
-export function CompanyDirectory({ page, currentId, search, offset, canCreate = true }: { page: Page<OrgCompany>; currentId?: string; search: string; offset: number; canCreate?: boolean }) {
+export function CompanyDirectory({ page, currentId, search, offset, canCreate = true, demoImport = false }: { page: Page<OrgCompany>; currentId?: string; search: string; offset: number; canCreate?: boolean; demoImport?: boolean }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   return <div className="space-y-4">
-    <SearchBox path="/workspaces" search={search}>{canCreate && <Button type="button" variant="primary" onClick={() => setShowCreate((old) => !old)}>{showCreate ? "Скрыть форму" : "Новая компания"}</Button>}</SearchBox>
-    {showCreate && <CompanyForm />}
+    <SearchBox demoImport={demoImport} path="/workspaces" search={search}>{canCreate && <Button type="button" variant="primary" onClick={() => setShowCreate((old) => !old)}>{showCreate ? "Скрыть форму" : "Новая компания"}</Button>}</SearchBox>
+    {showCreate && <CompanyForm demoImport={demoImport} />}
     {page.results.length === 0 && <p className={caption}>{search ? "Подходящих компаний не найдено." : "У вас нет доступных компаний. Создайте свою или откройте приглашение от собственника."}</p>}
     <Notice error={error} status={status} />
     <ul className="space-y-2">
@@ -149,15 +151,20 @@ export function CompanyDirectory({ page, currentId, search, offset, canCreate = 
             setStatus("Компания восстановлена.");
             router.refresh();
           }); }}>Восстановить</Button><DeletionRequest key={company.deletionRequestedAt ?? "not-requested"} company={company} /></div>
-          : !company.archivedAt && <Button type="button" disabled={busy} onClick={() => { setError(""); setStatus(""); start(async () => {
+          : !company.archivedAt && (demoImport
+            ? company.role === "owner" && <form method="post" action="/api/demonstration/workspace">
+              <input type="hidden" name="companyId" value={company.id} />
+              <Button type="submit">Выбрать компанию для переноса</Button>
+            </form>
+            : <Button type="button" disabled={busy} onClick={() => { setError(""); setStatus(""); start(async () => {
             const r = await selectOrganization(company.id);
             if (!r.ok) { setError(r.error); return; }
             // Full navigation prevents the previous tenant's server-component or realtime cache from remaining in the browser.
             navigateAfterWorkspaceChange("/app");
-          }); }}>Открыть компанию</Button>}
+          }); }}>Открыть компанию</Button>)}
       </li>)}
     </ul>
-    <PageLinks path="/workspaces" search={search} offset={offset} page={page} />
+    <PageLinks demoImport={demoImport} path="/workspaces" search={search} offset={offset} page={page} />
   </div>;
 }
 

@@ -1,10 +1,11 @@
 import { IntakeSection, MarketingPage, PublicLink, publicMetadata } from "@/components/public/marketing-page";
 
-const intro = "Оставьте запрос на демонстрацию кабинета. Голосовое AI-демо не подключено.";
+const intro = "Попробуйте интерактивное демо на вымышленных данных или оставьте запрос в отдел продаж. Голосовое AI-демо не подключено.";
 export const metadata = publicMetadata("Демонстрация", intro, "/demo");
 
 export default function Demo() {
   return <MarketingPage title="Демонстрация ALL-менеджера" intro={intro}>
+    <div className="mt-8"><PublicLink href="/demo/web">Открыть интерактивное веб-демо</PublicLink></div>
     <section aria-labelledby="voice-title" className="mt-8 max-w-xl rounded-xl border border-white/20 p-5">
       <h2 id="voice-title" className="text-xl font-semibold">Голосовое демо</h2>
       <p id="voice-notice" className="my-3 text-white/80">Функция недоступна. Микрофон не запрашивается, вызов не начнётся.</p>

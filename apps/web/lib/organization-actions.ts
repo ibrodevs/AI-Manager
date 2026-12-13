@@ -28,12 +28,13 @@ async function remember(companyId: string) {
   // This cookie selects a validated tenant; it never conveys permissions.
   (await cookies()).set("company", identifier(companyId), { path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 24 * 30 });
 }
-export async function selectOrganization(companyId: string) {
+export async function selectOrganization(companyId: string, ownerOnly = false) {
   return result(async () => {
     const company = await getOrgCompany(identifier(companyId));
     if (company.archivedAt) throw new DjangoError("Компания в архиве. Сначала восстановите её.", 409);
+    if (ownerOnly && company.role !== "owner") throw new DjangoError("Для переноса выберите компанию, которой вы владеете.", 403);
     await remember(company.id);
-    refresh();
+    if (!ownerOnly) refresh();
     return company;
   });
 }

@@ -21,6 +21,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
       <p className="text-sm text-fg-muted">{current.roles.map(role => roleLabels[role] ?? role).join(", ")}. Нет доступа от имени клиента.</p>
       <nav className="flex flex-wrap gap-4 text-sm underline" aria-label="Внутренняя навигация">
         <Link href="/platform">Обзор</Link><Link href="/platform/access">Компании и доступ</Link>
+        {current.roles.includes("platform_owner") && <Link href="/platform/demo">Веб-демо</Link>}
         {links.filter(([capability]) => current.capabilities.includes(capability)).map(([, href, label]) => <Link key={href} href={href}>{label}</Link>)}
       </nav>
     </header>
