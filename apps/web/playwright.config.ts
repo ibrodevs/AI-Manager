@@ -7,7 +7,7 @@ const supabase = process.env.E2E_MODE === "supabase";
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: django ? ["django.spec.ts", "stage2-*.spec.ts", "stage3-*.spec.ts", "stage4-*.spec.ts", "stage5-*.spec.ts", "stage6-*.spec.ts", "stage7-*.spec.ts"] : supabase ? ["mvp.spec.ts", "audio.spec.ts", "voice-phone.spec.ts"] : ["cabinet.spec.ts", "phase1b.spec.ts", "audio.spec.ts"],
+  testMatch: django ? ["django.spec.ts", "stage2-*.spec.ts", "stage3-*.spec.ts", "stage4-*.spec.ts", "stage5-*.spec.ts", "stage6-*.spec.ts", "stage7-*.spec.ts", "stage8-*.spec.ts"] : supabase ? ["mvp.spec.ts", "audio.spec.ts", "voice-phone.spec.ts"] : ["cabinet.spec.ts", "phase1b.spec.ts", "audio.spec.ts"],
   timeout: 60_000,
   // Keep assertions identical while allowing a restricted real Django process to finish MFA and RSC refreshes.
   expect: { timeout: django ? 15_000 : 5_000 },

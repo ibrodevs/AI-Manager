@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { DJANGO_COOKIE } from "@/lib/django-session-cookies";
 import { env, isDjango } from "@/lib/env";
-const modules=new Set(["moderation","control","plans","analytics","marketing","support"]);
+const modules=new Set(["moderation","control","plans","analytics","marketing","support","policy-drafts"]);
 const safe=/^(?:[a-z][a-z0-9_-]{0,44}|[0-9]{1,14}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 type Args={params:Promise<{route:string[]}>};
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"};
@@ -11,6 +11,8 @@ async function proxy(request:Request, {params}:Args) {
   const path=(await params).route;
   if(!isDjango||path.length<1||path.length>7||!modules.has(path[0]!)||!path.every(v=>safe.test(v)))return reject(404,"Раздел не найден.");
   const url=new URL(request.url),method=request.method;
+  const policyDraft=path[0]==="policy-drafts";
+  if(policyDraft&&(path.length!==1||!["GET","POST"].includes(method)))return reject(404,"Раздел не найден.");
   if(method!=="GET"){
     const origin=request.headers.get("origin");
     const expected=process.env.PUBLIC_APP_ORIGIN||url.origin;
@@ -21,10 +23,11 @@ async function proxy(request:Request, {params}:Args) {
   if(!publicRoute&&!token)return reject(401,"Войдите снова.");
   const limit=path[0]==="control"?64*1024:MAX;
   const out=new Headers();if(!publicRoute&&token)out.set("Authorization","Bearer "+token);
-  const cid=jar.get("company")?.value;if(!publicRoute&&path[0]!=="control"&&cid&&safe.test(cid))out.set("X-Company-ID",cid);
+  const cid=jar.get("company")?.value;if(!publicRoute&&!policyDraft&&path[0]!=="control"&&cid&&safe.test(cid))out.set("X-Company-ID",cid);
   let body:Uint8Array<ArrayBuffer>|undefined;
   if(method!=="GET"){
     const mime=request.headers.get("content-type")||"";
+    if(policyDraft&&!/^application\/json(?:\s*;|$)/i.test(mime))return reject(415,"Ожидается JSON.");
     if(!/^application\/json(?:\s*;|$)/i.test(mime)&&!/^multipart\/form-data;\s*boundary=[A-Za-z0-9'()+_,.\/:=?-]{1,100}$/i.test(mime))
       return reject(415,"Ожидается JSON или форма с файлом.");
     if(Number(request.headers.get("content-length")||0)>limit)return reject(413,"Слишком большой запрос.");
