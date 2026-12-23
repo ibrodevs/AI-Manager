@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth";
 import { isDisabledInMvp } from "@/lib/data/repo";
 import { MvpDisabled } from "@/components/mvp/mvp-disabled";
 import { can } from "@/lib/permissions";
+import { isDjango } from "@/lib/env";
 import { getUsage, getCurrentPlan, getPlans, getInvoices } from "@/lib/data/repo";
 import { BillingView } from "@/components/billing/billing-view";
 
@@ -13,5 +14,5 @@ export default async function BillingPage() {
   if (isDisabledInMvp("billing")) return <MvpDisabled />;
   if (!can(s.member.role, "view_billing")) redirect("/app");
   const [usage, plan, plans, invoices] = await Promise.all([getUsage(s), getCurrentPlan(s), getPlans(s), getInvoices(s)]);
-  return <BillingView usage={usage} plan={plan} plans={plans} invoices={invoices} canManage={s.member.role === "owner"} />;
+  return <BillingView usage={usage} plan={plan} plans={plans} invoices={invoices} canManage={s.member.role === "owner"} manual={isDjango} />;
 }

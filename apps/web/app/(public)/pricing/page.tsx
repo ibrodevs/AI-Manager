@@ -3,6 +3,8 @@ import { getTranslations } from "next-intl/server";
 import { LandingShell, btnOutline, btnPrimary } from "@/components/landing/landing-chrome";
 import { MinutesCalculator } from "@/components/public/minutes-calculator";
 import { getPlans } from "@/lib/data/queries";
+import { isDjango } from "@/lib/env";
+import { PricesOnRequest } from "@/components/public/prices-on-request";
 import { formatMoney } from "@/lib/format";
 
 export const metadata = { title: "Тарифы" };
@@ -16,7 +18,7 @@ const h2 = "font-display text-[32px] font-semibold leading-[1.19] tracking-[-0.0
 
 export default async function Pricing() {
   const t = await getTranslations("pricing");
-  const plans = getPlans();
+  const plans = isDjango ? [] : getPlans();
   const rows: [string, string[]][] = [
     ["Цена в месяц", plans.map((p) => formatMoney(p.priceMinor, p.currency))],
     ["Минуты", plans.map((p) => p.minutes.toLocaleString("ru-RU"))],
@@ -30,7 +32,7 @@ export default async function Pricing() {
     <LandingShell>
       <main className="mx-auto max-w-[1200px] px-4 pb-20 pt-14 sm:px-6 sm:pb-[120px] sm:pt-20">
         <h1 className="text-center font-display text-[40px] font-semibold leading-[1.07] tracking-[-0.015em] sm:text-[56px]">{t("title")}</h1>
-        <div className="mt-12 overflow-x-auto rounded-[12px] border border-line shadow-[var(--shadow-card)]" tabIndex={0} role="region" aria-label={t("title")}>
+        {plans.length === 0 ? <PricesOnRequest /> : <div className="mt-12 overflow-x-auto rounded-[12px] border border-line shadow-[var(--shadow-card)]" tabIndex={0} role="region" aria-label={t("title")}>
           <table className="w-full text-[13px] sm:text-[15px]">
             <thead>
               <tr><td className={first} />{plans.map((p) => <th key={p.key} scope="col" className="px-1.5 pb-4 pt-5 text-left font-display text-[16px] font-semibold sm:px-4 sm:pt-6 sm:text-[20px]">{p.name}</th>)}</tr>
@@ -48,12 +50,12 @@ export default async function Pricing() {
               </tr>
             </tbody>
           </table>
-        </div>
+        </div>}
         <div className="mt-20 grid grid-cols-1 gap-x-12 gap-y-16 sm:mt-[100px] lg:grid-cols-2">
-          <section>
+          {plans.length > 0 && <section>
             <h2 className={h2}>{t("calc")}</h2>
             <MinutesCalculator plans={plans.map((p) => ({ name: p.name, minutes: p.minutes }))} />
-          </section>
+          </section>}
           <section>
             <h2 className={h2}>{t("faq")}</h2>
             <dl className="mt-6 flex flex-col">

@@ -25,6 +25,7 @@ jobs:
       DJANGO_API_URL: http://127.0.0.1:8000/api/v1
       DEMO_ENVIRONMENT: '0'
       PROVISION_PASSWORD: local-e2e-password-only
+      PROVISION_MODERATOR_TOTP: JBSWY3DPEHPK3PXP
       E2E_MODE: django
       # Browser automation runs many pages back-to-back; production keeps 600/min.
       API_READ_RATE: '6000/minute'
@@ -35,7 +36,7 @@ jobs:
         with:
           repository: ibrodevs/AI-Manager-backend
           # Tested backend source; update explicitly with the paired backend PR.
-          ref: 2807d57b3582b4eb5d894c22b1f878767ccc175a
+          ref: 5ee13b24882fd86caf5ed900a52f97b3aad51816
           path: .backend
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
@@ -58,7 +59,7 @@ jobs:
       - run: pnpm typecheck && pnpm test
       - run: pnpm --filter @all/web exec tsx ../../scripts/export-backend-questionnaire.ts --output ../../.backend/core/questionnaire.json --check
       - run: pnpm --filter @all/web exec playwright install --with-deps chromium
-      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo
+      - run: python .backend/manage.py migrate && python .backend/manage.py seed_demo && python .backend/manage.py seed_pilot --email e2e.empty@example.com --name "E2E пустая компания" --moderator e2e.moderator@example.com
       - name: Prepare unprivileged API role
         run: python .backend/scripts/ci-runtime-db.py
       - run: |

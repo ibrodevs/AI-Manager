@@ -254,7 +254,7 @@ export interface IntegrationLog {
 
 export type NotificationKind =
   | "lead_new" | "lead_urgent" | "complaint" | "call_missed" | "chat_takeover"
-  | "limit_80" | "limit_100" | "integration_error" | "payment_due" | "kb_published";
+  | "limit_80" | "limit_100" | "integration_error" | "payment_due" | "kb_published" | "moderation";
 
 export interface AppNotification {
   id: Uuid;

@@ -6,7 +6,8 @@ import { Command } from "cmdk";
 import { Dialog } from "radix-ui";
 import { ArrowRight, Phone, User, Inbox, Plus, Power, Upload, PhoneCall } from "lucide-react";
 import type { AiMode } from "@all/types";
-import { setAiMode, publishQuestionnaire } from "@/lib/actions";
+import { publishQuestionnaire } from "@/lib/actions";
+import { requestAiMode } from "@/lib/ai-mode-client";
 import { formatPhone, relativeTime } from "@/lib/format";
 import { toast } from "@all/ui";
 
@@ -91,7 +92,7 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
                   <Upload /> {t("palette.publish")}
                 </Command.Item>}
                 {canToggleAi && (["on", "leads_only", "all_human", "off"] as AiMode[]).map((m) => (
-                  <Command.Item key={m} value={`ai ${t(`ai.${m}`)}`} onSelect={async () => { onOpenChange(false); await setAiMode(m); toast(`${t("ai.label")}: ${t(`ai.${m}`)}`, { description: t("ai.applied") }); router.refresh(); }} className={item}>
+                  <Command.Item key={m} value={`ai ${t(`ai.${m}`)}`} onSelect={async () => { onOpenChange(false); const r = await requestAiMode(m).catch(() => ({ ok: false as const, error: t("ai.requestFailed") })); if (!r) return; if (!r.ok) { toast.error(r.error); return; } toast(`${t("ai.label")}: ${t(`ai.${m}`)}`, { description: t("ai.applied") }); router.refresh(); }} className={item}>
                     <Power /> {t("palette.toggleAi", { mode: t(`ai.${m}`) })}
                   </Command.Item>
                 ))}

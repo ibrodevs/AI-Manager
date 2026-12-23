@@ -2,6 +2,7 @@ import "server-only";
 import type { CallRecording, VoiceStatus } from "@all/types";
 import type { Session } from "../auth";
 import { isSupabase, isDjango } from "../env";
+import type { LaunchState } from "./types";
 import * as mock from "./queries";
 import * as sb from "./sb/repo";
 import { djangoRead } from "../django";
@@ -43,7 +44,9 @@ export const getSidebarStats = (s: Session, includeKnowledge: boolean) => {
   });
 };
 
-export type OverviewData = Awaited<ReturnType<typeof sb.getOverview>>;
+export type OverviewData = Awaited<ReturnType<typeof sb.getOverview>> & { launch?: LaunchState | null };
+/** null — чек-лист считает только Django-сервер */
+export const getLaunch = (): Promise<LaunchState | null> => (isDjango ? djangoRead<LaunchState>("getLaunch") : Promise.resolve(null));
 export const getOverview = async (s: Session): Promise<OverviewData> => {
   if (isDjango) return djangoRead<OverviewData>("getOverview");
   if (isSupabase) return sb.getOverview(s);

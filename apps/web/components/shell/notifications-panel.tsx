@@ -8,7 +8,7 @@ import { relativeTime } from "@/lib/format";
 
 const GROUP: Record<AppNotification["kind"], "leads" | "calls" | "system"> = {
   lead_new: "leads", lead_urgent: "leads", complaint: "leads", chat_takeover: "leads",
-  call_missed: "calls", limit_80: "system", limit_100: "system", integration_error: "system", payment_due: "system", kb_published: "system",
+  call_missed: "calls", limit_80: "system", limit_100: "system", integration_error: "system", payment_due: "system", kb_published: "system", moderation: "system",
 };
 
 export function NotificationsPanel({ open, onOpenChange, items, onRead }: { open: boolean; onOpenChange: (v: boolean) => void; items: AppNotification[]; onRead: (ids?: string[]) => void }) {

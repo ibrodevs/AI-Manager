@@ -194,14 +194,24 @@ export function LeadsView({ leads: initialLeads, members, me, role, initial }: {
                 rowClassName={urgentStripe} columnsLabel={tc("columns")} empty={<EmptyState title={leads.length ? t("emptyFiltered") : t("empty")} />} />
             ) : (
               <Kanban leads={filtered} activeId={ls.openId} onOpen={(l) => ls.setOpenId(l.id)} nameOf={nameOf} sla={sla} fresh={fresh} me={me} canEdit={canEdit}
-                onAssign={async (l, uid) => { await assign(l, uid); if (l.status === "new") { patchLocal(l.id, { status: "in_progress" }); void updateLead(l.id, { status: "in_progress" }); } toast(t("assigned")); }}
+                onAssign={async (l, uid) => {
+                  const next = { assigneeId: uid, ...(l.status === "new" ? { status: "in_progress" as const } : {}) };
+                  patchLocal(l.id, { ...next, assigneeId: uid ?? undefined });
+                  const r = await updateLead(l.id, next);
+                  if (!r.ok) { patchLocal(l.id, { assigneeId: l.assigneeId, status: l.status }); toast.error(r.error); return; }
+                  toast(t("assigned"));
+                }}
                 onMove={async (l, status) => {
                   if (status === "lost") { ls.setOpenId(l.id); toast(t("lostReason"), { description: t("lostReasonPlaceholder") }); return; }
                   const prev = l.status;
                   patchLocal(l.id, { status });
                   const r = await updateLead(l.id, { status });
                   if (!r.ok) { patchLocal(l.id, { status: prev }); toast.error(r.error); router.refresh(); }
-                  else toast(t("statusChanged", { status: te(`leadStatus.${status}`) }), { undo: () => { patchLocal(l.id, { status: prev }); void updateLead(l.id, { status: prev }); } });
+                  else toast(t("statusChanged", { status: te(`leadStatus.${status}`) }), { undo: async () => {
+                    patchLocal(l.id, { status: prev });
+                    const u = await updateLead(l.id, { status: prev });
+                    if (!u.ok) { patchLocal(l.id, { status }); toast.error(u.error); }
+                  } });
                 }} />
             )}
             {canEdit && <BulkBar count={selected.size} label={tc("selected", { count: selected.size })} onClear={() => setSelected(new Set())} clearLabel={tc("clearSelection")}>

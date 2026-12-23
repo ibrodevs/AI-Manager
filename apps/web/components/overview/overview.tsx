@@ -3,9 +3,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { AlertOctagon, AlertTriangle, Clock, PhoneMissed, HelpCircle, PlugZap, CircleDashed } from "lucide-react";
+import { AlertOctagon, AlertTriangle, Clock, PhoneMissed, HelpCircle, PlugZap, CircleCheck, CircleDashed } from "lucide-react";
 import { Kpi, Panel, PageHeader, Pill, Button, Menu, MenuContent, MenuItem, MenuTrigger, cn, toast, EmptyState } from "@all/ui";
 import type { OverviewData } from "@/lib/data/repo";
+import type { LaunchState } from "@/lib/data/types";
 import { updateLead, markCallback } from "@/lib/actions";
 import { useRealtime } from "@/lib/use-realtime";
 import { relativeTime, formatPhone, formatDateTime, fmtInt, leadEventStatus } from "@/lib/format";
@@ -32,6 +33,7 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
   const resolve = (id: string) => setDone((s) => new Set(s).add(id));
   const delta = k.callsToday - k.callsYesterday;
   const items = data.attention.filter((a) => !done.has(a.id));
+  const launch = data.launch && data.launch.steps.some((s) => s.required && !s.done) ? data.launch : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -46,23 +48,17 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
           {mvp ? (
             <Kpi label={tm("kpiProcessed")} value={data.leadStats.processed} hint={`${tm("kpiLeadsTotal")}: ${data.leadStats.total}`} href="/app/leads" />
           ) : (
-            <Kpi label={t("kpiMinutes")} value={fmtInt(k.minutesLeft)} hint={t("forecast", { count: fmtInt(k.minutesForecast) })} href={canBilling ? "/app/billing" : undefined} />
+            <Kpi label={t("kpiMinutes")} value={fmtInt(k.minutesLeft)} hint={k.minutesForecast ? t("forecast", { count: fmtInt(k.minutesForecast) }) : undefined} href={canBilling ? "/app/billing" : undefined} />
           )}
           {canKb && <Kpi label={t("kpiKb")} value={`${k.kbIndex}%`} hint={t("unanswered", { count: k.unanswered })} href="/app/knowledge" />}
         </div>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[3fr_2fr]">
+        <div className="grid flex-1 grid-cols-1 gap-3 max-lg:shrink-0 lg:min-h-0 lg:grid-cols-[3fr_2fr]">
           {/* Требует внимания */}
           <Panel title={t("attention")} aside={<span className="text-xs tabular-nums text-fg-faint">{items.length}</span>} bodyClassName="overflow-auto">
-            {data.firstWeek ? (
-              <div className="flex flex-col gap-3 p-4">
-                <p className="text-[13px] text-fg-muted">{t("firstWeek")}</p>
-                <h3 className="text-xs font-medium uppercase tracking-[0.06em] text-fg-muted">{t("activation")}</h3>
-                {(["act1", "act2", "act3", "act4", "act5"] as const).map((a) => (
-                  <div key={a} className="flex items-center gap-2 text-[13px]"><CircleDashed className="size-4 text-fg-faint" />{t(a)}</div>
-                ))}
-              </div>
-            ) : items.length === 0 ? <EmptyState title={t("attentionEmpty")} /> : (
+            {/* Срочное видно всегда: чек-лист запуска его не заменяет */}
+            {launch && <LaunchChecklist launch={launch} owner={canBilling} />}
+            {items.length === 0 ? (launch ? null : <EmptyState title={data.firstWeek ? t("firstWeek") : t("attentionEmpty")} />) : (
               <ul>
                 {items.map((a) => {
                   const Icon = ICON[a.kind];
@@ -162,6 +158,28 @@ export function Overview({ data, members, integrationCount, me, mvp = false, can
         </div>
       </div>
     </div>
+  );
+}
+
+/** Шаги запуска с отметками сервера. Необязательные шаги на запуск не влияют. */
+function LaunchChecklist({ launch, owner }: { launch: LaunchState; owner: boolean }) {
+  const t = useTranslations("overview");
+  const required = launch.steps.filter((s) => s.required);
+  const OWNER_ONLY = ["moderation", "billing", "team"];
+  return (
+    <section className="flex flex-col gap-1 border-b border-line p-3" aria-label={t("activation")} data-testid="launch-checklist">
+      <h3 className="flex items-center gap-2 px-1 pb-1 text-xs font-medium uppercase tracking-[0.06em] text-fg-muted">{t("activation")}<span className="ml-auto tabular-nums">{required.filter((s) => s.done).length}/{required.length}</span></h3>
+      <ul>
+        {launch.steps.map((s) => {
+          const Icon = s.done ? CircleCheck : CircleDashed;
+          const note = s.key === "kb" ? `${launch.completeness}%` : s.key === "moderation" && !s.done && launch.moderation.status !== "none" ? t(`moderation.${launch.moderation.status}`) : !s.required ? t("optional") : "";
+          const body = <><Icon className={cn("size-4 shrink-0", s.done ? "text-success" : "text-fg-faint")} aria-hidden /><span className={cn("min-w-0 flex-1", s.done && "text-fg-muted")}>{t(`steps.${s.key}`, { threshold: launch.threshold })}<span className="sr-only"> — {s.done ? t("stepDone") : t("stepOpen")}</span></span>{note && <span className="shrink-0 text-xs text-fg-faint">{note}</span>}</>;
+          const row = "flex min-h-8 items-center gap-2 rounded-[8px] px-1 py-1 text-[13px]";
+          return <li key={s.key} data-step={s.key} data-done={s.done}>{s.href && !s.done && (owner || !OWNER_ONLY.includes(s.key)) ? <Link href={s.href} className={cn(row, "hover:bg-hover")}>{body}</Link> : <div className={row}>{body}</div>}</li>;
+        })}
+      </ul>
+      {(launch.moderation.status === "returned" || launch.moderation.status === "rejected") && launch.moderation.reason && <p className="px-1 text-xs text-warning">{t("moderationReason", { reason: launch.moderation.reason })}</p>}
+    </section>
   );
 }
 

@@ -18,6 +18,7 @@ import { assistantTurn, TurnError, type TurnReply } from "./ai/turn";
 
 import { djangoAction, djangoFetch, DJANGO_COOKIE, DjangoError } from "./django";
 import type { Contact, Member } from "@all/types";
+import type { ModerationState } from "./data/types";
 
 export type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string; fields?: string[] };
 
@@ -56,6 +57,12 @@ class UserError extends Error {}
 /** Разделы, не подключённые к базе в Hackathon MVP, не изображают успех */
 function notInMvp() {
   if (isSupabase) throw new UserError("Недоступно в демо-версии MVP: раздел не подключён к базе.");
+}
+
+/** Отправка на модерацию: заявку создаёт сервер, повторный вызов второй не создаёт */
+export async function submitModeration(): Promise<Result<ModerationState>> {
+  if (!isDjango) return { ok: false, error: "Модерация доступна только при подключённом сервере." };
+  return djangoAction<ModerationState>("submitModeration", []);
 }
 
 // ───────────── Переключатель AI ─────────────

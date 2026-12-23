@@ -10,6 +10,8 @@ import { ProductTabs } from "@/components/landing/product-tabs";
 import { PromoBanner } from "@/components/landing/promo-banner";
 import { BrowserCallButton, DemoRecording } from "@/components/public/demo-widgets";
 import { getPlans } from "@/lib/data/queries";
+import { isDjango } from "@/lib/env";
+import { PricesOnRequest } from "@/components/public/prices-on-request";
 import { formatMoney } from "@/lib/format";
 
 export const metadata = { title: "ALL-менеджер — AI-администратор для звонков", description: "AI отвечает на звонки как живой человек: консультирует, записывает, передаёт сложное команде." };
@@ -27,7 +29,8 @@ export default async function Landing() {
   const niches = t.raw("niches") as string[];
   const handles = t.raw("handles") as string[];
   const faq = t.raw("faq") as [string, string][];
-  const plans = getPlans();
+  // Каталога с утверждёнными ценами на сервере ещё нет: демо-цены из макета реальным клиентам не показываем
+  const plans = isDjango ? [] : getPlans();
   const promo = (await cookies()).get("landing_promo")?.value !== "off";
   const steps = [<StepForm key="form" />, <StepChat key="chat" />, <StepLead key="lead" />];
   const quote = DEMO_RECORDINGS[0]!;
@@ -102,7 +105,7 @@ export default async function Landing() {
         <section id="pricing" className="scroll-mt-[68px] bg-subtle py-20 sm:py-[100px]">
           <div className={wrap}>
             <h2 className={`${h2} text-center`}>{t("pricingTitle")}</h2>
-            <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
+            {plans.length === 0 ? <PricesOnRequest /> : <><div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
               {plans.map((p, i) => (
                 <div key={p.key} className="flex flex-col rounded-[12px] border border-line bg-bg p-6 shadow-[var(--shadow-card)]">
                   <h3 className="font-display text-[20px] font-semibold">{p.name}</h3>
@@ -115,7 +118,7 @@ export default async function Landing() {
                 </div>
               ))}
             </div>
-            <p className="mt-8 text-center text-[15px]"><Link href="/pricing" className="text-[var(--cobalt)] underline-offset-4 hover:underline">{t("plan.all")}</Link></p>
+            <p className="mt-8 text-center text-[15px]"><Link href="/pricing" className="text-[var(--cobalt)] underline-offset-4 hover:underline">{t("plan.all")}</Link></p></>}
           </div>
         </section>
 

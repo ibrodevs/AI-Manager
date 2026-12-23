@@ -37,6 +37,22 @@ export interface AssistantSettings {
   onLimit: "leads_only" | "all_human";
 }
 
+/** Чек-лист запуска: отметки считает сервер по фактическим данным */
+export type LaunchStep = "kb" | "publish" | "moderation" | "billing" | "number" | "active" | "testCall" | "team";
+export interface ModerationDecision { status: "queued" | "approved" | "returned" | "rejected" | "superseded"; reason: string; version: number | null; submittedAt: string; decidedAt: string | null }
+export interface ModerationState { status: "none" | "queued" | "approved" | "returned" | "rejected"; reason: string; version: number | null; submittedAt: string | null; decidedAt: string | null; history: ModerationDecision[] }
+export interface LaunchState {
+  threshold: number;
+  completeness: number;
+  /** Обязательные поля для текущего режима ассистента; единое правило сервера */
+  requiredFields: string[];
+  missingRequired: string[];
+  published: boolean;
+  moderation: ModerationState;
+  ready: boolean;
+  steps: { key: LaunchStep; done: boolean; href: string | null; required: boolean }[];
+}
+
 export interface QuestionnaireState {
   draft: QuestionnaireVersion;
   published?: QuestionnaireVersion;

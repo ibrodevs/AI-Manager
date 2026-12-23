@@ -102,9 +102,10 @@ function NotificationsTab({ members, prefs }: { members: Member[]; prefs: Record
   const [who, setWho] = React.useState(members[0]?.userId ?? "");
   const list = state[who] ?? [];
   const toggle = async (kind: string, ch: (typeof CHANNELS)[number], on: boolean) => {
+    const before = list;
     setState((s) => ({ ...s, [who]: (s[who] ?? []).map((p) => (p.kind === kind ? { ...p, channels: on ? [...p.channels, ch] : p.channels.filter((c) => c !== ch) } : p)) }));
     const r = await setNotificationPref(who, kind, ch, on);
-    if (!r.ok) toast.error(r.error);
+    if (!r.ok) { setState((s) => ({ ...s, [who]: before })); toast.error(r.error); }
   };
   return (
     <>

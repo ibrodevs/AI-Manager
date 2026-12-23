@@ -10,7 +10,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 
 const INV_TONE: Record<Invoice["status"], Tone> = { draft: "neutral", issued: "info", paid: "success", overdue: "danger", void: "neutral" };
 
-export function BillingView({ usage, plan, plans, invoices, canManage }: { usage: Usage & { forecast: number }; plan: Plan; plans: Plan[]; invoices: Invoice[]; canManage: boolean }) {
+export function BillingView({ usage, plan, plans, invoices, canManage, manual = false }: { usage: Usage & { forecast: number }; plan: Plan; plans: Plan[]; invoices: Invoice[]; canManage: boolean; /** Тариф и пакеты оформляет платформа по счёту */ manual?: boolean }) {
   const t = useTranslations("billing");
   const te = useTranslations("enums");
   const ta = useTranslations("assistant");
@@ -23,7 +23,7 @@ export function BillingView({ usage, plan, plans, invoices, canManage }: { usage
       <PageHeader title={t("title")} meta={t("period", { from: formatDate(usage.periodStart), to: formatDate(usage.periodEnd) })} />
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         <div className="grid shrink-0 grid-cols-1 gap-4 rounded-[12px] border border-line bg-bg p-4 md:grid-cols-3">
-          <div className="flex flex-col gap-1"><UsageBar label={t("minutes")} used={usage.minutesUsed} total={usage.minutesTotal} unit={tc("minutes")} forecast={usage.forecast} /><span className="text-xs text-fg-faint">{t("forecast", { count: usage.forecast.toLocaleString("ru-RU") })}</span></div>
+          <div className="flex flex-col gap-1"><UsageBar label={t("minutes")} used={usage.minutesUsed} total={usage.minutesTotal} unit={tc("minutes")} forecast={usage.forecast} />{usage.forecast > 0 && <span className="text-xs text-fg-faint">{t("forecast", { count: usage.forecast.toLocaleString("ru-RU") })}</span>}</div>
           <UsageBar label={t("dialogs")} used={usage.dialogsUsed} total={usage.dialogsTotal} unit="" />
           <UsageBar label={t("lines")} used={usage.linesBusy} total={usage.linesTotal} unit="" />
         </div>
@@ -37,7 +37,7 @@ export function BillingView({ usage, plan, plans, invoices, canManage }: { usage
                 <div><dt className="text-xs text-fg-muted">{t("lines")}</dt><dd className="tabular-nums">{plan.lines}</dd></div>
               </dl>
               <p className="text-xs text-fg-muted">{t("modes")}: {plan.modes.map((m) => ta(`modes.${m}`)).join(", ")}</p>
-              <div className="flex flex-wrap gap-1.5">
+              {manual ? <p className="text-[13px] text-fg-secondary" data-testid="billing-manual">{t("manual")}</p> : <div className="flex flex-wrap gap-1.5">
                 <Menu>
                   <MenuTrigger disabled={!canManage} className="inline-flex h-8 items-center rounded-full border border-line-strong px-3 text-[13px] hover:bg-hover disabled:opacity-50">{t("change")}</MenuTrigger>
                   <MenuContent align="start">{plans.map((p) => <MenuItem key={p.key} icon={p.key === plan.key ? <Check /> : undefined} onSelect={() => toast("Смена тарифа — со следующего периода, менеджер свяжется с вами")}>{p.name} · {formatMoney(p.priceMinor, p.currency)}</MenuItem>)}</MenuContent>
@@ -45,7 +45,7 @@ export function BillingView({ usage, plan, plans, invoices, canManage }: { usage
                 {([100, 500, 1000] as const).map((n) => (
                   <Button key={n} icon={<Plus />} disabled={!canManage} onClick={async () => { const r = await buyMinutes(n); if (r.ok) { toast.success(t("bought", { number: r.data! })); router.refresh(); } else toast.error(r.error); }}>{t("buyPack", { count: n })}</Button>
                 ))}
-              </div>
+              </div>}
               <p className="text-xs text-fg-faint">{t("cardsSoon")}</p>
             </div>
           </Panel>
