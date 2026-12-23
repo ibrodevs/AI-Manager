@@ -42,7 +42,7 @@ export function LoginForm({ mock }: { mock: boolean }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="font-display text-2xl font-medium tracking-[-0.03em]">{step === "contact" ? t("loginTitle") : step === "code" ? t("codeTitle") : t("twofa")}</h1>
+      <h1 className="font-display text-[32px] font-semibold leading-[1.19] tracking-[-0.01em]">{step === "contact" ? t("loginTitle") : step === "code" ? t("codeTitle") : t("twofa")}</h1>
       {step === "contact" && (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); send(); }}>
           <Button type="button" variant="secondary" className="h-10 justify-center" onClick={() => setError("Вход через Google включается после подключения Supabase Auth")}>

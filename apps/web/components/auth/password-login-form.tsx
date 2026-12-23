@@ -28,7 +28,7 @@ export function PasswordLoginForm() {
 
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); submit(); }} data-testid="login-form">
-      <h1 className="font-display text-2xl font-medium tracking-[-0.03em]">{t("loginTitle")}</h1>
+      <h1 className="font-display text-[32px] font-semibold leading-[1.19] tracking-[-0.01em]">{t("loginTitle")}</h1>
       <Field label={t("email")} htmlFor="email">
         <Input id="email" name="email" type="email" autoComplete="username" autoFocus required value={email} onChange={(e) => setEmail(e.target.value)}
           placeholder={t("emailPh")} className="h-10" aria-invalid={!!error} />
@@ -37,7 +37,7 @@ export function PasswordLoginForm() {
         <Input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)}
           className="h-10" aria-invalid={!!error} />
       </Field>
-      {mfa && <Field label={t("totpCode")} htmlFor="totp"><Input id="totp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} required /></Field>}
+      {mfa && <Field label={t("totpCode")} htmlFor="totp"><Input id="totp" className="h-10" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} required /></Field>}
       {secret && <p className="break-all text-xs text-fg-muted">{t("totpSetup")} <code>{secret}</code></p>}
       {error && <p className="text-xs text-danger" role="alert" data-testid="login-error">{error}</p>}
       <Button variant="primary" className="h-10 justify-center" loading={pending} disabled={!email.trim() || !password}>{t("signIn")}</Button>

@@ -69,7 +69,7 @@ export function CallPlayer({ turns, pb, compact }: { turns: CallTurn[]; duration
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); pb.seek(((e.clientX - r.left) / r.width) * durationMs); }}>
         <div className="absolute inset-0 flex items-center gap-px">
           {bars.map((b, i) => (
-            <span key={i} className={cn("flex-1 rounded-full", b.speaker === "ai" ? "bg-violet-400" : b.speaker === "operator" ? "bg-warning" : b.speaker === "caller" ? "bg-teal-400" : "bg-line-strong",
+            <span key={i} className={cn("flex-1 rounded-full", b.speaker === "ai" ? "bg-[var(--speaker-ai)]" : b.speaker === "operator" ? "bg-warning" : b.speaker === "caller" ? "bg-[var(--speaker-caller)]" : "bg-line-strong",
               i / bars.length > progress && "opacity-35")} style={{ height: `${Math.round(Math.max(8, b.h * 100))}%` }} />
           ))}
         </div>
@@ -132,7 +132,7 @@ export function Transcript({ turns, pb, className }: { turns: CallTurn[]; pb: Pl
               className={cn("grid w-full grid-cols-[44px_64px_1fr] gap-2 rounded-md px-1.5 py-1 text-left text-[13px] leading-5 hover:bg-hover",
                 x.seq === turns[current]?.seq && "bg-selected")}>
               <span className="text-xs tabular-nums text-fg-faint">{formatMs(x.startMs)}</span>
-              <span className={cn("text-xs", x.speaker === "ai" ? "text-violet-300 font-medium" : x.speaker === "operator" ? "text-warning" : "text-teal-300")}>{te(x.speaker)}</span>
+              <span className={cn("text-xs", x.speaker === "ai" ? "text-[var(--speaker-ai-text)] font-medium" : x.speaker === "operator" ? "text-warning" : "text-[var(--speaker-caller-text)]")}>{te(x.speaker)}</span>
               <span className="min-w-0">
                 {hl(x.text)}
                 {x.interrupted && <span className="ml-1.5 rounded-full bg-warning-bg px-1.5 text-[10px] text-warning">{t("interrupted")}</span>}

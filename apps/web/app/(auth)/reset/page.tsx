@@ -10,7 +10,7 @@ export default async function ResetPage() {
   if (isSupabase || isDjango) {
     return (
       <div className="flex flex-col gap-3">
-        <h1 className="font-display text-2xl font-medium tracking-[-0.03em]">{t("resetTitle")}</h1>
+        <h1 className="font-display text-[32px] font-semibold leading-[1.19] tracking-[-0.01em]">{t("resetTitle")}</h1>
         <p className="text-[13px] text-fg-muted">{t("pilotPasswordReset")}</p>
         <Link href="/login" className="text-xs text-fg underline">{t("login")}</Link>
       </div>

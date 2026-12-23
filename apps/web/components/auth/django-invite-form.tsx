@@ -16,10 +16,10 @@ export function DjangoInviteForm({ token }: { token: string }) {
     if (!r.ok) { setError(r.error); return; }
     router.replace("/login");
   }); }}>
-    <h1 className="font-display text-xl">{t("acceptTeamInvite")}</h1>
-    <Field label={t("inviteName")} htmlFor="invite-name"><Input id="invite-name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} /></Field>
-    <Field label={t("password")} htmlFor="new-password"><Input id="new-password" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+    <h1 className="font-display text-[32px] font-semibold leading-[1.19] tracking-[-0.01em]">{t("acceptTeamInvite")}</h1>
+    <Field label={t("inviteName")} htmlFor="invite-name"><Input id="invite-name" className="h-10" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} /></Field>
+    <Field label={t("password")} htmlFor="new-password"><Input id="new-password" className="h-10" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
     {error && <p role="alert" className="text-danger text-xs">{error}</p>}
-    <Button variant="primary" loading={pending} disabled={!name || password.length < 8}>{t("acceptTeamInvite")}</Button>
+    <Button variant="primary" className="h-10 justify-center" loading={pending} disabled={!name || password.length < 8}>{t("acceptTeamInvite")}</Button>
   </form>;
 }

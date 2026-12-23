@@ -58,6 +58,48 @@
   ::-webkit-scrollbar-track { background: transparent; }
 }
 
+/* Цвета говорящих в плеере и расшифровке; лендинг переопределяет их в .landing */
+:root {
+  --speaker-ai: var(--color-violet-400);
+  --speaker-ai-text: var(--color-violet-300);
+  --speaker-caller: var(--color-teal-400);
+  --speaker-caller-text: var(--color-teal-300);
+}
+
+/*
+ * Главная страница: светлая тема, один кобальтовый акцент, радиусы 7/10/14px.
+ * Визуальный язык отличается от кабинета (docs/design.md), поэтому токены переопределены только внутри .landing.
+ */
+.landing {
+  color-scheme: light;
+  --bg-app: #ffffff; --bg: #ffffff; --bg-subtle: #f4f5f6; --bg-elevated: #ffffff;
+  --bg-hover: #f4f5f6; --bg-active: #eeeff1; --bg-selected: #e4edff; --glass: #f4f5f6; --neutral-bg: #eeeff1;
+  --border: #e4e7ec; --border-strong: #d3d8df;
+  --text: #1c1d1f; --text-secondary: #2e3238; --text-muted: #505967; --text-faint: #6f7988;
+  --accent: #232529; --accent-fg: #ffffff; --accent-hover: #2e3238; --focus: #266df0;
+  --cobalt: #266df0;
+  --glow-violet: linear-gradient(90deg, transparent, #266df0 50%, transparent);
+  --success: #0f7a3d; --success-bg: rgba(18, 161, 80, 0.1);
+  --warning: #b45309; --warning-bg: rgba(217, 119, 6, 0.1);
+  --danger: #dc2626; --danger-bg: rgba(220, 38, 38, 0.08);
+  --speaker-ai: #266df0; --speaker-ai-text: #266df0;
+  --speaker-caller: #8f99a8; --speaker-caller-text: #505967;
+  --shadow-card: rgba(28, 40, 64, 0.1) 0 2px 3px -2px, rgba(28, 40, 64, 0.04) 0 4px 6px -2px;
+  --shadow-raised: rgba(28, 40, 64, 0.06) 0 2px 6px 0, rgba(28, 40, 64, 0.08) 0 6px 20px -2px;
+  --font-display: var(--font-inter-display, var(--font-inter)), ui-sans-serif, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  font-feature-settings: "ss03", "calt";
+}
+.landing .font-display { font-variation-settings: "opsz" 32; }
+.landing ::selection { background: #bad0fa; }
+:root:has(.landing) { color-scheme: light; scroll-behavior: smooth; }
+body:has(.landing) { background: #ffffff; }
+
 @keyframes flash {
   0% { background-color: rgba(107, 98, 242, 0.22); }
   100% { background-color: transparent; }
@@ -80,5 +122,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root:has(.landing) { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

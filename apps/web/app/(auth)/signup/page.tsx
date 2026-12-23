@@ -10,7 +10,7 @@ export default async function SignupPage() {
   const t = await getTranslations("auth");
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="font-display text-2xl font-medium tracking-[-0.03em]">{t("signupTitle")}</h1>
+      <h1 className="font-display text-[32px] font-semibold leading-[1.19] tracking-[-0.01em]">{t("signupTitle")}</h1>
       {isSupabase || isDjango ? (
         <p className="text-[13px] text-fg-muted">{t("pilotRegistration")}</p>
       ) : (

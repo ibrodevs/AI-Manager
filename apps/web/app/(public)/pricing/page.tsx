@@ -1,41 +1,67 @@
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { SiteNav, SiteFooter } from "@/components/public/site-chrome";
+import { LandingShell, btnOutline, btnPrimary } from "@/components/landing/landing-chrome";
 import { MinutesCalculator } from "@/components/public/minutes-calculator";
 import { getPlans } from "@/lib/data/queries";
 import { formatMoney } from "@/lib/format";
 
 export const metadata = { title: "Тарифы" };
 
+const FAQ = [
+  ["Как оплатить?", "По счёту для юрлиц и ИП. Карта — при публичном запуске."],
+  ["Что если минуты закончатся?", "Вы выбираете: оплачивать перерасход с потолком суммы или перевести AI в режим «Только заявки»."],
+  ["Есть пробный период?", "Нет — позвоните на демо-линию и услышьте продукт сами."],
+];
+const h2 = "font-display text-[32px] font-semibold leading-[1.19] tracking-[-0.01em]";
+
 export default async function Pricing() {
   const t = await getTranslations("pricing");
   const plans = getPlans();
+  const rows: [string, string[]][] = [
+    ["Цена в месяц", plans.map((p) => formatMoney(p.priceMinor, p.currency))],
+    ["Минуты", plans.map((p) => p.minutes.toLocaleString("ru-RU"))],
+    ["Линии", plans.map((p) => String(p.lines))],
+    ["AI-диалоги в чатах", plans.map((p) => (p.aiDialogs ? p.aiDialogs.toLocaleString("ru-RU") : "—"))],
+    ["Режимы", plans.map((p) => String(p.modes.length))],
+  ];
+  // На телефоне все три тарифа помещаются без прокрутки; overflow-x — запас для увеличенного шрифта
+  const first = "pl-3 pr-1 text-left sm:pl-6 sm:pr-4";
   return (
-    <div data-theme="dark" className="min-h-dvh bg-[#0a0a0a] text-[#ededed]">
-      <SiteNav />
-      <main className="mx-auto max-w-[1200px] px-4 pb-24 pt-32">
-        <h1 className="font-display text-[48px] font-medium leading-none tracking-[-0.035em]">{t("title")}</h1>
-        <table className="mt-10 w-full text-[15px]">
-          <thead><tr className="[&>th]:border-b [&>th]:border-white/10 [&>th]:py-3 [&>th]:text-left [&>th]:font-normal [&>th]:text-[#686868]"><th />{plans.map((p) => <th key={p.key} className="font-display !text-[18px] !text-[#ededed]">{p.name}</th>)}</tr></thead>
-          <tbody className="[&_td]:border-b [&_td]:border-white/10 [&_td]:py-3">
-            <tr><td className="text-[#c2c2c2]">Цена в месяц</td>{plans.map((p) => <td key={p.key} className="tabular-nums">{formatMoney(p.priceMinor, p.currency)}</td>)}</tr>
-            <tr><td className="text-[#c2c2c2]">Минуты</td>{plans.map((p) => <td key={p.key} className="tabular-nums">{p.minutes.toLocaleString("ru-RU")}</td>)}</tr>
-            <tr><td className="text-[#c2c2c2]">Линии</td>{plans.map((p) => <td key={p.key} className="tabular-nums">{p.lines}</td>)}</tr>
-            <tr><td className="text-[#c2c2c2]">AI-диалоги в чатах</td>{plans.map((p) => <td key={p.key} className="tabular-nums">{p.aiDialogs || "—"}</td>)}</tr>
-            <tr><td className="text-[#c2c2c2]">Режимы</td>{plans.map((p) => <td key={p.key}>{p.modes.length}</td>)}</tr>
-          </tbody>
-        </table>
-        <section className="mt-16 grid grid-cols-1 gap-10 lg:grid-cols-2">
-          <div><h2 className="font-display text-[32px] font-semibold tracking-[-0.02em]">{t("calc")}</h2><MinutesCalculator plans={plans.map((p) => ({ name: p.name, minutes: p.minutes }))} /></div>
-          <div><h2 className="font-display text-[32px] font-semibold tracking-[-0.02em]">{t("faq")}</h2>
-            <dl className="mt-6 flex flex-col gap-5 text-[16px]">
-              <div><dt className="font-medium">Как оплатить?</dt><dd className="text-[#c2c2c2]">По счёту для юрлиц и ИП. Карта — при публичном запуске.</dd></div>
-              <div><dt className="font-medium">Что если минуты закончатся?</dt><dd className="text-[#c2c2c2]">Вы выбираете: оплачивать перерасход с потолком суммы или перевести AI в режим «Только заявки».</dd></div>
-              <div><dt className="font-medium">Есть пробный период?</dt><dd className="text-[#c2c2c2]">Нет — позвоните на демо-линию и услышьте продукт сами.</dd></div>
+    <LandingShell>
+      <main className="mx-auto max-w-[1200px] px-4 pb-20 pt-14 sm:px-6 sm:pb-[120px] sm:pt-20">
+        <h1 className="text-center font-display text-[40px] font-semibold leading-[1.07] tracking-[-0.015em] sm:text-[56px]">{t("title")}</h1>
+        <div className="mt-12 overflow-x-auto rounded-[12px] border border-line shadow-[var(--shadow-card)]" tabIndex={0} role="region" aria-label={t("title")}>
+          <table className="w-full text-[13px] sm:text-[15px]">
+            <thead>
+              <tr><td className={first} />{plans.map((p) => <th key={p.key} scope="col" className="px-1.5 pb-4 pt-5 text-left font-display text-[16px] font-semibold sm:px-4 sm:pt-6 sm:text-[20px]">{p.name}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map(([label, values], r) => (
+                <tr key={label} className="border-t border-line">
+                  <th scope="row" className={`${first} py-4 font-medium text-fg-faint`}>{label}</th>
+                  {values.map((v, i) => <td key={plans[i]!.key} className={`whitespace-nowrap px-1.5 py-4 tabular-nums sm:px-4 ${r === 0 ? "font-semibold" : ""}`}>{v}</td>)}
+                </tr>
+              ))}
+              <tr className="border-t border-line">
+                <td className={first} />
+                {plans.map((p, i) => <td key={p.key} className="px-1.5 py-5 sm:px-4"><Link href="/signup" aria-label={`${t("choose")}: ${p.name}`} className={`${i === 1 ? btnPrimary : btnOutline} max-sm:px-2 max-sm:text-[13px]`}>{t("choose")}</Link></td>)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-20 grid grid-cols-1 gap-x-12 gap-y-16 sm:mt-[100px] lg:grid-cols-2">
+          <section>
+            <h2 className={h2}>{t("calc")}</h2>
+            <MinutesCalculator plans={plans.map((p) => ({ name: p.name, minutes: p.minutes }))} />
+          </section>
+          <section>
+            <h2 className={h2}>{t("faq")}</h2>
+            <dl className="mt-6 flex flex-col">
+              {FAQ.map(([q, a]) => <div key={q} className="border-t border-line py-5"><dt className="text-[16px] font-semibold">{q}</dt><dd className="mt-2 text-[16px] text-fg-faint">{a}</dd></div>)}
             </dl>
-          </div>
-        </section>
+          </section>
+        </div>
       </main>
-      <SiteFooter />
-    </div>
+    </LandingShell>
   );
 }
