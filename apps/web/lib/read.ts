@@ -1,5 +1,6 @@
 "use client";
 import type { getIntegrationLogs, getConversation } from "./data/queries";
+import type { CallRecording, VoiceStatus } from "@all/types";
 import type { getCall, getLead, getContact } from "./data/repo";
 
 async function get<T>(kind: string, id: string): Promise<T | null> {
@@ -10,6 +11,9 @@ async function get<T>(kind: string, id: string): Promise<T | null> {
 }
 
 export const fetchCall = (id: string) => get<NonNullable<Awaited<ReturnType<typeof getCall>>>>("call", id);
+/** A fresh short-lived link on every request. */
+export const fetchCallRecording = (id: string) => get<CallRecording>("call-recording", id);
+export const fetchVoiceStatus = () => get<VoiceStatus>("voice-status", "current");
 export const fetchLead = (id: string) => get<NonNullable<Awaited<ReturnType<typeof getLead>>>>("lead", id);
 export const fetchContact = (id: string) => get<NonNullable<Awaited<ReturnType<typeof getContact>>>>("contact", id);
 export const fetchIntegrationLogs = (key: string) => get<ReturnType<typeof getIntegrationLogs>>("integration-log", key);

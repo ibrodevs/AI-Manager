@@ -11,6 +11,7 @@ import { fetchLead } from "@/lib/read";
 import { commentLead, updateLead } from "@/lib/actions";
 import { formatDateTime, formatPhone, leadEventStatus, relativeTime } from "@/lib/format";
 import { CallPlayer, useCallPlayback } from "../calls/call-player";
+import { useCallRecording } from "@/lib/use-call-recording";
 import { STATUSES, STATUS_TONE, useSla, type MemberLite } from "./leads-view";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof fetchLead>>>;
@@ -146,7 +147,10 @@ function Body({ d, members, me, canEdit, onClose, onNav, onPatched, reload }: { 
 function RelatedCall({ call }: { call: NonNullable<Detail["call"]> }) {
   const t = useTranslations("leads");
   const durationMs = call.turns.length ? call.turns.at(-1)!.endMs + 500 : call.durationS * 1000;
-  const pb = useCallPlayback(durationMs);
+  const recording = useCallRecording(call.id, call.recordingStatus);
+  const pb = useCallPlayback(durationMs, recording.url);
+  const { onPlaybackError } = recording;
+  React.useEffect(() => { if (pb.error === "load") onPlaybackError(); }, [pb.error, onPlaybackError]);
   return (
     <section className="border-b border-line px-4 py-3">
       <SectionTitle aside={<Link href={`/app/calls?open=${call.id}`} className="text-xs text-fg-muted hover:text-fg">{formatDateTime(call.startedAt)}</Link>}>{t("relatedCall")}</SectionTitle>

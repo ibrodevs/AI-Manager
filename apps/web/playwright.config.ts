@@ -4,10 +4,12 @@ import { defineConfig } from "@playwright/test";
 // по умолчанию — mock-режим для локальной разработки без базы.
 const django = process.env.E2E_MODE === "django";
 const supabase = process.env.E2E_MODE === "supabase";
+// voice — кабинет поверх локального голосового стенда (e2e/voice-stand.spec.ts), сервер запускается отдельно.
+const voice = process.env.E2E_MODE === "voice";
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: django ? ["django.spec.ts"] : supabase ? ["mvp.spec.ts", "audio.spec.ts", "voice-phone.spec.ts"] : ["cabinet.spec.ts", "phase1b.spec.ts", "audio.spec.ts"],
+  testMatch: voice ? ["voice-stand.spec.ts"] : django ? ["django.spec.ts"] : supabase ? ["mvp.spec.ts", "audio.spec.ts", "voice-phone.spec.ts"] : ["cabinet.spec.ts", "phase1b.spec.ts", "audio.spec.ts"],
   timeout: 60_000,
   // This serial suite enrolls TOTP once in a persistent database; retrying the
   // entire suite cannot re-display the one-time enrollment secret.

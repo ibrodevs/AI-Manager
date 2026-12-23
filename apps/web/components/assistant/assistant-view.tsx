@@ -10,17 +10,22 @@ import type { Plan } from "@all/types";
 import { updateAssistant, updateNumber } from "@/lib/actions";
 import { formatPhone } from "@/lib/format";
 import { TestCall } from "./test-call";
+import { WorkerCall } from "./worker-call";
 
 const VOICES = [
   { id: "aigul", name: "Айгуль", desc: "тёплый женский" }, { id: "dana", name: "Дана", desc: "деловой женский" },
   { id: "timur", name: "Тимур", desc: "спокойный мужской" }, { id: "ermek", name: "Эрмек", desc: "энергичный мужской" },
 ];
 
-export function AssistantView({ settings, numbers, plan, members, canEdit, canBilling, autoTest, engine }: {
+export function AssistantView({ settings, numbers, plan, members, canEdit, canBilling, autoTest, engine, workerCall }: {
   settings: AssistantSettings; numbers: PhoneNumber[]; plan: Plan; members: { userId: string; name: string }[]; canEdit: boolean; canBilling: boolean; autoTest: boolean;
   engine: { llm: boolean; model?: string; mock: boolean; pending?: boolean };
+  /** Разговор через LiveKit; undefined — у этого источника данных голосового воркера нет. */
+  workerCall?: { available: boolean; reason?: string };
 }) {
   const t = useTranslations("assistant");
+  const tw = useTranslations("workerCall");
+  const [testMode, setTestMode] = React.useState<"browser" | "worker">("browser");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
   const router = useRouter();
@@ -171,7 +176,15 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
         </div>
         {/* На телефоне тест AI — первым: это главный сценарий демо */}
         <aside className="flex min-h-0 flex-col border-l border-line max-lg:order-first max-lg:h-[78dvh] max-lg:border-b max-lg:border-l-0">
-          <TestCall greeting={s.greeting} autoStart={autoTest} voiceRate={s.speed} engine={engine} />
+          {workerCall && (
+            <div role="group" aria-label={tw("modes")} className="flex gap-1 border-b border-line p-2">
+              {(["browser", "worker"] as const).map((mode) => (
+                <button key={mode} type="button" aria-pressed={testMode === mode} onClick={() => setTestMode(mode)}
+                  className={cn("h-7 flex-1 rounded-full px-2.5 text-xs", testMode === mode ? "bg-active text-fg" : "text-fg-muted hover:bg-hover")}>{tw(`mode.${mode}`)}</button>
+              ))}
+            </div>
+          )}
+          {testMode === "worker" && workerCall ? <WorkerCall {...workerCall} /> : <TestCall greeting={s.greeting} autoStart={autoTest} voiceRate={s.speed} engine={engine} />}
         </aside>
       </div>
     </div>

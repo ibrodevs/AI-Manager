@@ -1,4 +1,5 @@
 import "server-only";
+import type { CallRecording, VoiceStatus } from "@all/types";
 import type { Session } from "../auth";
 import { isSupabase, isDjango } from "../env";
 import * as mock from "./queries";
@@ -85,3 +86,7 @@ export const listConversations = (s: Session) => isDjango ? djangoRead<ReturnTyp
 export const getConversation = (s: Session, id: string) => isDjango ? djangoRead<ReturnType<typeof mock.getConversation>>("getConversation", id) : Promise.resolve(mock.getConversation(s, id));
 
 export const getIntegrationLogs = (s: Session, id: string) => isDjango ? djangoRead<ReturnType<typeof mock.getIntegrationLogs>>("getIntegrationLogs", id) : Promise.resolve(mock.getIntegrationLogs(id));
+
+/** Состояние голосовой линии и записи звонков есть только в Django. */
+export const getVoiceStatus = (): Promise<VoiceStatus | null> => (isDjango ? djangoRead<VoiceStatus>("getVoiceStatus") : Promise.resolve(null));
+export const getCallRecording = (id: string): Promise<CallRecording | null> => (isDjango ? djangoRead<CallRecording>("getCallRecording", id) : Promise.resolve(null));

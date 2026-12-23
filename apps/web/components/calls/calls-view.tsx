@@ -52,7 +52,7 @@ export function CallsView({ calls: initialCalls, branches, numbers, initial, tz 
 
   const defs: FilterDef[] = [
     { key: "period", label: t("filters.period"), multi: false, options: (["today", "yesterday", "7d", "30d"] as const).map((v) => ({ value: v, label: t(`periods.${v}`) })) },
-    { key: "type", label: t("filters.type"), options: (["booking", "consultation", "complaint", "reschedule", "irrelevant", "spam"] as const).map((v) => ({ value: v, label: te(`callType.${v}`) })) },
+    { key: "type", label: t("filters.type"), options: (["booking", "consultation", "order", "complaint", "reschedule", "callback", "other", "irrelevant", "spam"] as const).map((v) => ({ value: v, label: te(`callType.${v}`) })) },
     { key: "outcome", label: t("filters.outcome"), options: (["lead_created", "transferred", "no_result", "dropped", "missed"] as const).map((v) => ({ value: v, label: te(`callOutcome.${v}`) })) },
     { key: "branch", label: t("filters.branch"), options: branches.map((b) => ({ value: b.id, label: b.name })) },
     { key: "number", label: t("filters.number"), options: numbers.map((n) => ({ value: n.id, label: formatPhone(n.e164) })) },

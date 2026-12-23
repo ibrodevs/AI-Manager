@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { DjangoError } from "@/lib/django";
 import { isSupabase } from "@/lib/env";
-import { getCall, getLead, getContact } from "@/lib/data/repo";
+import { getCall, getCallRecording, getLead, getContact, getVoiceStatus } from "@/lib/data/repo";
 import { getIntegrationLogs, getConversation } from "@/lib/data/repo";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ kind: s
   try {
     const data =
       kind === "call" ? await getCall(s, id) :
+      kind === "call-recording" ? await getCallRecording(id) :
+      kind === "voice-status" && (s.member.role === "owner" || s.member.role === "admin") ? await getVoiceStatus() :
       kind === "lead" ? await getLead(s, id) :
       kind === "contact" && s.member.role !== "accountant" ? await getContact(s, id) :
       !isSupabase && kind === "conversation" && s.member.role !== "accountant" ? await getConversation(s, id) :

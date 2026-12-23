@@ -46,9 +46,10 @@ export interface Member {
 }
 export type Permission = "edit_questionnaire" | "integrations";
 
-export type CallType = "booking" | "consultation" | "complaint" | "reschedule" | "irrelevant" | "spam";
+/** Тип звонка с заявкой совпадает с типом заявки. */
+export type CallType = LeadType | "irrelevant" | "spam";
 export type CallOutcome = "lead_created" | "booked" | "transferred" | "no_result" | "dropped" | "missed";
-export type CallFlag = "wrong_price" | "misunderstood" | "rude" | "slow" | "unanswered" | "interrupted";
+export type CallFlag = "wrong_price" | "misunderstood" | "rude" | "slow" | "unanswered" | "interrupted" | "web_test";
 
 export interface Call {
   id: Uuid;
@@ -96,6 +97,32 @@ export interface CallDetail extends Call {
   turns: CallTurn[];
   toolCalls: CallToolCall[];
   leadIds: Uuid[];
+  /** Django: state of the stored audio. The link itself comes from CallRecording and lives for minutes. */
+  recordingStatus?: CallRecording["status"];
+}
+
+export interface CallRecording {
+  status: "none" | "pending" | "ready" | "failed" | "deleted" | "unavailable";
+  url: string | null;
+  expiresAt?: IsoDate;
+  durationMs?: number;
+  format?: string;
+}
+
+export interface VoiceComponent {
+  key: "worker" | "livekit" | "sip" | "stt" | "tts" | "llm" | "storage";
+  state: "ok" | "test_mode" | "not_configured" | "unavailable";
+  reason: string;
+  detail: string;
+  provider: string;
+}
+
+export interface VoiceStatus {
+  components: VoiceComponent[];
+  line: { ready: boolean; testMode: boolean; reasons: { code: string; detail: string }[] };
+  browserTest: boolean;
+  workers: number;
+  checkedAt: IsoDate;
 }
 
 export type LeadStatus = "new" | "in_progress" | "waiting" | "won" | "lost";

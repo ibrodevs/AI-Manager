@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp, Phone, Plus, ThumbsDown, ThumbsUp, X, BookPlus,
 import { Button, Dash, DescList, ErrorState, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Pill, SectionTitle, Skeleton, cn, toast } from "@all/ui";
 import type { CallDetail } from "@all/types";
 import { fetchCall } from "@/lib/read";
+import { useCallRecording } from "@/lib/use-call-recording";
 import { rateCall } from "@/lib/actions";
 import { formatDateTime, formatDuration, formatMs, formatPhone } from "@/lib/format";
 import { CallPlayer, Transcript, useCallPlayback } from "./call-player";
@@ -37,7 +38,10 @@ function CallCardBody({ call, onClose, onNav, onChanged }: { call: CallDetail; o
   const te = useTranslations("enums");
   const tl = useTranslations("leads");
   const durationMs = call.turns.length ? (call.turns.at(-1)!.endMs + 500) : call.durationS * 1000;
-  const pb = useCallPlayback(durationMs);
+  const recording = useCallRecording(call.id, call.recordingStatus);
+  const pb = useCallPlayback(durationMs, recording.url);
+  const { onPlaybackError } = recording;
+  React.useEffect(() => { if (pb.error === "load") onPlaybackError(); }, [pb.error, onPlaybackError]);
   const [leadOpen, setLeadOpen] = React.useState(false);
   const latencies = call.turns.map((x) => x.latencyMs).filter((x): x is number => x != null).sort((a, b) => a - b);
   const avg = latencies.length ? Math.round(latencies.reduce((s, x) => s + x, 0) / latencies.length) : 0;
@@ -61,7 +65,7 @@ function CallCardBody({ call, onClose, onNav, onChanged }: { call: CallDetail; o
             <div className="flex items-center gap-2">
               {call.contactId ? (
                 <Link href={`/app/contacts?open=${call.contactId}`} className="truncate text-sm font-medium hover:underline">{call.contactName ?? formatPhone(call.caller)}</Link>
-              ) : <span className="truncate text-sm font-medium">{formatPhone(call.caller)}</span>}
+              ) : <span className="truncate text-sm font-medium">{formatPhone(call.caller) || t(call.flags.includes("web_test") ? "browserTest" : "hiddenNumber")}</span>}
               <Pill tone={OUTCOME_TONE[call.outcome]}>{te(`callOutcome.${call.outcome}`)}</Pill>
             </div>
             <div className="text-xs text-fg-muted tabular-nums">
@@ -75,7 +79,7 @@ function CallCardBody({ call, onClose, onNav, onChanged }: { call: CallDetail; o
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <a href={`tel:${call.caller}`} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent px-2.5 text-xs font-medium text-accent-fg hover:bg-accent-hover"><Phone className="size-3.5" />{t("callbackAction")}</a>
+          {call.caller && <a href={`tel:${call.caller}`} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent px-2.5 text-xs font-medium text-accent-fg hover:bg-accent-hover"><Phone className="size-3.5" />{t("callbackAction")}</a>}
           <Button size="sm" icon={<Plus />} onClick={() => setLeadOpen(true)}>{t("createLead")}</Button>
           <Menu>
             <MenuTrigger className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-xs hover:bg-hover">
@@ -101,7 +105,13 @@ function CallCardBody({ call, onClose, onNav, onChanged }: { call: CallDetail; o
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Плеер и резюме */}
         <section className="flex flex-col gap-2 border-b border-line px-4 py-3">
-          {call.turns.length ? <CallPlayer turns={call.turns} durationMs={durationMs} pb={pb} /> : <p className="text-xs text-fg-muted">{call.outcome === "missed" ? t("missedNoAudio") : t("noAudio")}</p>}
+          {call.turns.length || recording.url ? <CallPlayer turns={call.turns} durationMs={durationMs} pb={pb} /> : <p className="text-xs text-fg-muted">{call.outcome === "missed" ? t("missedNoAudio") : t("noAudio")}</p>}
+          {recording.note && (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-fg-muted" role="status" data-testid="recording-note">
+              {t(`recording.${recording.note}`)}
+              {recording.canRetry && <button type="button" onClick={recording.reload} className="text-fg underline underline-offset-2">{t("recording.retry")}</button>}
+            </p>
+          )}
           {call.summary && <p className="text-[13px] leading-5 text-fg-secondary">{call.summary}</p>}
         </section>
 
@@ -161,11 +171,12 @@ function CallCardBody({ call, onClose, onNav, onChanged }: { call: CallDetail; o
 
 function summarizeTool(tc: CallDetail["toolCalls"][number]): string {
   const a = tc.arguments as Record<string, string>;
+  const result = tc.result as { found?: boolean; status?: string; leadNumber?: number } | undefined;
   switch (tc.name) {
-    case "search_kb": return `«${a.query ?? ""}» → найдено в анкете`;
-    case "get_service": return "цена из прайса";
-    case "create_lead": return `заявка создана`;
-    case "transfer_to_human": return `перевод: ${a.target ?? ""} · ответил`;
+    case "search_kb": return `«${a.query ?? ""}» → ${result?.found === false ? "не найдено" : "найдено"} в анкете`;
+    case "get_service": return result?.found === false ? "нет в прайсе" : "цена из прайса";
+    case "create_lead": return tc.status === "ok" ? `заявка создана${result?.leadNumber ? ` №${result.leadNumber}` : ""}` : "заявка не создана";
+    case "transfer_to_human": return result?.status === "transfer_requested" ? "запрошен перевод на сотрудника" : result?.status === "no_target" ? "сотрудник для перевода не задан" : a.target ? `перевод: ${a.target}` : "запрос сотрудника";
     case "end_call": return "звонок завершён";
     default: return tc.status;
   }

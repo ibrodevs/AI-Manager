@@ -14,7 +14,7 @@ const TONE: Record<Integration["status"], Tone> = {
   not_connected: "neutral", not_implemented: "neutral", plan_locked: "neutral",
 };
 
-export function IntegrationsView({ items, openKey, canManage }: { items: Integration[]; openKey?: string; canManage: boolean }) {
+export function IntegrationsView({ items, openKey, canManage, voice }: { items: Integration[]; openKey?: string; canManage: boolean; voice?: React.ReactNode }) {
   const t = useTranslations("integrations");
   const [open, setOpen] = React.useState<string | undefined>(openKey);
   const groups = (["channels", "crm", "calendars", "sheets", "developers"] as const).map((g) => ({ g, list: items.filter((i) => i.group === g) }));
@@ -23,6 +23,7 @@ export function IntegrationsView({ items, openKey, canManage }: { items: Integra
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")} />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-5 sm:px-5">
+        {voice}
         <p className="py-4 text-sm text-fg-muted">{t("intro")}</p>
         {items.length === 0 ? <p className="rounded-lg border border-line p-4 text-sm text-fg-muted">{t("empty")}</p> : groups.filter(({ list }) => list.length).map(({ g, list }) => (
           <section key={g} className="mb-5" aria-label={t(`groups.${g}`)}>

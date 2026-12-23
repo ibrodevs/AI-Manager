@@ -191,6 +191,12 @@ export async function createLead(input: z.input<typeof newLead>) {
   });
 }
 
+/** Токен LiveKit для разговора с голосовым воркером. Право и готовность линии проверяет Django. */
+export async function startVoiceTest() {
+  if (!isDjango) return { ok: false as const, error: "Доступно только при подключённом сервере." };
+  return djangoAction<{ url: string; token: string; callId: string; maxSeconds: number; testMode: boolean }>("startVoiceTest", []);
+}
+
 // ───────────── Звонки ─────────────
 export async function rateCall(id: string, rating: -1 | 1, reason?: string) {
   if (isDjango) return djangoAction("rateCall", [id, rating, reason]);
