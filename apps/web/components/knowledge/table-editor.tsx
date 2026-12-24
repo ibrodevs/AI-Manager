@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, Check, Download, Loader2, Percent, Plus, Trash2, Upload } from "lucide-react";
-import { Button, Field, Input, PageHeader, Popover, PopoverContent, PopoverTrigger, Select, Sheet, Tabs, toast } from "@all/ui";
+import { Button, Checkbox, Field, Input, PageHeader, Popover, PopoverContent, PopoverTrigger, Select, Sheet, Tabs, buttonClass, cn, toast } from "@all/ui";
 import type { Faq, Service, StaffMember, Weekday } from "@all/types";
 import { bulkPrice, deleteRows, upsertFaq, upsertServices, upsertStaff } from "@/lib/actions";
 import { SheetGrid, type GridColumn, type GridRow } from "./sheet-grid";
@@ -148,21 +148,24 @@ export function TableEditor({ table, services, staff, faq, branches, canEdit, pr
   const tabs = [{ value: "services", label: t("services") }, { value: "staff", label: t("staff") }, { value: "faq", label: t("faq") }];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={<span className="flex items-center gap-2"><Link href="/app/knowledge" aria-label={tc("back")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><ArrowLeft className="size-4" /></Link>{t(table)}</span>}
+      <PageHeader title={t(table)}
         meta={<span className="flex items-center gap-1.5 tabular-nums">{rows.filter((r) => !isBlank(r, table)).length}
           {saving === "saving" && <><Loader2 className="size-3 animate-spin" />{tc("saving")}</>}
           {saving === "saved" && <><Check className="size-3" />{tc("saved")}</>}
           {saving === "invalid" && <span className="text-danger">{t("invalid")}</span>}
-        </span>}>
-        <Tabs value={table} onValueChange={(v) => router.push(`/app/knowledge/${v}`)} items={tabs} />
+        </span>}
+        action={<Button variant="primary" icon={<Plus />} disabled={!canEdit} onClick={() => setRowsState((rs) => [...rs, makeRow()])}>{t("addRow")}</Button>}>
+        <Link href="/app/knowledge" aria-label={tc("back")} title={tc("back")} className={buttonClass({ variant: "ghost", size: "icon-sm" })}><ArrowLeft aria-hidden /></Link>
+        <div className="min-w-0 overflow-x-auto [scrollbar-width:none] max-md:flex-1"><Tabs value={table} onValueChange={(v) => router.push(`/app/knowledge/${v}`)} items={tabs} /></div>
+        <div className="ml-auto flex items-center gap-1.5 max-md:w-full">
+          <Button size="sm" className="border-line" icon={<Upload />} disabled={!canEdit} onClick={() => setImportOpen(true)}>{t("import")}</Button>
+          <Button size="sm" className="border-line" icon={<Download />} onClick={exportCsv}>{tc("export")}</Button>
+        </div>
       </PageHeader>
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
-        <Button size="sm" variant="primary" icon={<Plus />} disabled={!canEdit} onClick={() => setRowsState((rs) => [...rs, makeRow()])}>{t("addRow")}</Button>
-        <Button size="sm" icon={<Upload />} disabled={!canEdit} onClick={() => setImportOpen(true)}>{t("import")}</Button>
-        <Button size="sm" variant="ghost" icon={<Download />} onClick={exportCsv}>{tc("export")}</Button>
+      <div className={cn("flex min-h-9 shrink-0 flex-wrap items-center gap-1.5 px-4 pb-2", selected.size === 0 && "max-md:hidden")}>
         {table === "services" && selected.size > 0 && <BulkPrice onApply={async (pct) => { const ids = rows.filter((r) => selected.has(r._id) && r.id).map((r) => r.id!); const r = await bulkPrice(ids, pct); if (r.ok) { toast(`${pct > 0 ? "+" : ""}${pct}%`); router.refresh(); } else toast.error(r.error); }} label={t("bulkPrice")} ph={t("bulkPricePh")} />}
         {selected.size > 0 && <Button size="sm" variant="danger" icon={<Trash2 />} disabled={!canEdit} onClick={removeSelected}>{t("deleteRows")} ({selected.size})</Button>}
-        <span className="ml-auto text-xs text-fg-faint max-md:hidden">{t("pasteHint")}{table === "services" ? ` · ${t("afterInspectionNote")}` : ""}{invalidCount ? ` · ${invalidCount} с ошибками` : ""}</span>
+        <span className="text-xs text-fg-muted max-md:hidden">{t("pasteHint")}{table === "services" ? ` · ${t("afterInspectionNote")}` : ""}{invalidCount ? ` · ${invalidCount} с ошибками` : ""}</span>
       </div>
       <SheetGrid rows={rows} setRows={setRows} columns={columns} makeRow={makeRow} selected={selected} onSelected={setSelected} disabled={!canEdit}
         duplicateKey={(r) => (table === "faq" ? r.question ?? "" : r.name ?? "")} />
@@ -203,12 +206,12 @@ function HoursSheet({ value, name, onSave, onClose }: { value: Partial<Record<We
           const r = h[d]?.[0];
           return (
             <div key={d} className="flex h-10 items-center gap-3 border-b border-line">
-              <label className="flex w-16 items-center gap-2 text-[13px]"><input type="checkbox" checked={!!r} onChange={(e) => setH({ ...h, [d]: e.target.checked ? [["09:00", "18:00"]] : [] })} className="accent-[var(--text)]" />{DAY_RU[d]}</label>
+              <label className="flex w-16 items-center gap-2 text-[13px]"><Checkbox checked={!!r} onChange={(e) => setH({ ...h, [d]: e.target.checked ? [["09:00", "18:00"]] : [] })} />{DAY_RU[d]}</label>
               {r ? <>
-                <input type="time" value={r[0]} onChange={(e) => setH({ ...h, [d]: [[e.target.value, r[1]]] })} className="h-7 rounded-md border border-line bg-bg px-1.5 text-[13px] tabular-nums" />
+                <input type="time" value={r[0]} onChange={(e) => setH({ ...h, [d]: [[e.target.value, r[1]]] })} className="h-[30px] rounded-[var(--radius-ui)] border border-line-strong bg-bg px-2 font-mono text-[13px] focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
                 <span className="text-fg-faint">—</span>
-                <input type="time" value={r[1]} onChange={(e) => setH({ ...h, [d]: [[r[0], e.target.value]] })} className="h-7 rounded-md border border-line bg-bg px-1.5 text-[13px] tabular-nums" />
-              </> : <span className="text-xs text-fg-faint">выходной</span>}
+                <input type="time" value={r[1]} onChange={(e) => setH({ ...h, [d]: [[r[0], e.target.value]] })} className="h-[30px] rounded-[var(--radius-ui)] border border-line-strong bg-bg px-2 font-mono text-[13px] focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
+              </> : <span className="text-[13px] text-fg-muted">выходной</span>}
             </div>
           );
         })}
@@ -221,7 +224,7 @@ function BulkPrice({ onApply, label, ph }: { onApply: (pct: number) => void; lab
   const [v, setV] = React.useState("");
   return (
     <Popover>
-      <PopoverTrigger className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-xs hover:bg-hover"><Percent className="size-3.5" />{label}</PopoverTrigger>
+      <PopoverTrigger className={buttonClass({ size: "sm" })}><Percent aria-hidden />{label}</PopoverTrigger>
       <PopoverContent className="w-52">
         <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); const n = Number(v); if (Number.isFinite(n) && n !== 0) onApply(n); }}>
           <Input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder={ph} />

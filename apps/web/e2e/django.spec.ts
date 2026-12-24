@@ -124,7 +124,8 @@ test("Django: lead status update persists and records history", async ({ page, r
   const lead = leads.find((x: { title: string }) => x.title === `Django UI ${run}`);
   expect(lead).toBeTruthy();
   await page.goto(`/app/leads?open=${lead.id}`);
-  await page.getByTestId("lead-card").getByRole("button", { name: "Закрыть успешно", exact: true }).click();
+  await page.getByTestId("lead-card").getByRole("button", { name: "Закрыть", exact: true }).click();
+  await page.getByRole("button", { name: "Закрыть успешно", exact: true }).click();
   await expect.poll(async () => (await (await request.get(`${backend}/leads/${lead.id}/`, { headers })).json()).status).toBe("won");
   await page.reload();
   const detail = await (await request.get(`${backend}/read/getLead/?id=${lead.id}`, { headers })).json();
@@ -195,7 +196,7 @@ test("Django: settings persist through UI and do not enable a phone line", async
 test("Django: manual contact persists after reload and independent API read", async ({ page, request }) => {
   const name = `Contact ${run}`;
   await page.goto("/app/contacts");
-  await page.getByRole("button", { name: "Создать", exact: true }).first().click();
+  await page.getByRole("button", { name: "Новый контакт", exact: true }).click();
   await page.getByLabel("Имя", { exact: true }).fill(name);
   await page.getByRole("textbox", { name: "Телефон", exact: true }).fill("+996555000309");
   await page.getByLabel("Компания (необязательно)", { exact: true }).fill("E2E organization");
@@ -263,7 +264,7 @@ test("Django: staff changes only an assigned lead status; admin and owner edit C
     expect((await request.post(`${backend}/commands/updateLead/`, { headers, data: { args: [lead.id, { assigneeId: staffSession.userId }] } })).ok()).toBeTruthy();
     await staff.memberPage.goto(`/app/leads?open=${lead.id}`);
     await expect(staff.memberPage.getByText(`Owner ${run}`, { exact: true })).toHaveCount(0);
-    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await expect(staff.memberPage.getByRole("button", { name: "Новая заявка", exact: true })).toHaveCount(0);
     await expect(staff.memberPage.getByTestId("lead-card").getByText(`Assigned ${run}`, { exact: true })).toBeVisible();
     await expect(staff.memberPage.getByTestId("lead-card").getByRole("button", { name: `Assigned ${run}` })).toHaveCount(0);
     await staff.memberPage.getByTestId("lead-card").getByRole("button", { name: "Новая" }).click();
@@ -274,7 +275,7 @@ test("Django: staff changes only an assigned lead status; admin and owner edit C
     expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [lead.id, { status: "won", title: "Forbidden" }] } })).status()).toBe(403);
     expect((await request.post(`${backend}/commands/updateLead/`, { headers: { Authorization: `Bearer ${staffToken}` }, data: { args: [own.id, { status: "won" }] } })).status()).toBe(404);
     await staff.memberPage.goto("/app/contacts");
-    await expect(staff.memberPage.getByRole("button", { name: "Создать", exact: true })).toHaveCount(0);
+    await expect(staff.memberPage.getByRole("button", { name: "Новый контакт", exact: true })).toHaveCount(0);
     await staff.memberPage.goto("/app/calendar");
     await expect(staff.memberPage.getByRole("button", { name: "Новая запись" })).toHaveCount(0);
     await admin.memberPage.goto("/app/calendar");

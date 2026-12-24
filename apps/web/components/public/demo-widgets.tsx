@@ -9,7 +9,7 @@ import type { DemoRecordingData } from "@/lib/demo-recordings";
 import { detectDemoRole, isDemoRoleSelection, type DemoRole, type DialogState } from "@all/dialog";
 import { demoChat } from "@/lib/actions";
 import { TestCall, type SendFn } from "../assistant/test-call";
-import { CallPlayer, Transcript, useCallPlayback } from "../calls/call-player";
+import { RecordingPlayer, Transcript, useCallPlayback } from "../calls/call-player";
 
 /** «Позвонить из браузера» на лендинге: клиент сначала выбирает демо-роль. */
 export function BrowserCallButton({ label, className }: { label: string; className?: string }) {
@@ -39,7 +39,7 @@ export function BrowserCallButton({ label, className }: { label: string; classNa
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
           <Dialog.Close className="absolute right-3 top-2.5 z-10 inline-flex size-7 items-center justify-center text-fg-muted hover:bg-hover hover:text-fg" aria-label="Закрыть"><X className="size-4" /></Dialog.Close>
           <p className="px-3 pb-2 pr-12 pt-3.5 text-xs text-fg-muted">{t("browserDemoDisclosure")}</p>
-          <TestCall title={t("demoRoleTitle")} send={send} greeting={t("demoRoleGreeting")} activeHint={t("browserDemoActiveHint")} />
+          <TestCall look="public" title={t("demoRoleTitle")} send={send} greeting={t("demoRoleGreeting")} activeHint={t("browserDemoActiveHint")} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -83,7 +83,7 @@ export function DemoRecording({ tone = "dark", ...props }: { tone?: keyof typeof
         <span className={cn("py-1", c.chip, c.ai)}>{participants.ai.name} · {t("aiManager")}</span>
         <span className={cn("py-1", c.chip, c.caller)}>{participants.caller.name} · {t("demoClient")}</span>
       </div>
-      <CallPlayer turns={audio?.turns ?? []} durationMs={audio?.durationMs ?? 0} pb={pb} compact />
+      <RecordingPlayer turns={audio?.turns ?? []} pb={pb} />
       <button type="button" disabled={!audio || pb.status !== "ready"} onClick={() => { pb.seek(0); pb.setPlaying(true); }} className={cn("w-fit text-xs underline underline-offset-4 focus-visible:outline-2 disabled:hidden", c.replay)}>{t("replay")}</button>
       <div className="max-h-64 overflow-y-auto overscroll-contain">
         {audio ? <Transcript turns={audio.turns} pb={pb} /> : <ol className="flex flex-col gap-3">{lines.map((line) => <li key={line.seq} className="text-[13px] leading-5"><span className={line.speaker === "ai" ? "text-[var(--speaker-ai-text)]" : "text-[var(--speaker-caller-text)]"}>{line.speaker === "ai" ? participants.ai.name : participants.caller.name}: </span>{line.text}</li>)}</ol>}

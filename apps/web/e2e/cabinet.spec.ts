@@ -30,6 +30,7 @@ test("заявка: закрытие без результата требует 
   await page.goto("/app/leads");
   // по умолчанию — канбан; открываем первую карточку в колонке «Новая»
   await page.locator("section[role=listitem] li[draggable=true]").first().click();
+  await page.getByTestId("lead-card").getByRole("button", { name: "Закрыть", exact: true }).click();
   await page.getByRole("button", { name: "Закрыть без результата" }).click();
   await expect(page.getByRole("button", { name: "Закрыть без результата" }).last()).toBeDisabled();
 });

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
-import { listLeads, getMembers } from "@/lib/data/repo";
+import { listLeads, getMembers, isDisabledInMvp } from "@/lib/data/repo";
 import { isDjango } from "@/lib/env";
 import { djangoRead } from "@/lib/django";
 import { LeadsView } from "@/components/leads/leads-view";
@@ -22,5 +22,6 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   if (dataResult.status === "rejected") throw dataResult.reason;
   const [leads, all] = dataResult.value ?? await Promise.all([listLeads(s), getMembers(s)]);
   const members = all.filter((m) => m.role !== "accountant" && !m.disabledAt).map((m) => ({ userId: m.userId, name: m.name }));
-  return <LeadsView leads={leads} members={members} me={s.userId} role={s.member.role} initial={{ view: sp.view, open: sp.open, status: sp.status, create: sp.create }} />;
+  return <LeadsView leads={leads} members={members} me={s.userId} role={s.member.role}
+    canBook={(s.member.role === "owner" || s.member.role === "admin") && !isDisabledInMvp("calendar")} initial={{ view: sp.view, open: sp.open, status: sp.status, create: sp.create }} />;
 }

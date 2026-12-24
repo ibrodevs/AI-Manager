@@ -5,7 +5,7 @@ import { Toaster as Sonner, toast as sonnerToast } from "sonner";
 export function Toaster() {
   return (
     <Sonner position="bottom-right" theme="system" duration={5000}
-      toastOptions={{ className: "!rounded-[12px] !border-line !bg-elevated !text-fg !text-[13px] !shadow-[var(--shadow-pop)]" }} />
+      toastOptions={{ className: "!rounded-[12px] !border-line !bg-elevated !font-sans !text-fg !text-[13px] !shadow-[var(--shadow-pop)]", classNames: { description: "!text-fg-muted", actionButton: "!h-[26px] !rounded-full !bg-accent !px-3 !font-semibold !text-accent-fg" } }} />
   );
 }
 

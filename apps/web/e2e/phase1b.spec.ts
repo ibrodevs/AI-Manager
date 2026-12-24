@@ -16,12 +16,14 @@ test("чаты: после «Взять чат» AI не отправляет н
   if (await back.isVisible()) { await back.click(); await expect(page.getByRole("button", { name: "Взять чат" })).toBeVisible(); }
   await page.getByRole("button", { name: "Взять чат" }).click();
   await expect(page.getByRole("main").getByText("Вы ведёте чат", { exact: false })).toBeVisible();
-  const aiBefore = await page.locator("main ol li").filter({ hasText: /^AI/ }).count();
+  const fromAi = page.locator('main li[data-author="ai"]');
+  const aiBefore = await fromAi.count();
+  expect(aiBefore).toBeGreaterThan(0);
   await page.getByPlaceholder("Напишите как клиент…").fill("А сколько стоит замена масла?");
   await page.getByPlaceholder("Напишите как клиент…").press("Enter");
   await expect(page.getByText("А сколько стоит замена масла?").last()).toBeVisible();
   await page.waitForTimeout(6000); // склейка 3,5 с + запас
-  expect(await page.locator("main ol li").filter({ hasText: /^AI/ }).count()).toBe(aiBefore);
+  expect(await fromAi.count()).toBe(aiBefore);
   await page.getByRole("button", { name: "Вернуть AI" }).click();
 });
 

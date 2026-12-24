@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Check, ChevronRight, GitCompare, History, Loader2, Upload, HelpCircle, Table2 } from "lucide-react";
 import {
-  Button, ConfirmDialog, Field, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Pill, Select, Sheet, Textarea, Tooltip, cn, toast,
+  Button, ConfirmDialog, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, PageHeader, Pill, Select, Sheet, Tooltip, buttonClass, cn, toast,
 } from "@all/ui";
 import { BLOCKS, blockProgress, completeness, missingRequired, type BlockDef, type FieldDef, type FieldValues } from "@all/dialog";
 import type { Faq, Service, UnansweredQuestion, Weekday } from "@all/types";
@@ -59,20 +59,24 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Липкая полоса: статус, изменения, сравнить, опубликовать, откатить */}
-      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-1.5">
-        <h1 className="font-display text-base font-semibold tracking-[-0.01em]">{t("title")}</h1>
-        <Pill tone="neutral">{t("draft", { version: q.draft.version })}</Pill>
+      {/* Публикация — главное действие раздела, она в верхней полосе; здесь — версии и сравнение */}
+      <PageHeader title={t("title")}
+        meta={<span className="flex items-center gap-2">{changed.size ? t("changes", { count: changed.size }) : t("noChanges")}
+          <span className="flex items-center gap-1 empty:hidden" aria-live="polite">
+            {saving === "saving" && <><Loader2 className="size-3 animate-spin" />{tc("saving")}</>}
+            {saving === "saved" && <><Check className="size-3" />{tc("saved")}</>}
+          </span></span>}
+        action={
+          <Tooltip content={canPublish ? (missing.length ? `${missing.length} обязательных не заполнено` : "") : "Публикует собственник"}>
+            <span><Button variant="primary" icon={<Upload />} disabled={!canPublish} onClick={() => setPublishOpen(true)}>{t("publish")}</Button></span>
+          </Tooltip>
+        }>
         {q.published && <Pill tone="success">{t("published", { version: q.published.version })}</Pill>}
-        <span className="text-xs text-fg-muted">{changed.size ? t("changes", { count: changed.size }) : t("noChanges")}</span>
-        <span className="flex items-center gap-1 text-xs text-fg-faint" aria-live="polite">
-          {saving === "saving" && <><Loader2 className="size-3 animate-spin" />{tc("saving")}</>}
-          {saving === "saved" && <><Check className="size-3" />{tc("saved")}</>}
-        </span>
+        <Pill>{t("draft", { version: q.draft.version })}</Pill>
         <div className="ml-auto flex items-center gap-1.5">
-          <Button size="sm" variant="ghost" icon={<GitCompare />} onClick={() => setDiffOpen(true)} disabled={!changed.size}>{t("compare")}</Button>
+          <Button size="sm" className="border-line" icon={<GitCompare />} onClick={() => setDiffOpen(true)} disabled={!changed.size}>{t("compare")}</Button>
           <Menu>
-            <MenuTrigger disabled={!canPublish} className="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-secondary hover:bg-hover disabled:opacity-50"><History className="size-3.5" />{t("rollback")}</MenuTrigger>
+            <MenuTrigger disabled={!canPublish} className={buttonClass({ size: "sm", className: "border-line" })}><History aria-hidden />{t("rollback")}</MenuTrigger>
             <MenuContent>
               <MenuLabel>{t("versions")}</MenuLabel>
               {q.versions.map((v) => (
@@ -82,35 +86,32 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
               ))}
             </MenuContent>
           </Menu>
-          <Tooltip content={canPublish ? (missing.length ? `${missing.length} обязательных не заполнено` : "") : "Публикует собственник"}>
-            <span><Button size="sm" variant="primary" icon={<Upload />} disabled={!canPublish} onClick={() => setPublishOpen(true)}>{t("publish")}</Button></span>
-          </Tooltip>
         </div>
-      </div>
-      {index < 50 && <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-warning-bg px-3 text-xs text-warning"><AlertTriangle className="size-3.5" />{t("aiOnlyLeads")}</div>}
-      {!canEdit && <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line bg-neutral px-3 text-xs text-fg-muted">{t("noRightsEdit")}</div>}
+      </PageHeader>
+      {index < 50 && <div className="flex min-h-9 shrink-0 items-center gap-2 bg-warning-bg px-4 text-[13px] text-warning"><AlertTriangle className="size-4 shrink-0" aria-hidden />{t("aiOnlyLeads")}</div>}
+      {!canEdit && <div className="flex min-h-9 shrink-0 items-center gap-2 bg-neutral px-4 text-[13px] text-fg-secondary">{t("noRightsEdit")}</div>}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_360px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 border-t border-line lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_360px]">
         {/* Слева: блоки с прогрессом, индекс, вопросы без ответа */}
         <nav aria-label={t("blocks")} className="flex min-h-0 flex-col border-r border-line max-lg:hidden">
-          <div className="border-b border-line px-3 py-3">
-            <div className="flex items-baseline justify-between"><span className="text-xs text-fg-muted">{t("index")}</span><span className="font-display text-2xl font-medium tabular-nums tracking-[-0.03em]">{index}%</span></div>
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-active"><div className={cn("h-full rounded-full", index < 50 ? "bg-warning" : "bg-fg")} style={{ width: `${index}%` }} /></div>
+          <div className="px-4 pb-3 pt-3.5">
+            <div className="flex items-baseline justify-between"><span className="text-[13px] text-fg-muted">{t("index")}</span><span className="font-display text-[28px] font-bold leading-8 tracking-[-0.04em] text-fg-strong">{index}%</span></div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-active"><div className={cn("h-full rounded-full", index < 50 ? "bg-warning-solid" : "bg-accent")} style={{ width: `${index}%` }} /></div>
           </div>
-          <button onClick={() => setBlock("unanswered")} className={cn("flex h-9 items-center gap-2 border-b border-line px-3 text-[13px]", block === "unanswered" ? "bg-active" : "hover:bg-hover")}>
-            <HelpCircle className="size-4 text-fg-muted" /><span className="flex-1 text-left">{t("unanswered")}</span>
-            {unanswered.length > 0 && <span className="rounded-full bg-warning-bg px-1.5 text-[11px] tabular-nums text-warning">{unanswered.length}</span>}
+          <button type="button" onClick={() => setBlock("unanswered")} aria-current={block === "unanswered" ? "true" : undefined} className={cn("mx-2 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-ui)] px-2 text-[13px]", block === "unanswered" ? "bg-selected font-semibold" : "font-medium hover:bg-hover")}>
+            <HelpCircle className="size-4 text-fg-muted" aria-hidden /><span className="flex-1 text-left">{t("unanswered")}</span>
+            {unanswered.length > 0 && <span className="min-w-[22px] rounded-full bg-warning-bg px-1.5 text-center text-xs font-semibold leading-5 tabular-nums text-warning">{unanswered.length}</span>}
           </button>
-          <ol className="min-h-0 flex-1 overflow-y-auto p-1.5">
+          <ol className="min-h-0 flex-1 overflow-y-auto p-2">
             {visibleBlocks.map((b) => {
               const p = blockProgress(b, fields, counts);
               const needs = missing.some((m) => m.block === b.id);
               return (
                 <li key={b.id}>
-                  <button onClick={() => setBlock(b.id)} className={cn("flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-[13px]", block === b.id ? "bg-active text-fg" : "text-fg-secondary hover:bg-hover", !b.phase1a && "opacity-60")}>
-                    <span className="w-4 text-right text-[11px] tabular-nums text-fg-faint">{b.id}</span>
+                  <button type="button" onClick={() => setBlock(b.id)} aria-current={block === b.id ? "true" : undefined} className={cn("flex h-8 w-full items-center gap-2 rounded-[var(--radius-ui)] px-2 text-[13px]", block === b.id ? "bg-selected font-semibold text-fg" : b.phase1a ? "text-fg-secondary hover:bg-hover" : "text-fg-muted hover:bg-hover")}>
+                    <span className="w-4 text-right font-mono text-[11px] font-normal text-fg-muted">{b.id}</span>
                     <span className="flex-1 truncate text-left">{b.title}</span>
-                    {needs && <span className="size-1.5 rounded-full bg-warning" aria-label="Есть незаполненные обязательные" />}
+                    {needs && <span className="size-1.5 rounded-full bg-warning-solid" role="img" aria-label="Есть незаполненные обязательные" />}
                     <Ring value={p} />
                   </button>
                 </li>
@@ -121,7 +122,7 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
 
         {/* Центр: форма блока */}
         <div className="min-h-0 overflow-y-auto">
-          <div className="sticky top-0 z-10 flex h-10 items-center gap-2 border-b border-line bg-app/95 px-4 backdrop-blur lg:hidden">
+          <div className="sticky top-0 z-10 flex h-[50px] items-center gap-2 border-b border-line bg-app px-4 lg:hidden">
             <Select value={String(block)} onChange={(e) => setBlock(e.target.value === "unanswered" ? "unanswered" : Number(e.target.value))} className="w-full">
               <option value="unanswered">{t("unanswered")} ({unanswered.length})</option>
               {BLOCKS.map((b) => <option key={b.id} value={b.id}>{b.id}. {b.title}</option>)}
@@ -159,7 +160,7 @@ function Ring({ value }: { value: number }) {
   return (
     <svg viewBox="0 0 16 16" className="size-4 shrink-0 -rotate-90" aria-label={`${Math.round(value * 100)}%`}>
       <circle cx="8" cy="8" r={r} fill="none" stroke="var(--bg-active)" strokeWidth="2" />
-      <circle cx="8" cy="8" r={r} fill="none" stroke={value >= 1 ? "var(--success)" : "var(--text-secondary)"} strokeWidth="2" strokeDasharray={c} strokeDashoffset={c * (1 - value)} strokeLinecap="round" />
+      <circle cx="8" cy="8" r={r} fill="none" stroke={value >= 1 ? "var(--success)" : "var(--accent)"} strokeWidth="2" strokeDasharray={c} strokeDashoffset={c * (1 - value)} strokeLinecap="round" />
     </svg>
   );
 }
@@ -178,15 +179,15 @@ function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey
   }, [focusKey, block.id]);
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-3 xl:px-6">
+    <div className="flex flex-col gap-5 px-4 py-4 xl:px-6">
       <div className="flex items-baseline gap-3">
-        <h2 className="font-display text-lg font-medium tracking-[-0.02em]">{block.id}. {block.title}</h2>
-        <span className="text-xs text-fg-faint">вес {block.weight}%</span>
+        <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.03em]">{block.title}</h2>
+        <span className="text-[13px] text-fg-muted">вес {block.weight}%</span>
         {!block.phase1a && <Pill tone="neutral">полное MVP</Pill>}
       </div>
       {contradictions.length > 0 && (
-        <div className="rounded-[10px] border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning">
-          <div className="mb-1 flex items-center gap-1.5 font-medium"><AlertTriangle className="size-3.5" />{t("contradictions")}</div>
+        <div className="rounded-[var(--radius-card)] bg-warning-bg px-3.5 py-2.5 text-[13px] text-warning">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold"><AlertTriangle className="size-4" aria-hidden />{t("contradictions")}</div>
           {contradictions.map((c) => <p key={c}>{c}</p>)}
         </div>
       )}
@@ -213,11 +214,11 @@ function TableBlockSummary({ table, count, q }: { table: "services" | "staff" | 
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px] text-fg-muted">{t("tableBlockHint")}</p>
-      <div className="rounded-[10px] border border-line">
-        <div className="flex h-9 items-center justify-between border-b border-line px-3 text-xs text-fg-muted"><span>{tk(table)}</span><span className="tabular-nums">{t("rowsCount", { count })}</span></div>
-        <ul>{rows.map((r) => <li key={r} className="flex h-8 items-center border-b border-line px-3 text-[13px] last:border-b-0"><span className="truncate">{r}</span></li>)}</ul>
+      <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line">
+        <div className="flex h-10 items-center justify-between border-b border-line px-4 text-xs text-fg-muted"><span>{tk(table)}</span><span className="tabular-nums">{t("rowsCount", { count })}</span></div>
+        <ul>{rows.map((r) => <li key={r} className="flex min-h-9 items-center border-b border-line px-4 text-[13px] last:border-b-0"><span className="truncate">{r}</span></li>)}</ul>
       </div>
-      <Link href={`/app/knowledge/${table}`} className="inline-flex h-8 w-fit items-center gap-1.5 rounded-full bg-accent px-3 text-[13px] font-medium text-accent-fg"><Table2 className="size-4" />{t("openEditor")}<ChevronRight className="size-4" /></Link>
+      <Link href={`/app/knowledge/${table}`} className={buttonClass({ variant: "primary", className: "w-fit" })}><Table2 aria-hidden />{t("openEditor")}</Link>
     </div>
   );
 }
@@ -225,10 +226,10 @@ function TableBlockSummary({ table, count, q }: { table: "services" | "staff" | 
 function UnansweredList({ items, canEdit, highlight, onAnswered }: { items: UnansweredQuestion[]; canEdit: boolean; highlight?: string; onAnswered: (id: string) => void }) {
   const t = useTranslations("knowledge");
   return (
-    <div className="flex flex-col gap-3 px-4 py-3 xl:px-6">
-      <h2 className="font-display text-lg font-medium tracking-[-0.02em]">{t("unanswered")}</h2>
-      <p className="text-xs text-fg-muted">Вопросы из реальных звонков, на которые AI не нашёл ответа. Ответьте один раз — ответ попадёт в FAQ.</p>
-      <ul className="rounded-[10px] border border-line">
+    <div className="flex flex-col gap-3 px-4 py-4 xl:px-6">
+      <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.03em]">{t("unanswered")}</h2>
+      <p className="text-[13px] text-fg-muted">Вопросы из реальных звонков, на которые AI не нашёл ответа. Ответьте один раз — ответ попадёт в FAQ.</p>
+      <ul className="rounded-[var(--radius-panel)] border border-line">
         {items.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-fg-muted">Все вопросы закрыты</li>}
         {items.map((u) => <UnansweredRow key={u.id} u={u} canEdit={canEdit} open={u.id === highlight} onAnswered={onAnswered} />)}
       </ul>
@@ -243,14 +244,14 @@ function UnansweredRow({ u, canEdit, open: initialOpen, onAnswered }: { u: Unans
   const [pending, start] = React.useTransition();
   return (
     <li className="border-b border-line last:border-b-0">
-      <div className="flex min-h-10 items-center gap-3 px-3">
+      <div className="flex min-h-11 items-center gap-3 px-4">
         <span className="w-8 shrink-0 text-xs tabular-nums text-fg-muted">{t("times", { count: u.count })}</span>
-        <span className="min-w-0 flex-1 text-[13px]">{u.text}</span>
-        <span className="text-xs text-fg-faint">{relativeTime(u.lastSeenAt)}</span>
+        <span className="min-w-0 flex-1 text-sm font-medium">{u.text}</span>
+        <span suppressHydrationWarning className="text-xs text-fg-muted max-sm:hidden">{relativeTime(u.lastSeenAt)}</span>
         <Button size="sm" disabled={!canEdit} onClick={() => setOpen((o) => !o)}>{t("answer")}</Button>
       </div>
       {open && (
-        <form className="flex gap-2 px-3 pb-3" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await answerUnanswered(u.id, answer); if (r.ok) { toast.success(t("answered")); onAnswered(u.id); } else toast.error(r.error); }); }}>
+        <form className="flex gap-2 px-4 pb-3" onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await answerUnanswered(u.id, answer); if (r.ok) { toast.success(t("answered")); onAnswered(u.id); } else toast.error(r.error); }); }}>
           <Input autoFocus value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={t("answerPh")} />
           <Button variant="primary" loading={pending} disabled={answer.trim().length < 2}>{t("answer")}</Button>
         </form>
@@ -268,8 +269,8 @@ function PublishDialog({ open, onOpenChange, version, missing, onGo, onPublished
       <Sheet open={open} onOpenChange={onOpenChange} title={t("missingTitle")} width={440}>
         <ul className="flex flex-col">
           {missing.map((m) => (
-            <li key={m.key}><button onClick={() => onGo(m)} className="flex h-9 w-full items-center gap-2 border-b border-line text-left text-[13px] hover:bg-hover">
-              <span className="w-6 text-xs tabular-nums text-fg-faint">{m.block}</span><span className="flex-1">{m.label}</span><ChevronRight className="size-4 text-fg-faint" />
+            <li key={m.key}><button onClick={() => onGo(m)} className="flex min-h-10 w-full items-center gap-2 border-b border-line text-left text-[13px] hover:bg-hover">
+              <span className="w-6 font-mono text-xs text-fg-muted">{m.block}</span><span className="flex-1">{m.label}</span><ChevronRight className="size-4 text-fg-faint" />
             </button></li>
           ))}
         </ul>
@@ -290,8 +291,8 @@ function DiffSheet({ open, onOpenChange, keys, fields, publishedVersion }: { ope
     <Sheet open={open} onOpenChange={onOpenChange} title={t("diffTitle", { version: publishedVersion })} width={560}>
       <ul className="flex flex-col gap-3">
         {keys.map((k) => (
-          <li key={k} className="rounded-[10px] border border-line p-2.5">
-            <p className="mb-1.5 text-xs font-medium">{label(k)}</p>
+          <li key={k} className="rounded-[var(--radius-card)] border border-line px-3.5 py-3">
+            <p className="mb-1 text-[13px] font-semibold">{label(k)}</p>
             <p className="whitespace-pre-wrap text-[13px] text-success">+ {show(fields[k])}</p>
           </li>
         ))}

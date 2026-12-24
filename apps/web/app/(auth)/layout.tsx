@@ -15,7 +15,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         <div className="flex"><Logo /></div>
         <main className="flex flex-1 items-center justify-center py-10">
           {/* Поля 16px: iOS не увеличивает страницу при фокусе */}
-          <div className="w-full max-w-[360px] [&_button.h-10]:text-[15px] [&_button]:rounded-[10px] [&_input:not([inputmode])]:text-[16px]">{children}</div>
+          <div className="w-full max-w-[360px] [&_button.h-10]:text-[15px] [&_button]:rounded-[10px] [&_input.h-10]:px-2.5 [&_input:not([inputmode])]:text-[16px]">{children}</div>
         </main>
       </div>
       <aside className="relative hidden flex-col overflow-hidden border-l border-line bg-subtle pl-10 pt-20 md:flex lg:pl-16 lg:pt-[100px]">

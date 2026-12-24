@@ -18,21 +18,21 @@ export function NotificationsPanel({ open, onOpenChange, items, onRead }: { open
     <Sheet open={open} onOpenChange={onOpenChange} title={t("title")} width={400}
       footer={<Button size="sm" onClick={async () => { await markNotificationsRead(); onRead(); }}>{t("readAll")}</Button>}>
       {items.length === 0 ? <EmptyState title={t("empty")} /> : (
-        <div className="-mx-4 -my-3">
+        <div className="-mx-5 -my-4 pb-2">
           {groups.map(({ g, list }) => (
             <section key={g}>
-              <h3 className="sticky top-0 bg-elevated px-4 pb-1 pt-3 text-xs text-fg-muted">{t(`groups.${g}`)}</h3>
+              <h3 className="sticky -top-4 bg-elevated px-5 pb-1 pt-4 text-xs font-semibold text-fg-muted">{t(`groups.${g}`)}</h3>
               <ul>
                 {list.map((n) => (
                   <li key={n.id}>
                     <Link href={n.href ?? "#"} onClick={() => { void markNotificationsRead([n.id]); onRead([n.id]); onOpenChange(false); }}
-                      className={cn("flex gap-2.5 px-4 py-2 hover:bg-hover", n.readAt && "opacity-60")}>
-                      <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", n.readAt ? "bg-transparent" : n.kind === "complaint" || n.kind === "lead_urgent" ? "bg-danger" : "bg-fg")} />
+                      className="flex gap-2.5 px-5 py-2.5 hover:bg-hover">
+                      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.readAt ? "bg-transparent" : n.kind === "complaint" || n.kind === "lead_urgent" ? "bg-danger-solid" : "bg-info-solid")} />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13px] leading-5">{n.title}</span>
+                        <span className={cn("block text-[13px] leading-5", n.readAt ? "text-fg-secondary" : "font-semibold")}>{n.title}</span>
                         {n.body && <span className="block truncate text-xs text-fg-muted">{n.body}</span>}
                       </span>
-                      <span className="shrink-0 text-xs text-fg-faint">{relativeTime(n.createdAt)}</span>
+                      <span className="shrink-0 text-xs text-fg-muted">{relativeTime(n.createdAt)}</span>
                     </Link>
                   </li>
                 ))}

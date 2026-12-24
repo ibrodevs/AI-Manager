@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { Input, Select, Textarea, Tooltip, cn } from "@all/ui";
+import { Checkbox, Input, Select, Textarea, Tooltip, cn } from "@all/ui";
 import { LANGUAGE_OPTIONS, parseLanguages, type FieldDef } from "@all/dialog";
 import type { Weekday } from "@all/types";
 
@@ -12,13 +12,13 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
   const wide = def.kind === "textarea" || def.kind === "hours" || def.kind === "list";
   const empty = value == null || value === "" || (typeof value === "object" && Object.keys(value as object).length === 0);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1", wide && "md:col-span-2", highlight && "rounded-[10px] ring-1 ring-fg-muted ring-offset-4 ring-offset-[var(--bg-app)]")}>
+    <div className={cn("flex min-w-0 flex-col gap-1", wide && "md:col-span-2", highlight && "rounded-[var(--radius-ui)] ring-2 ring-focus ring-offset-4 ring-offset-[var(--bg-app)]")}>
       <div className="flex items-center gap-2">
-        <label htmlFor={id} className="text-xs text-fg-secondary">{def.label}</label>
+        <label htmlFor={id} className="text-[13px] font-medium">{def.label}</label>
         <Tooltip content={levelFull}>
-          <span className={cn("rounded px-1 text-[10px] font-medium", def.level === "required" ? (empty ? "bg-warning-bg text-warning" : "bg-active text-fg-secondary") : "text-fg-faint")}>{levelLabel}</span>
+          <span className={cn("rounded-[5px] px-1.5 text-[11px] font-semibold leading-4", def.level === "required" ? (empty ? "bg-warning-bg text-warning" : "bg-neutral text-fg-secondary") : "text-fg-muted")}>{levelLabel}</span>
         </Tooltip>
-        {source && source !== "manual" && <span className="text-[10px] text-fg-faint">{t("source", { source: t(`sources.${source}` as "sources.manual") })}</span>}
+        {source && source !== "manual" && <span className="text-xs text-fg-muted">{t("source", { source: t(`sources.${source}` as "sources.manual") })}</span>}
       </div>
       {def.kind === "text" && <Input id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
       {def.kind === "phones" && <Input id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} placeholder={def.example} />}
@@ -29,8 +29,8 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
             ...parseLanguages(value).filter((code) => !LANGUAGE_OPTIONS.some((option) => option.code === code)).map((code) => ({ code, label: `${code} (из прежней анкеты)` })),
           ].map(({ code, label }) => {
             const selected = parseLanguages(value);
-            return <label key={code} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm", selected.includes(code) && "bg-active text-fg", disabled && "cursor-not-allowed opacity-60")}>
-              <input type="checkbox" value={code} disabled={disabled} checked={selected.includes(code)} onChange={(event) => onChange(event.target.checked ? [...selected, code] : selected.filter((item) => item !== code))} />
+            return <label key={code} className={cn("flex min-h-[34px] cursor-pointer items-center gap-2 rounded-[var(--radius-ui)] border border-line-strong px-3 text-[13px]", selected.includes(code) && "border-focus bg-info-bg font-medium", disabled && "cursor-not-allowed opacity-60")}>
+              <Checkbox value={code} disabled={disabled} checked={selected.includes(code)} onChange={(event) => onChange(event.target.checked ? [...selected, code] : selected.filter((item) => item !== code))} />
               {label}
             </label>;
           })}
@@ -46,7 +46,7 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
         </Select>
       )}
       {def.kind === "hours" && <HoursEditor id={id} value={(value as Record<Weekday, [string, string][]>) ?? {}} onChange={onChange} disabled={disabled} />}
-      <p className="text-xs leading-4 text-fg-faint">{def.key === "style.languages" ? "Выберите один или несколько языков общения" : def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-muted">{def.example}</span></> : null}</p>
+      <p className="text-xs leading-4 text-pretty text-fg-muted">{def.key === "style.languages" ? "Выберите один или несколько языков общения" : def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-secondary">{def.example}</span></> : null}</p>
     </div>
   );
 }
@@ -62,19 +62,19 @@ export function HoursEditor({ id, value, onChange, disabled }: { id: string; val
   const t = useTranslations("knowledge");
   const set = (d: Weekday, ranges: [string, string][]) => onChange({ ...value, [d]: ranges });
   return (
-    <div id={id} tabIndex={-1} className="grid grid-cols-1 overflow-hidden rounded-[10px] border border-line sm:grid-cols-7">
+    <div id={id} tabIndex={-1} className="grid grid-cols-1 overflow-hidden rounded-[var(--radius-card)] border border-line sm:grid-cols-7">
       {DAYS.map((d) => {
         const ranges = value[d] ?? [];
         const closed = ranges.length === 0;
         return (
           <div key={d} className="flex flex-col gap-1 border-line p-2 max-sm:border-b sm:border-r sm:last:border-r-0">
-            <div className="flex items-center justify-between text-xs"><span className="font-medium">{te(d)}</span>
-              <button disabled={disabled} onClick={() => set(d, closed ? [["09:00", "18:00"]] : [])} className="text-[10px] text-fg-faint hover:text-fg">{closed ? "+" : "×"}</button>
+            <div className="flex items-center justify-between text-xs"><span className="text-[13px] font-semibold">{te(d)}</span>
+              <button type="button" disabled={disabled} onClick={() => set(d, closed ? [["09:00", "18:00"]] : [])} aria-label={`${te(d)}: ${closed ? "рабочий день" : "выходной"}`} className="inline-flex size-5 items-center justify-center rounded-full text-[13px] text-fg-muted hover:bg-hover hover:text-fg">{closed ? "+" : "×"}</button>
             </div>
-            {closed ? <span className="text-xs text-fg-faint">{t("hoursClosed")}</span> : ranges.map((r, i) => (
+            {closed ? <span className="text-xs text-fg-muted">{t("hoursClosed")}</span> : ranges.map((r, i) => (
               <div key={i} className="flex flex-col gap-0.5">
-                <input type="time" disabled={disabled} value={r[0]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} className="h-6 rounded border border-line bg-bg px-1 text-xs tabular-nums" aria-label={`${te(d)} с`} />
-                <input type="time" disabled={disabled} value={r[1]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} className="h-6 rounded border border-line bg-bg px-1 text-xs tabular-nums" aria-label={`${te(d)} до`} />
+                <input type="time" disabled={disabled} value={r[0]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} className="h-7 rounded-[7px] border border-line-strong bg-bg px-1 text-xs tabular-nums focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" aria-label={`${te(d)} с`} />
+                <input type="time" disabled={disabled} value={r[1]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} className="h-7 rounded-[7px] border border-line-strong bg-bg px-1 text-xs tabular-nums focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" aria-label={`${te(d)} до`} />
               </div>
             ))}
           </div>

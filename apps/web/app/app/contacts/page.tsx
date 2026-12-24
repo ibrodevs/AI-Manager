@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { listContacts } from "@/lib/data/repo";
+import { isDisabledInMvp, listContacts } from "@/lib/data/repo";
 import { isSupabase } from "@/lib/env";
 import { ContactsView } from "@/components/contacts/contacts-view";
 
@@ -11,5 +11,6 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const s = await requireSession();
   if (s.member.role === "accountant") redirect("/app/billing");
   const sp = await searchParams;
-  return <ContactsView contacts={await listContacts(s)} canEdit={s.member.role === "owner" || s.member.role === "admin"} canErase={can(s.member.role, "export_delete")} canMerge={!isSupabase && s.member.role === "owner"} open={sp.open} />;
+  const canEdit = s.member.role === "owner" || s.member.role === "admin";
+  return <ContactsView contacts={await listContacts(s)} canEdit={canEdit} canBook={canEdit && !isDisabledInMvp("calendar")} canErase={can(s.member.role, "export_delete")} canMerge={!isSupabase && s.member.role === "owner"} open={sp.open} />;
 }

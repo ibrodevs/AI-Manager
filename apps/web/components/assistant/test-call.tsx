@@ -23,6 +23,22 @@ type Phase = "idle" | "thinking" | "speaking";
 
 const SAMPLES = ["Здравствуйте, сколько стоит замена масла?", "Хочу записаться на завтра", "Меня зовут Азамат, мой номер +996 700 123 456", "До скольки вы работаете в субботу?"];
 
+/** Кабинет — общий стиль панелей. Публичные страницы (лендинг, демо) держат свой вид. */
+const LOOK = {
+  cabinet: {
+    head: "flex-wrap gap-y-1.5 px-4 pb-2.5 pt-3", title: "basis-full font-display text-[17px] font-bold leading-6 tracking-[-0.03em]", controls: "px-4 pb-4 pt-1", note: "text-pretty text-fg-muted",
+    body: "px-4 py-3.5", section: "mb-2 font-display text-[15px] font-bold leading-5 tracking-[-0.02em]", row: "grid-cols-[28px_1fr]", ai: "font-bold text-ai", you: "font-semibold text-fg", small: "text-[11px] text-fg-muted",
+    composer: "items-center px-3 py-2.5", input: "h-[34px] rounded-[var(--radius-ui)] border-[var(--border-input)] placeholder:text-fg-muted focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)]",
+    mic: "", icon: "", send: "",
+  },
+  public: {
+    head: "h-11 border-b border-line px-3", title: "text-[13px] font-medium", controls: "p-3", note: "text-fg-faint",
+    body: "px-3 py-2", section: "mb-2 text-xs uppercase tracking-[0.06em] text-fg-muted", row: "grid-cols-[40px_1fr]", ai: "font-medium text-fg", you: "text-fg-muted", small: "text-[10px] text-fg-faint",
+    composer: "p-2", input: "h-8 rounded-full border-line focus:border-fg-muted",
+    mic: "px-3", icon: "w-8", send: "size-8",
+  },
+} as const;
+
 /**
  * «Протестировать AI»: браузерное голосовое демо с текстовым fallback.
  * Речь → Web Speech API (распознавание) → серверный ход диалога (LLM или локальный движок) → озвучка speechSynthesis.
@@ -31,14 +47,16 @@ const SAMPLES = ["Здравствуйте, сколько стоит замен
  */
 export type SendFn = (input: { conversationId?: string; message: string; channel: "voice" | "chat"; turnId?: string }) => Promise<Result<AssistantReply>>;
 
-export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint }: {
+export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine = { llm: false, mock: false }, send = assistantMessage, activeHint, look = "cabinet" }: {
   greeting: string; autoStart?: boolean; voiceRate?: number; title?: string;
   engine?: { llm: boolean; model?: string; mock: boolean; pending?: boolean };
   /** Обработчик хода; по умолчанию — серверный диалог кабинета с записью заявки в базу */
   send?: SendFn;
   /** Public demos can describe their own limits instead of promising a CRM write. */
   activeHint?: string;
+  look?: keyof typeof LOOK;
 }) {
+  const c = LOOK[look];
   const t = useTranslations("assistant");
   const [active, setActive] = React.useState(false);
   const [turns, setTurns] = React.useState<Turn[]>([]);
@@ -322,8 +340,8 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="test-call">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-        <h2 className="min-w-0 flex-1 truncate text-[13px] font-medium">{title ?? t("testAi")}</h2>
+      <div className={cn("flex shrink-0 items-center gap-2", c.head)}>
+        <h2 className={cn("min-w-0 flex-1 truncate", c.title)}>{title ?? t("testAi")}</h2>
         {(!engine.pending || lastEngine) && <Tooltip content={eng.engine === "llm" ? eng.model ?? "" : t("engineOfflineHint")}>
           <span data-testid="ai-engine" className={cn("inline-flex h-6 max-w-[62%] shrink-0 items-center gap-1 truncate whitespace-nowrap rounded-full border px-2 text-[11px]", eng.engine === "llm" ? "border-line-strong text-fg-secondary" : "border-warning/40 text-warning")}>
             {eng.engine === "llm" ? <Bot className="size-3" /> : <Cpu className="size-3" />}
@@ -331,7 +349,7 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
           </span>
         </Tooltip>}
       </div>
-      <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">
+      <div className={cn("flex shrink-0 flex-col gap-2 border-b border-line", c.controls)}>
         {!active ? (
           <>
             <Button variant="primary" className="h-10 justify-center" icon={<PhoneCall />} onClick={() => void start(true)} data-testid="start-voice">{t("voiceStart")}</Button>
@@ -340,27 +358,27 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
         ) : (
           <div className="flex gap-2">
             <Button variant="danger" className="h-10 flex-1 justify-center" icon={<PhoneOff />} onClick={stop} data-testid="end-call">{t("endCall")}</Button>
-            <Button className="h-10" icon={micActive ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={micActive ? t("micOff") : t("micOn")}>
+            <Button className={cn("h-10", c.mic)} icon={micActive ? <MicOff /> : <Mic />} onClick={() => void toggleMic()} aria-label={micActive ? t("micOff") : t("micOn")}>
               {micActive ? t("micOff") : t("micOn")}
             </Button>
-            <Button className="h-10" size="icon" icon={<RotateCcw />} aria-label={t("newDialog")} onClick={() => { stop(); void start(false); }} />
+            <Button className={cn("h-10", c.icon)} size="icon" icon={<RotateCcw />} aria-label={t("newDialog")} onClick={() => { stop(); void start(false); }} />
           </div>
         )}
-        <p className="text-xs text-fg-faint">{active ? activeHint ?? t("testAiHint") : t("voiceNote")}</p>
+        <p className={cn("text-xs", c.note)}>{active ? activeHint ?? t("testAiHint") : t("voiceNote")}</p>
         {micError && <p role="alert" className="text-xs text-warning">{micError}</p>}
         {ttsUnavailable && <p role="alert" className="text-xs text-warning">{t("ttsUnavailable")}</p>}
       </div>
       {(phase !== "idle" || mic === "listening") && <div className="glow-line" aria-hidden />}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        <p className="mb-2 text-xs uppercase tracking-[0.06em] text-fg-muted">{t("liveTranscript")}</p>
+      <div className={cn("min-h-0 flex-1 overflow-y-auto", c.body)}>
+        <p className={c.section}>{t("liveTranscript")}</p>
         <ol className="flex flex-col gap-1.5" data-testid="transcript">
           {turns.map((x, i) => (
-            <li key={i} className="grid grid-cols-[40px_1fr] gap-2 text-[13px] leading-5" data-speaker={x.speaker}>
-              <span className={cn("text-xs", x.speaker === "ai" ? "font-medium text-fg" : "text-fg-muted")}>{x.speaker === "ai" ? "AI" : "Вы"}</span>
+            <li key={i} className={cn("grid gap-2 text-[13px] leading-5", c.row)} data-speaker={x.speaker}>
+              <span className={cn("text-xs leading-5", x.speaker === "ai" ? c.ai : c.you)}>{x.speaker === "ai" ? "AI" : "Вы"}</span>
               <span className={cn(x.error && "text-danger")}>
                 {x.text}
-                {x.latencyMs != null && x.latencyMs > 0 && <span className={cn("ml-1.5 text-[10px] tabular-nums", x.latencyMs > 2500 ? "text-danger" : x.latencyMs > 1200 ? "text-warning" : "text-fg-faint")}>{t("latency", { ms: x.latencyMs })}</span>}
-                {x.tools && x.tools.length > 0 && <span className="ml-1.5 font-mono text-[10px] text-fg-faint">{x.tools.join(" · ")}</span>}
+                {x.latencyMs != null && x.latencyMs > 0 && <span className={cn("ml-1.5 tabular-nums", c.small, x.latencyMs > 2500 ? "text-danger" : x.latencyMs > 1200 && "text-warning")}>{t("latency", { ms: x.latencyMs })}</span>}
+                {x.tools && x.tools.length > 0 && <span className={cn("ml-1.5 font-mono", c.small)}>{x.tools.join(" · ")}</span>}
                 {x.lead && (
                   <Link href={`/app/leads?open=${x.lead.id}`} data-testid="lead-created"
                     className="mt-1 flex w-fit items-center gap-1.5 rounded-full border border-success/40 bg-success-bg px-2.5 py-0.5 text-xs text-success hover:underline">
@@ -370,9 +388,9 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
               </span>
             </li>
           ))}
-          {interim && <li className="grid grid-cols-[40px_1fr] gap-2 text-[13px] italic text-fg-muted"><span className="text-xs">Вы</span><span>{interim}…</span></li>}
+          {interim && <li className={cn("grid gap-2 text-[13px] italic text-fg-muted", c.row)}><span className="text-xs">Вы</span><span>{interim}…</span></li>}
           {phonePending && <li role="status" className="text-xs text-warning">{t("phonePending")}</li>}
-          {status && <li className="grid grid-cols-[40px_1fr] gap-2 text-xs text-fg-faint" aria-live="polite"><span />{status}</li>}
+          {status && <li className={cn("grid gap-2 text-xs", c.row, c.note)} aria-live="polite"><span />{status}</li>}
         </ol>
         {active && turns.length <= 1 && (
           <div className="mt-3 flex flex-col gap-1.5">
@@ -385,12 +403,12 @@ export function TestCall({ greeting, autoStart, voiceRate = 0.92, title, engine 
         <div ref={end} />
       </div>
       {active && (
-        <form onSubmit={(e) => { e.preventDefault(); const v = typed.trim(); if (v) { setTyped(""); void reply(v, voiceOn.current ? "voice" : "chat"); } }} className="flex shrink-0 gap-1.5 border-t border-line p-2">
+        <form onSubmit={(e) => { e.preventDefault(); const v = typed.trim(); if (v) { setTyped(""); void reply(v, voiceOn.current ? "voice" : "chat"); } }} className={cn("flex shrink-0 gap-1.5 border-t border-line", c.composer)}>
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={t("testTyping")} aria-label={t("testTyping")} data-testid="chat-input"
-            className="h-8 min-w-0 flex-1 rounded-full border border-line bg-bg px-3 text-[13px] focus:border-fg-muted focus:outline-none" />
+            className={cn("min-w-0 flex-1 border bg-bg px-3 text-[13px] focus:outline-none", c.input)} />
           {phase === "speaking"
-            ? <Button size="icon" type="button" aria-label="Stop" onClick={() => { speechKey.current++; window.speechSynthesis?.cancel(); setCallPhase("idle"); resumeMic(); }}><Square /></Button>
-            : <Button size="icon" variant="primary" aria-label="Отправить" disabled={!typed.trim() || phase === "thinking"} data-testid="chat-send"><Send /></Button>}
+            ? <Button size="icon" className={c.send} type="button" aria-label="Stop" onClick={() => { speechKey.current++; window.speechSynthesis?.cancel(); setCallPhase("idle"); resumeMic(); }}><Square /></Button>
+            : <Button size="icon" className={c.send} variant="primary" aria-label="Отправить" disabled={!typed.trim() || phase === "thinking"} data-testid="chat-send"><Send /></Button>}
         </form>
       )}
     </div>

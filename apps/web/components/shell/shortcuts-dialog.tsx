@@ -12,7 +12,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
     <Sheet open={open} onOpenChange={onOpenChange} title={t("title")} width={420}>
       <dl className="flex flex-col">
         {rows.map(([keys, label]) => (
-          <div key={label} className="flex h-9 items-center justify-between gap-3 border-b border-line">
+          <div key={label} className="flex h-10 items-center justify-between gap-3 border-b border-line last:border-b-0">
             <dt className="text-[13px]">{label}</dt>
             <dd className="flex gap-1">{keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd>
           </div>

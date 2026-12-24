@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { cn } from "@all/ui";
+import { Checkbox, cn } from "@all/ui";
 
 /**
  * Табличный редактор «как Excel»: ячейки редактируются по клику и с клавиатуры (Tab, Enter, стрелки),
@@ -141,22 +141,22 @@ export function SheetGrid<R extends GridRow>({
   return (
     <div ref={gridRef} tabIndex={0} onKeyDown={onKeyDown} onPaste={onPaste} role="grid" aria-label="Табличный редактор"
       className="min-h-0 flex-1 overflow-auto focus:outline-none">
-      <table className="border-separate border-spacing-0 text-[13px]" style={{ tableLayout: "fixed" }}>
-        <colgroup><col style={{ width: 40 }} />{columns.map((c) => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
+      <table className="border-separate border-spacing-0 text-[13px]" style={{ tableLayout: "fixed", width: columns.reduce((w, c) => w + c.width, 44) }}>
+        <colgroup><col style={{ width: 44 }} />{columns.map((c) => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
         <thead className="sticky top-0 z-10">
           <tr>
-            <th className="h-8 border-b border-r border-line bg-subtle text-center">
-              <input type="checkbox" aria-label="Выбрать все" checked={allSel} onChange={() => onSelected(allSel ? new Set() : new Set(rows.map((r) => r._id)))} className="size-3.5 accent-[var(--text)]" />
+            <th className="h-8 border-y border-r border-line bg-bg text-center">
+              <Checkbox aria-label="Выбрать все" checked={allSel} onChange={() => onSelected(allSel ? new Set() : new Set(rows.map((r) => r._id)))} className="align-middle" />
             </th>
-            {columns.map((c) => <th key={c.key} className="h-8 truncate border-b border-r border-line bg-subtle px-2 text-left text-xs font-normal text-fg-muted">{c.label}</th>)}
+            {columns.map((c) => <th key={c.key} className="h-8 truncate border-y border-r border-line bg-bg px-2.5 text-left text-xs font-medium text-fg-muted">{c.label}</th>)}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, ri) => (
             <tr key={row._id} className={cn(dupes.has(row._id) && "bg-warning-bg", selected.has(row._id) && "bg-selected")}>
-              <td className="h-8 border-b border-r border-line text-center text-[11px] tabular-nums text-fg-faint">
+              <td className="h-9 border-b border-r border-line text-center">
                 <label className="flex h-full items-center justify-center gap-1">
-                  <input type="checkbox" aria-label={`Строка ${ri + 1}`} checked={selected.has(row._id)} onChange={() => { const n = new Set(selected); if (n.has(row._id)) n.delete(row._id); else n.add(row._id); onSelected(n); }} className="size-3.5 accent-[var(--text)]" />
+                  <Checkbox aria-label={`Строка ${ri + 1}`} checked={selected.has(row._id)} onChange={() => { const n = new Set(selected); if (n.has(row._id)) n.delete(row._id); else n.add(row._id); onSelected(n); }} />
                 </label>
               </td>
               {columns.map((col, ci) => {
@@ -168,8 +168,8 @@ export function SheetGrid<R extends GridRow>({
                   <td key={col.key} data-cell={`${ri}:${ci}`} title={err}
                     onClick={() => { if (isCursor && !isEditing) startEdit(); else { commit(); setCursor({ r: ri, c: ci }); } }}
                     onDoubleClick={() => startEdit()}
-                    className={cn("relative h-8 truncate border-b border-r border-line px-2", off && "text-fg-faint", (col.kind === "money" || col.kind === "int") && "text-right tabular-nums",
-                      isCursor && "outline outline-2 -outline-offset-2 outline-fg-muted", err && "bg-danger-bg outline outline-1 -outline-offset-1 outline-danger")}>
+                    className={cn("relative h-9 truncate border-b border-r border-line px-2.5", ci === 0 && "font-medium", off && "text-fg-muted", (col.kind === "money" || col.kind === "int") && "text-right tabular-nums",
+                      isCursor && "outline outline-2 -outline-offset-2 outline-focus", err && "bg-danger-bg outline outline-1 -outline-offset-1 outline-danger-solid")}>
                     {isEditing ? (
                       col.kind === "select" ? (
                         <select autoFocus value={draft} onChange={(e) => { setCell(ri, col.key, e.target.value); setEditing(null); }} onBlur={() => setEditing(null)}
@@ -181,8 +181,8 @@ export function SheetGrid<R extends GridRow>({
                           className={cn("absolute inset-0 h-full w-full bg-elevated px-2 text-[13px] focus:outline-none", (col.kind === "money" || col.kind === "int") && "text-right")} />
                       )
                     ) : col.render ? col.render(row) : col.kind === "chips" ? (
-                      <span className="flex gap-1 overflow-hidden">{((row[col.key] as string[] | undefined) ?? []).map((x) => <span key={x} className="shrink-0 rounded-full border border-line px-1.5 text-[11px] text-fg-secondary">{x}</span>)}</span>
-                    ) : showCell(col.kind, row[col.key], col.options) || <span className="text-fg-faint">{off ? "—" : col.placeholder ?? ""}</span>}
+                      <span className="flex gap-1 overflow-hidden">{((row[col.key] as string[] | undefined) ?? []).map((x) => <span key={x} className="shrink-0 rounded-full bg-neutral px-2 text-xs leading-5 text-fg-secondary">{x}</span>)}</span>
+                    ) : showCell(col.kind, row[col.key], col.options) || <span className="font-normal text-fg-faint">{off ? "—" : col.placeholder ?? ""}</span>}
                   </td>
                 );
               })}

@@ -59,8 +59,8 @@ export function WorkerCall({ available, reason }: { available: boolean; reason?:
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-4" data-testid="worker-call" data-state={state}>
-      <p className="text-xs text-fg-muted">{t("about")}</p>
-      {!available && <p role="status" className="rounded-[10px] border border-line p-3 text-[13px]">{t("unavailable")} {reason}</p>}
+      <p className="text-[13px] text-pretty text-fg-muted">{t("about")}</p>
+      {!available && <p role="status" className="rounded-[var(--radius-card)] bg-subtle px-3.5 py-3 text-[13px]">{t("unavailable")} {reason}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {!live
           ? <Button variant="primary" icon={<PhoneCall />} disabled={!available} onClick={() => void start()}>{t("start")}</Button>
@@ -71,9 +71,9 @@ export function WorkerCall({ available, reason }: { available: boolean; reason?:
         {state !== "idle" && state !== "error" && <Pill tone={state === "active" ? "success" : "neutral"}>{t(`state.${state}`)}</Pill>}
       </div>
       {call?.testMode && live && <p className="text-xs text-warning">{t("testMode")}</p>}
-      {state === "error" && <p role="alert" className="text-xs text-danger">{error}</p>}
+      {state === "error" && <p role="alert" className="rounded-[var(--radius-ui)] bg-danger-bg px-3 py-2 text-[13px] text-danger">{error}</p>}
       {state === "ended" && call && (
-        <Link href={`/app/calls?open=${call.id}`} className="inline-flex w-fit items-center gap-1.5 text-[13px] underline underline-offset-2">{t("open")}<ExternalLink className="size-3.5" /></Link>
+        <Link href={`/app/calls?open=${call.id}`} className="inline-flex w-fit items-center gap-1.5 text-[13px] font-semibold text-link hover:underline hover:underline-offset-2">{t("open")}<ExternalLink className="size-3.5" /></Link>
       )}
       <div ref={audio} hidden />
     </div>

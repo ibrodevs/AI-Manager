@@ -2,38 +2,35 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Check, Hand, KanbanSquare, Phone, Plus, Table2 } from "lucide-react";
+import { ArrowRight, Check, Columns3, Download, Phone, Plus, Rows3 } from "lucide-react";
 import {
-  Avatar, BulkBar, Button, CardAction, KanbanBoard, type KanbanColumn, DataTable, EmptyState, FilterBar, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Pill, Segmented, SplitView, Tooltip, cn, toast,
-  type ColumnDef, type FilterDef, type SavedView, type Tone,
+  Avatar, BulkBar, Button, CardAction, KanbanBoard, type KanbanColumn, DataTable, Dash, EmptyState, FilterBar, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Pill, Segmented, SplitView, Tag, TimeText, Tooltip, buttonClass, cn, toast,
+  type ColumnDef, type FilterDef, type SavedView,
 } from "@all/ui";
 import type { Lead, LeadStatus, MemberRole } from "@all/types";
 import { bulkUpdateLeads, updateLead } from "@/lib/actions";
 import { useRealtime } from "@/lib/use-realtime";
-import { useListState, matchSearch } from "@/lib/use-list-state";
+import { densityLabels, matchSearch, useListState } from "@/lib/use-list-state";
 import { useHotkey } from "@/lib/use-hotkeys";
+import { useBoardLabels } from "@/lib/use-board-labels";
 import { formatDateTime, formatPhone, relativeTime } from "@/lib/format";
 import { LeadCard } from "./lead-card";
+import { LeadStatusPill, STATUS_LOOK, STATUSES } from "./lead-status";
 import { CreateLeadSheet } from "./create-lead-sheet";
-
-export const STATUS_TONE: Record<LeadStatus, Tone> = { new: "info", in_progress: "warning", waiting: "neutral", won: "success", lost: "neutral" };
-export const STATUSES: LeadStatus[] = ["new", "in_progress", "waiting", "won", "lost"];
+import { useSla, type Sla } from "./use-sla";
 
 export interface MemberLite { userId: string; name: string }
 
-export function useSla() {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
-  return (l: Lead) => {
-    if (!l.dueAt || l.status === "won" || l.status === "lost") return null;
-    const ms = new Date(l.dueAt).getTime() - now;
-    const abs = Math.abs(ms);
-    const label = abs < 3600_000 ? `${Math.round(abs / 60_000)} мин` : abs < 86400_000 ? `${Math.round(abs / 3600_000)} ч` : `${Math.round(abs / 86400_000)} д`;
-    return { overdue: ms < 0, label };
-  };
+/** Срок: вышел, а заявку никто не взял — заливкой; всё остальное серым */
+function SlaMark({ sla }: { sla: Sla }) {
+  const t = useTranslations("leads");
+  const title = t(`sla.${sla.kind}`, { time: sla.label });
+  return sla.kind === "late"
+    ? <Tooltip content={title}><span className="inline-flex"><Pill tone="danger" look="solid" className="h-[18px] px-2 font-semibold tabular-nums">−<TimeText>{sla.label}</TimeText></Pill></span></Tooltip>
+    : <Tooltip content={title}><span className="whitespace-nowrap text-xs tabular-nums text-fg-muted"><TimeText>{sla.label}</TimeText></span></Tooltip>;
 }
 
-export function LeadsView({ leads: initialLeads, members, me, role, initial }: { leads: Lead[]; members: MemberLite[]; me: string; role: MemberRole; initial: { view?: string; open?: string; status?: string; create?: string } }) {
+export function LeadsView({ leads: initialLeads, members, me, role, canBook, initial }: { leads: Lead[]; members: MemberLite[]; me: string; role: MemberRole; canBook: boolean; initial: { view?: string; open?: string; status?: string; create?: string } }) {
   const t = useTranslations("leads");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
@@ -63,7 +60,7 @@ export function LeadsView({ leads: initialLeads, members, me, role, initial }: {
   useHotkey("c", (e) => { if (canEdit) { e.preventDefault(); setCreateOpen(true); } });
 
   const views: SavedView[] = [
-    { id: "all", label: t("views.all"), filters: { status: ["new", "in_progress", "waiting"] } },
+    { id: "all", label: t("views.all"), filters: {} },
     { id: "mine", label: t("views.mine"), filters: { assignee: [me] } },
     { id: "new", label: t("views.new"), filters: { status: ["new"], assignee: ["none"] } },
     { id: "overdue", label: t("views.overdue"), filters: { overdue: ["yes"] } },
@@ -90,7 +87,7 @@ export function LeadsView({ leads: initialLeads, members, me, role, initial }: {
       if (has("assignee") && !f.assignee!.includes(l.assigneeId ?? "none")) return false;
       if (has("tag") && !f.tag!.some((tg) => l.tags.includes(tg as Lead["tags"][number]) || (tg === "complaint" && l.type === "complaint"))) return false;
       if (has("priority") && !f.priority!.includes(l.priority)) return false;
-      if (has("overdue") && !sla(l)?.overdue) return false;
+      if (has("overdue") && sla(l)?.kind !== "late") return false;
       return matchSearch(ls.search, String(l.number), l.title, l.contactName, l.contactPhone);
     });
   }, [leads, ls.filters, ls.search, sla]);
@@ -106,50 +103,46 @@ export function LeadsView({ leads: initialLeads, members, me, role, initial }: {
 
   const columns = React.useMemo<ColumnDef<Lead, unknown>[]>(() => [
     {
-      id: "lead", header: t("colLead"), size: 280, accessorFn: (l) => l.title,
+      id: "lead", header: t("colLead"), size: 300, accessorFn: (l) => l.title, meta: { narrow: 150 },
       cell: ({ row }) => (
         <span className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 tabular-nums text-xs text-fg-faint">#{row.original.number}</span>
-          <span className="truncate">{row.original.title}</span>
-          {row.original.tags.filter((x) => x !== "complaint" || row.original.type !== "complaint").map((tg) => <span key={tg} className="shrink-0 rounded-full border border-line px-1.5 text-[10px] text-fg-muted">{te(`leadTag.${tg}`)}</span>)}
+          <span className="shrink-0 font-mono text-xs text-fg-muted max-md:hidden">#{row.original.number}</span>
+          <span className={cn("truncate text-sm", row.original.id === ls.openId ? "font-semibold" : "font-medium")}>{row.original.title}</span>
+          {row.original.tags.filter((x) => x !== "complaint" || row.original.type !== "complaint").map((tg) => <Tag key={tg} tone={tg === "vip" ? "accent" : tg === "urgent" || tg === "complaint" ? "danger" : "neutral"} className="h-5 px-2">{te(`leadTag.${tg}`)}</Tag>)}
         </span>
       ),
     },
     {
-      id: "contact", header: t("colContact"), size: 190, accessorFn: (l) => l.contactName ?? l.contactPhone,
-      cell: ({ row }) => (
-        <span className="flex min-w-0 items-baseline gap-2">
-          {row.original.contactName && <span className="truncate">{row.original.contactName}</span>}
-          <span className={cn("shrink-0 tabular-nums", row.original.contactName ? "text-xs text-fg-faint max-2xl:hidden" : "text-fg-secondary")}>{formatPhone(row.original.contactPhone)}</span>
-        </span>
-      ),
+      id: "contact", header: t("colContact"), size: 180, accessorFn: (l) => l.contactName || l.contactPhone, meta: { hideBelow: 520 },
+      cell: ({ row }) => row.original.contactName ? <span className="truncate">{row.original.contactName}</span> : <span className="font-mono text-xs text-fg-secondary">{formatPhone(row.original.contactPhone)}</span>,
     },
-    { id: "source", header: t("colSource"), size: 90, accessorFn: (l) => l.source, cell: ({ row }) => <span className="text-fg-muted">{te(`leadSource.${row.original.source}`)}</span> },
-    { id: "status", header: t("colStatus"), size: 130, accessorFn: (l) => STATUSES.indexOf(l.status), cell: ({ row }) => <Pill tone={STATUS_TONE[row.original.status]}>{te(`leadStatus.${row.original.status}`)}</Pill> },
+    { id: "source", header: t("colSource"), size: 100, accessorFn: (l) => l.source, meta: { hideBelow: 960 }, cell: ({ row }) => <span className="text-fg-secondary">{te(`leadSource.${row.original.source}`)}</span> },
+    { id: "status", header: t("colStatus"), size: 140, meta: { narrow: 92 }, accessorFn: (l) => STATUSES.indexOf(l.status), cell: ({ row }) => <LeadStatusPill status={row.original.status} /> },
     {
-      id: "assignee", header: t("colAssignee"), size: 170, accessorFn: (l) => nameOf(l.assigneeId) ?? "",
+      id: "assignee", header: t("colAssignee"), size: 180, accessorFn: (l) => nameOf(l.assigneeId) ?? "", meta: { hideBelow: 720 },
       cell: ({ row }) => (
         <span onClick={(e) => e.stopPropagation()}>
           {canEdit ? <Menu>
-            <MenuTrigger className="flex h-6 max-w-full items-center gap-1.5 rounded-full px-1.5 text-left hover:bg-active">
-              {row.original.assigneeId ? <><Avatar name={nameOf(row.original.assigneeId)} /><span className="truncate">{nameOf(row.original.assigneeId)}</span></> : <span className="text-fg-faint">{t("unassigned")}</span>}
+            <MenuTrigger className="-ml-1 flex h-[30px] max-w-full items-center gap-1.5 rounded-full px-1 pr-2 text-left hover:bg-active">
+              {row.original.assigneeId ? <><Avatar name={nameOf(row.original.assigneeId)} me={row.original.assigneeId === me} /><span className="truncate">{nameOf(row.original.assigneeId)}</span></> : <span className="pl-1 text-fg-muted">{t("unassigned")}</span>}
             </MenuTrigger>
             <MenuContent align="start">
               <MenuItem onSelect={() => assign(row.original, me)}>{t("take")}</MenuItem>
               {members.map((m) => <MenuItem key={m.userId} onSelect={() => assign(row.original, m.userId)}>{m.name}</MenuItem>)}
               <MenuItem onSelect={() => assign(row.original, null)}>{t("unassigned")}</MenuItem>
             </MenuContent>
-          </Menu> : <span className="text-xs text-fg-muted">{nameOf(row.original.assigneeId) ?? t("unassigned")}</span>}
+          </Menu> : <span className="text-fg-muted">{nameOf(row.original.assigneeId) ?? t("unassigned")}</span>}
         </span>
       ),
     },
     {
-      id: "sla", header: t("colSla"), size: 90, meta: { align: "right" }, accessorFn: (l) => (l.dueAt ? new Date(l.dueAt).getTime() : Infinity),
-      cell: ({ row }) => { const s = sla(row.original); return s ? <span className={cn("tabular-nums", s.overdue ? "text-danger" : "text-fg-muted")}>{s.overdue ? `−${s.label}` : s.label}</span> : <span className="text-fg-faint">—</span>; },
+      // Сначала те, кто ждёт дольше срока, потом — у кого срок ближе; заявки в работе ниже
+      id: "sla", header: t("colSla"), size: 110, meta: { align: "right", narrow: 108 }, accessorFn: (l) => { const s = sla(l); return !s ? Infinity : s.kind === "late" ? -s.ms : s.kind === "left" ? s.ms : 1e12 + s.ms; },
+      cell: ({ row }) => { const s = sla(row.original); return s ? <SlaMark sla={s} /> : <Dash />; },
     },
-    { id: "created", header: t("colCreated"), size: 110, accessorFn: (l) => l.createdAt, cell: ({ row }) => <Tooltip content={formatDateTime(row.original.createdAt)}><span className="text-fg-muted">{relativeTime(row.original.createdAt)}</span></Tooltip> },
+    { id: "created", header: t("colCreated"), size: 120, accessorFn: (l) => l.createdAt, meta: { hideBelow: 860 }, cell: ({ row }) => <Tooltip content={formatDateTime(row.original.createdAt)}><span suppressHydrationWarning className="text-fg-muted">{relativeTime(row.original.createdAt)}</span></Tooltip> },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [t, te, members, me, sla, canEdit]);
+  ], [t, te, members, me, sla, canEdit, ls.openId]);
 
   const bulk = async (patch: Parameters<typeof bulkUpdateLeads>[1], label: string) => {
     const ids = [...selected];
@@ -170,28 +163,25 @@ export function LeadsView({ leads: initialLeads, members, me, role, initial }: {
   };
 
   const openIdx = filtered.findIndex((l) => l.id === ls.openId);
-  const urgentStripe = (l: Lead) => (l.priority === "urgent" || l.type === "complaint" ? "[&>td:first-child]:shadow-[inset_2px_0_0_var(--danger)]" : undefined);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={t("title")} meta={<span className="tabular-nums">{filtered.length}</span>}>
-        {canEdit && <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setCreateOpen(true)}>{tc("create")}</Button>}
-      </PageHeader>
-      <SplitView storageKey="leads" onClose={() => ls.setOpenId(undefined)}
+      <PageHeader title={t("title")} meta={filtered.length} action={canEdit && <Button variant="primary" icon={<Plus />} onClick={() => setCreateOpen(true)}>{t("createTitle")}</Button>} />
+      <SplitView storageKey="leads" defaultWidth={34} onClose={() => ls.setOpenId(undefined)}
         list={
           <div className="relative flex min-h-0 flex-1 flex-col">
             <FilterBar defs={defs} values={ls.filters} onChange={ls.changeFilters} search={ls.search} onSearch={ls.setSearch} searchPlaceholder={t("searchPlaceholder")}
-              views={ls.views.map((v) => ({ ...v, count: v.id === "new" ? leads.filter((l) => l.status === "new" && !l.assigneeId).length : v.id === "overdue" ? leads.filter((l) => sla(l)?.overdue).length : undefined }))}
-              activeView={ls.view} onView={ls.applyView} density={mode === "table" ? ls.density : undefined} onDensity={ls.setDensity} onSaveView={ls.saveView}
+              views={ls.views.map((v) => ({ ...v, alert: v.id === "overdue", count: v.id === "new" ? leads.filter((l) => l.status === "new" && !l.assigneeId).length : v.id === "overdue" ? leads.filter((l) => sla(l)?.kind === "late").length : undefined }))}
+              activeView={ls.view} onView={ls.applyView} onSaveView={ls.saveView}
               right={<>
-                <Button size="sm" variant="ghost" onClick={exportCsv}>{tc("export")}</Button>
-                <Segmented label="Вид" value={mode} onChange={changeMode} items={[{ value: "table", label: t("table"), icon: <Table2 /> }, { value: "kanban", label: t("kanban"), icon: <KanbanSquare /> }]} />
+                <Tooltip content={tc("export")}><button type="button" onClick={exportCsv} aria-label={tc("export")} className={buttonClass({ variant: "ghost", size: "icon-sm", className: "max-md:hidden" })}><Download aria-hidden /></button></Tooltip>
+                <Segmented label={t("view")} value={mode} onChange={changeMode} items={[{ value: "kanban", label: "", title: t("kanban"), icon: <Columns3 /> }, { value: "table", label: "", title: t("table"), icon: <Rows3 /> }]} />
               </>}
-              labels={{ addFilter: tc("addFilter"), clear: tc("clearFilters"), density: tc("density"), any: tc("any"), saveView: tc("saveView") }} />
+              labels={{ addFilter: tc("addFilter"), clear: tc("clearFilters"), any: tc("any"), saveView: tc("saveView") }} />
             {mode === "table" ? (
               <DataTable data={filtered} columns={columns} getRowId={(l) => l.id} activeId={ls.openId} onOpen={(l) => ls.setOpenId(l.id)}
-                selectable={canEdit} selected={selected} onSelectedChange={setSelected} density={ls.density} storageKey="leads:table" highlightIds={fresh}
-                rowClassName={urgentStripe} columnsLabel={tc("columns")} empty={<EmptyState title={leads.length ? t("emptyFiltered") : t("empty")} />} />
+                selectable={canEdit} selected={selected} onSelectedChange={setSelected} density={ls.density} onDensity={ls.setDensity} densityLabels={densityLabels(tc)} storageKey="leads:table" highlightIds={fresh}
+                columnsLabel={tc("columns")} empty={<EmptyState title={leads.length ? t("emptyFiltered") : t("empty")} />} />
             ) : (
               <Kanban leads={filtered} activeId={ls.openId} onOpen={(l) => ls.setOpenId(l.id)} nameOf={nameOf} sla={sla} fresh={fresh} me={me} canEdit={canEdit}
                 onAssign={async (l, uid) => { await assign(l, uid); if (l.status === "new") { patchLocal(l.id, { status: "in_progress" }); void updateLead(l.id, { status: "in_progress" }); } toast(t("assigned")); }}
@@ -204,25 +194,25 @@ export function LeadsView({ leads: initialLeads, members, me, role, initial }: {
                   else toast(t("statusChanged", { status: te(`leadStatus.${status}`) }), { undo: () => { patchLocal(l.id, { status: prev }); void updateLead(l.id, { status: prev }); } });
                 }} />
             )}
-            {canEdit && <BulkBar count={selected.size} label={tc("selected", { count: selected.size })} onClear={() => setSelected(new Set())} clearLabel={tc("clearSelection")}>
+            {canEdit && mode === "table" && <BulkBar count={selected.size} label={tc("selected", { count: selected.size })} onClear={() => setSelected(new Set())} clearLabel={tc("clearSelection")}>
               <Menu>
-                <MenuTrigger className="h-7 rounded-full px-2.5 text-xs hover:bg-hover">{t("bulkAssign")}</MenuTrigger>
+                <MenuTrigger className={buttonClass({ variant: "ghost", size: "sm" })}>{t("bulkAssign")}</MenuTrigger>
                 <MenuContent>{members.map((m) => <MenuItem key={m.userId} onSelect={() => bulk({ assigneeId: m.userId }, m.name)}>{m.name}</MenuItem>)}</MenuContent>
               </Menu>
               <Menu>
-                <MenuTrigger className="h-7 rounded-full px-2.5 text-xs hover:bg-hover">{t("bulkStatus")}</MenuTrigger>
+                <MenuTrigger className={buttonClass({ variant: "ghost", size: "sm" })}>{t("bulkStatus")}</MenuTrigger>
                 <MenuContent>{STATUSES.filter((s) => s !== "lost").map((s) => <MenuItem key={s} onSelect={() => bulk({ status: s }, te(`leadStatus.${s}`))}>{te(`leadStatus.${s}`)}</MenuItem>)}</MenuContent>
               </Menu>
               <Menu>
-                <MenuTrigger className="h-7 rounded-full px-2.5 text-xs hover:bg-hover">{t("bulkTag")}</MenuTrigger>
+                <MenuTrigger className={buttonClass({ variant: "ghost", size: "sm" })}>{t("bulkTag")}</MenuTrigger>
                 <MenuContent>{(["complaint", "urgent", "missed", "vip"] as const).map((s) => <MenuItem key={s} onSelect={() => bulk({ tags: [s] }, te(`leadTag.${s}`))}>{te(`leadTag.${s}`)}</MenuItem>)}</MenuContent>
               </Menu>
-              <button onClick={exportCsv} className="h-7 rounded-full px-2.5 text-xs hover:bg-hover">{tc("export")}</button>
+              <button onClick={exportCsv} className={buttonClass({ variant: "ghost", size: "sm" })}>{tc("export")}</button>
             </BulkBar>}
           </div>
         }
         detail={ls.openId ? (
-          <LeadCard key={ls.openId} id={ls.openId} members={members} me={me} canEdit={canEdit} onClose={() => ls.setOpenId(undefined)}
+          <LeadCard key={ls.openId} id={ls.openId} members={members} me={me} canEdit={canEdit} canBook={canBook} onClose={() => ls.setOpenId(undefined)}
             onNav={(d) => { const n = filtered[openIdx + d]; if (n) ls.setOpenId(n.id); }}
             onChanged={(l) => patchLocal(l.id, l)} />
         ) : undefined}
@@ -239,40 +229,37 @@ function Kanban({ leads, activeId, onOpen, onMove, nameOf, sla, fresh, me, canEd
   const te = useTranslations("enums");
   const t = useTranslations("leads");
   const NEXT: Partial<Record<LeadStatus, LeadStatus>> = { new: "in_progress", in_progress: "won", waiting: "won" };
-  const columns: KanbanColumn<LeadStatus>[] = [
-    { key: "new", label: te("leadStatus.new"), tone: STATUS_TONE.new, hint: t("hints.new") },
-    { key: "in_progress", label: te("leadStatus.in_progress"), tone: STATUS_TONE.in_progress, hint: t("hints.in_progress") },
-    { key: "waiting", label: te("leadStatus.waiting"), tone: STATUS_TONE.waiting, hint: t("hints.waiting") },
-    { key: "won", label: te("leadStatus.won"), tone: STATUS_TONE.won, collapsed: true },
-    { key: "lost", label: te("leadStatus.lost"), tone: STATUS_TONE.lost, collapsed: true, hint: t("hints.lost") },
-  ];
-  // Внутри колонки: просроченные и срочные — сверху
-  const sorted = [...leads].sort((a, b) => {
-    const ua = Number(a.priority === "urgent" || a.type === "complaint") + Number(!!sla(a)?.overdue);
-    const ub = Number(b.priority === "urgent" || b.type === "complaint") + Number(!!sla(b)?.overdue);
-    return ub - ua || b.createdAt.localeCompare(a.createdAt);
-  });
+  const columns: KanbanColumn<LeadStatus>[] = STATUSES.map((s) => ({
+    key: s, label: te(`leadStatus.${s}`), ...STATUS_LOOK[s], collapsed: s === "won" || s === "lost", hint: s === "won" ? undefined : t(`hints.${s}`),
+  }));
+  const hot = (l: Lead) => l.priority === "urgent" || l.type === "complaint";
+  // Внутри колонки сверху те, кто ждёт дольше срока, и среди них — срочные; дальше свежие
+  const sorted = leads.map((l) => ({ l, late: sla(l)?.kind === "late" }))
+    .sort((a, b) => Number(b.late) - Number(a.late) || Number(hot(b.l)) - Number(hot(a.l)) || b.l.createdAt.localeCompare(a.l.createdAt)).map((x) => x.l);
   return (
     <KanbanBoard columns={columns} items={sorted} getId={(l) => l.id} getColumn={(l) => l.status} onMove={onMove} onOpen={onOpen} activeId={activeId}
-      storageKey="leads:kanban" highlightIds={fresh} isUrgent={(l) => l.priority === "urgent" || l.type === "complaint"}
+      storageKey="leads:kanban" highlightIds={fresh} labels={useBoardLabels()}
       renderCard={(l) => {
         const st = sla(l);
         const next = NEXT[l.status];
+        const open = l.status !== "won" && l.status !== "lost";
         return (
           <>
-            <div className="flex items-center gap-1.5 text-[11px] text-fg-faint"><span className="tabular-nums">#{l.number}</span>·<span>{te(`leadType.${l.type}`)}</span>
-              {st && <span className={cn("ml-auto tabular-nums", st.overdue ? "font-medium text-danger" : "")}>{st.overdue ? `−${st.label}` : st.label}</span>}
+            <div className="flex min-h-[18px] items-center justify-between gap-2 text-xs leading-[18px]">
+              <span className={cn("truncate", hot(l) ? "font-semibold text-danger" : l.tags.includes("vip") ? "font-semibold text-fg" : "text-fg-muted")}>
+                {te(`leadType.${l.type}`)}{l.priority === "urgent" && l.type !== "complaint" && ` · ${t("priority.urgent")}`}{l.tags.includes("vip") && ` · ${te("leadTag.vip")}`}
+              </span>
+              {st && <SlaMark sla={st} />}
             </div>
-            <p className="mt-0.5 line-clamp-2 text-[13px] leading-[18px]">{l.title}</p>
-            <div className="mt-1 flex items-center gap-1.5 text-xs text-fg-muted">
-              <span className="min-w-0 flex-1 truncate">{l.contactName ?? formatPhone(l.contactPhone)}</span>
-              {l.assigneeId ? <Avatar name={nameOf(l.assigneeId)} /> : <span className="text-[11px] text-warning">{t("unassigned")}</span>}
-            </div>
-            {/* Быстрые действия без открытия карточки */}
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {canEdit && !l.assigneeId && l.status !== "won" && l.status !== "lost" && <CardAction primary onClick={() => onAssign(l, me)}><Hand />{t("take")}</CardAction>}
-              {l.contactPhone && l.status !== "won" && l.status !== "lost" && <CardAction onClick={() => { window.location.href = `tel:${l.contactPhone}`; }}><Phone />{t("callback")}</CardAction>}
-              {next && l.assigneeId && <CardAction onClick={() => onMove(l, next)}>{next === "won" ? <Check /> : <ArrowRight />}{te(`leadStatus.${next}`)}</CardAction>}
+            <p className="line-clamp-3 text-sm font-semibold leading-[19px] tracking-[-0.01em] text-pretty">{l.title}</p>
+            <div className="flex min-h-7 items-center gap-1 text-[13px]">
+              <span className="mr-auto min-w-0 truncate text-fg-muted">{l.contactName || formatPhone(l.contactPhone)}</span>
+              {/* Быстрые действия без открытия карточки: видны при наведении и с клавиатуры */}
+              {open && l.contactPhone && <CardAction quiet title={t("callback")} onClick={() => { window.location.href = `tel:${l.contactPhone}`; }}><Phone /></CardAction>}
+              {open && next && l.assigneeId && <CardAction quiet title={te(`leadStatus.${next}`)} onClick={() => onMove(l, next)}>{next === "won" ? <Check /> : <ArrowRight />}</CardAction>}
+              {l.assigneeId ? <Avatar name={nameOf(l.assigneeId)} me={l.assigneeId === me} />
+                : canEdit && open ? <CardAction onClick={() => onAssign(l, me)}>{t("take")}</CardAction>
+                : <span className="shrink-0 text-xs text-fg-muted">{t("unassigned")}</span>}
             </div>
           </>
         );

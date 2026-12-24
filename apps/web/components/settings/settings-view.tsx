@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Copy, KeyRound, ShieldCheck, Trash2, Download, Lock } from "lucide-react";
-import { Button, ConfirmDialog, Field, Input, PageHeader, Pill, Select, cn, toast } from "@all/ui";
+import { Button, Checkbox, ConfirmDialog, Field, Input, PageHeader, Pill, Select, cn, toast } from "@all/ui";
 import type { AuditEntry, Branch, Company, Member } from "@all/types";
 import type { ApiKey, NotificationPref, PhoneNumber } from "@/lib/data/types";
 import { createApiKey, createNumber, deleteNumber, updateNumber, eraseByPhone, requestExport, revokeApiKey, setLocale, setNotificationPref, updateCompany } from "@/lib/actions";
@@ -25,16 +25,16 @@ export function SettingsView(p: Props) {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")} />
       <div className="flex min-h-0 flex-1 max-md:flex-col">
-        <nav aria-label={t("title")} className="flex shrink-0 gap-0.5 border-line p-2 md:w-52 md:flex-col md:border-r max-md:overflow-x-auto max-md:border-b">
+        <nav aria-label={t("title")} className="flex shrink-0 gap-0.5 border-line p-2.5 md:w-52 md:flex-col md:border-r max-md:overflow-x-auto max-md:border-b max-md:[scrollbar-width:none]">
           {TABS.map((x) => (
             <Link key={x} href={`/app/settings/${x}`} aria-current={p.tab === x ? "page" : undefined}
-              className={cn("flex h-8 shrink-0 items-center rounded-[8px] px-2.5 text-[13px]", p.tab === x ? "bg-active text-fg" : "text-fg-muted hover:bg-hover hover:text-fg")}>
+              className={cn("flex h-[34px] shrink-0 items-center rounded-[var(--radius-ui)] px-3 text-[13px]", p.tab === x ? "bg-active font-semibold text-fg" : "font-medium text-fg-secondary hover:bg-hover hover:text-fg")}>
               {t(`tabs.${x}`)}
             </Link>
           ))}
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="max-w-[960px] px-4 py-4 xl:px-6">
+          <div className="max-w-[960px] px-4 py-5 xl:px-6">
             {p.tab === "company" && <CompanyTab {...p} />}
             {p.tab === "branches" && <BranchesTab branches={p.branches} />}
             {p.tab === "notifications" && <NotificationsTab members={p.isOwner ? p.members.filter((m) => !m.disabledAt) : [p.me]} prefs={p.prefs} />}
@@ -50,8 +50,8 @@ export function SettingsView(p: Props) {
   );
 }
 
-const H = ({ children }: { children: React.ReactNode }) => <h2 className="mb-3 font-display text-[15px] font-medium tracking-[-0.01em]">{children}</h2>;
-function Locked({ text }: { text: string }) { return <p className="flex items-center gap-2 rounded-[10px] border border-line p-4 text-[13px] text-fg-muted"><Lock className="size-4" />{text}</p>; }
+const H = ({ children }: { children: React.ReactNode }) => <h2 className="mb-3 font-display text-[17px] font-bold leading-6 tracking-[-0.03em]">{children}</h2>;
+function Locked({ text }: { text: string }) { return <p className="flex items-center gap-2.5 rounded-[var(--radius-card)] bg-subtle px-4 py-3.5 text-[13px] text-fg-secondary"><Lock className="size-4" />{text}</p>; }
 
 function CompanyTab({ company, me, locale }: Props) {
   const t = useTranslations("settings");
@@ -80,16 +80,16 @@ function BranchesTab({ branches }: { branches: Branch[] }) {
     <>
       <H>{t("tabs.branches")}</H>
       <table className="w-full text-[13px]">
-        <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-normal [&>th]:text-fg-muted"><th>{t("branchName")}</th><th>{t("address")}</th><th>{t("hours")}</th></tr></thead>
+        <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>{t("branchName")}</th><th>{t("address")}</th><th>{t("hours")}</th></tr></thead>
         <tbody>{branches.map((b) => (
           <tr key={b.id} className="[&>td]:border-b [&>td]:border-line [&>td]:px-2 [&>td]:py-2 align-top">
-            <td className="font-medium">{b.name}</td>
+            <td className="text-sm font-semibold">{b.name}</td>
             <td><span className="block">{b.address}</span><span className="text-xs text-fg-muted">{b.landmarks}</span></td>
             <td className="text-xs text-fg-secondary">{(Object.entries(b.hours) as [keyof typeof b.hours, [string, string][]][]).map(([d, r]) => <span key={d} className="mr-2 inline-block">{te(d)} {r.length ? `${r[0]![0]}–${r[0]![1]}` : "—"}</span>)}</td>
           </tr>
         ))}</tbody>
       </table>
-      <p className="mt-2 text-xs text-fg-faint">График и адрес редактируются в анкете (блок 2) — так AI всегда отвечает по актуальным данным. <Link href="/app/knowledge?block=2" className="underline">Открыть</Link></p>
+      <p className="mt-3 text-[13px] text-pretty text-fg-muted">График и адрес редактируются в анкете (блок 2) — так AI всегда отвечает по актуальным данным. <Link href="/app/knowledge?block=2" className="font-semibold text-link hover:underline">Открыть</Link></p>
     </>
   );
 }
@@ -112,18 +112,18 @@ function NotificationsTab({ members, prefs }: { members: Member[]; prefs: Record
         {members.length > 1 && <Select className="ml-auto w-60" value={who} onChange={(e) => setWho(e.target.value)} aria-label={t("member")}>{members.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}</Select>}
       </div>
       <table className="w-full text-[13px]">
-        <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-xs [&>th]:font-normal [&>th]:text-fg-muted"><th className="text-left" />{CHANNELS.map((c) => <th key={c} className="w-24 text-center">{t(`channels.${c}`)}</th>)}</tr></thead>
+        <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th className="text-left" />{CHANNELS.map((c) => <th key={c} className="w-24 text-center">{t(`channels.${c}`)}</th>)}</tr></thead>
         <tbody>{EVENTS.map((ev) => {
           const p = list.find((x) => x.kind === ev);
           return (
-            <tr key={ev} className="[&>td]:h-9 [&>td]:border-b [&>td]:border-line [&>td]:px-2">
+            <tr key={ev} className="[&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-2">
               <td>{t(`events.${ev}`)}</td>
-              {CHANNELS.map((c) => <td key={c} className="text-center"><input type="checkbox" aria-label={`${t(`events.${ev}`)} — ${t(`channels.${c}`)}`} checked={!!p?.channels.includes(c)} disabled={c === "push"} onChange={(e) => toggle(ev, c, e.target.checked)} className="size-3.5 accent-[var(--text)]" /></td>)}
+              {CHANNELS.map((c) => <td key={c} className="text-center"><Checkbox aria-label={`${t(`events.${ev}`)} — ${t(`channels.${c}`)}`} checked={!!p?.channels.includes(c)} disabled={c === "push"} onChange={(e) => toggle(ev, c, e.target.checked)} className="align-middle" /></td>)}
             </tr>
           );
         })}</tbody>
       </table>
-      <p className="mt-2 text-xs text-fg-faint">Жалобы и срочные заявки повторяются через 15 минут, если никто не взял.</p>
+      <p className="mt-3 text-[13px] text-pretty text-fg-muted">Жалобы и срочные заявки повторяются через 15 минут, если никто не взял.</p>
     </>
   );
 }
@@ -159,27 +159,27 @@ function NumbersTab({ numbers, branches, canManage }: { numbers: PhoneNumber[]; 
   return (
     <>
       <H>{t("tabs.numbers")}</H>
-      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
-      {canManage && <form className="mb-5 grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void submit(editing ?? undefined); }}>
+      {error && <p role="alert" className="mb-3 rounded-[var(--radius-ui)] bg-danger-bg px-3 py-2 text-[13px] text-danger">{error}</p>}
+      {canManage && <form className="mb-4 grid gap-3 rounded-[var(--radius-panel)] border border-line p-4 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void submit(editing ?? undefined); }}>
         <Field label="Номер (международный формат)"><Input aria-label="Номер (международный формат)" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996555123456" required /></Field>
         <Field label="Оператор"><Input aria-label="Оператор" value={operator} onChange={(e) => setOperator(e.target.value)} placeholder="Название оператора" /></Field>
         <Field label="Филиал"><Select aria-label="Филиал" value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">Без филиала</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
         <div className="flex items-end gap-2"><Button variant="primary" disabled={busy}>{busy ? "Сохранение…" : editing ? "Сохранить" : "Добавить номер"}</Button>{editing && <Button type="button" onClick={() => { setEditing(null); setPhone(""); setOperator(""); setBranchId(""); }}>Отмена</Button>}</div>
       </form>}
-      <div className="mb-5 overflow-x-auto rounded-[10px] border border-line">
-        <table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="border-b border-line text-fg-muted"><th className="p-3">Номер</th><th className="p-3">Оператор / филиал</th><th className="p-3">Состояние и переадресация</th><th className="p-3">Действия</th></tr></thead><tbody>
+      <div className="mb-4 overflow-x-auto rounded-[var(--radius-panel)] border border-line">
+        <table className="w-full min-w-[720px] text-left text-[13px]"><thead><tr className="border-b border-line text-xs text-fg-muted [&>th]:h-9 [&>th]:px-4 [&>th]:font-medium [&>th]:whitespace-nowrap"><th>Номер</th><th>Оператор / филиал</th><th>Состояние и переадресация</th><th>Действия</th></tr></thead><tbody>
           {numbers.length === 0 && <tr><td colSpan={4} className="p-4 text-fg-muted">Номеров пока нет. Добавьте номер, чтобы начать настройку линии.</td></tr>}
           {numbers.map((n) => {
             const missing = [!n.operator && "оператор", !n.forwardingDestination && "номер назначения", !n.trunkConfigured && "SIP-линия", !n.forwardingCommand && "подтверждённая команда оператора"].filter(Boolean);
-            return <tr key={n.id} className="border-b border-line last:border-b-0 align-top"><td className="p-3 tabular-nums">{formatPhone(n.e164)}</td>
-              <td className="p-3">{n.operator || "Не указан"}<br /><span className="text-fg-muted">{branches.find((b) => b.id === n.branchId)?.name || "Без филиала"}</span></td>
-              <td className="p-3"><Pill tone={n.connectionStatus === "verified" ? "success" : "neutral"}>{n.connectionStatus === "verified" ? "Подключение проверено" : n.connectionStatus === "pending" ? "Настройка ожидается" : "Номер добавлен"}</Pill>
-                <p className="mt-2 text-xs text-fg-muted">{missing.length ? `Для переадресации нужны: ${missing.join(", ")}.` : `Номер назначения: ${n.forwardingDestination}. Команда: ${n.forwardingCommand}. Введите её на вашем телефоне и проверьте входящий звонок.`}</p>
-              </td><td className="p-3">{canManage && <div className="flex gap-2"><Button type="button" size="sm" onClick={() => { setEditing(n.id); setPhone(n.e164); setOperator(n.operator ?? ""); setBranchId(n.branchId ?? ""); setError(""); }}>Изменить</Button><Button type="button" size="sm" disabled={busy} onClick={() => void remove(n.id)}>Удалить</Button></div>}</td></tr>;
+            return <tr key={n.id} className="border-b border-line last:border-b-0 align-top"><td className="whitespace-nowrap px-4 py-3 font-mono font-medium">{formatPhone(n.e164)}</td>
+              <td className="px-4 py-3">{n.operator || "Не указан"}<br /><span className="text-fg-muted">{branches.find((b) => b.id === n.branchId)?.name || "Без филиала"}</span></td>
+              <td className="px-4 py-3"><Pill tone={n.connectionStatus === "verified" ? "success" : "neutral"}>{n.connectionStatus === "verified" ? "Подключение проверено" : n.connectionStatus === "pending" ? "Настройка ожидается" : "Номер добавлен"}</Pill>
+                <p className="mt-1.5 text-xs text-pretty text-fg-muted">{missing.length ? `Для переадресации нужны: ${missing.join(", ")}.` : `Номер назначения: ${n.forwardingDestination}. Команда: ${n.forwardingCommand}. Введите её на вашем телефоне и проверьте входящий звонок.`}</p>
+              </td><td className="px-4 py-3">{canManage && <div className="flex gap-2"><Button type="button" size="sm" onClick={() => { setEditing(n.id); setPhone(n.e164); setOperator(n.operator ?? ""); setBranchId(n.branchId ?? ""); setError(""); }}>Изменить</Button><Button type="button" size="sm" disabled={busy} onClick={() => void remove(n.id)}>Удалить</Button></div>}</td></tr>;
           })}
         </tbody></table>
       </div>
-      <p className="text-sm text-fg-muted">Добавление номера не подключает телефонию. Администратор телефонии должен выдать номер назначения, настроить SIP/Asterisk и подтвердить формат команды у оператора. После настройки проверьте входящий звонок.</p>
+      <p className="text-[13px] text-pretty text-fg-muted">Добавление номера не подключает телефонию. Администратор телефонии должен выдать номер назначения, настроить SIP/Asterisk и подтвердить формат команды у оператора. После настройки проверьте входящий звонок.</p>
     </>
   );
 }
@@ -198,16 +198,16 @@ function ApiTab({ keys, canManage }: { keys: ApiKey[]; canManage: boolean }) {
         <Button variant="primary" icon={<KeyRound />} disabled={!canManage || name.length < 2}>{t("apiCreate")}</Button>
       </form>
       {shown && (
-        <div className="mb-4 rounded-[10px] border border-warning/40 bg-warning-bg p-3">
-          <p className="mb-1.5 text-xs text-warning">{t("apiShownOnce")}</p>
+        <div className="mb-4 rounded-[var(--radius-card)] bg-warning-bg p-3.5">
+          <p className="mb-1.5 text-[13px] text-warning">{t("apiShownOnce")}</p>
           <div className="flex gap-1.5"><Input readOnly value={shown} className="font-mono" /><Button size="icon" aria-label={tc("copy")} onClick={() => { void navigator.clipboard.writeText(shown); toast(tc("copied")); }}><Copy /></Button></div>
         </div>
       )}
-      <ul className="rounded-[10px] border border-line">
-        {keys.length === 0 && <li className="px-3 py-4 text-center text-xs text-fg-muted">Ключей пока нет</li>}
+      <ul className="rounded-[var(--radius-panel)] border border-line">
+        {keys.length === 0 && <li className="px-4 py-5 text-center text-[13px] text-fg-muted">Ключей пока нет</li>}
         {keys.map((k) => (
-          <li key={k.id} className="flex items-center gap-3 border-b border-line px-3 py-2 text-[13px] last:border-b-0">
-            <span className="flex-1">{k.name}</span><span className="font-mono text-xs text-fg-muted">{k.prefix}…</span><span className="text-xs text-fg-faint">{k.scopes.join(", ")}</span>
+          <li key={k.id} className="flex min-h-11 items-center gap-3 border-b border-line px-4 py-2 text-[13px] last:border-b-0">
+            <span className="flex-1 font-medium">{k.name}</span><span className="font-mono text-xs text-fg-muted">{k.prefix}…</span><span className="text-xs text-fg-muted">{k.scopes.join(", ")}</span>
             {k.revokedAt ? <Pill tone="neutral">{t("apiRevoked")}</Pill> : <Button size="sm" variant="ghost" disabled={!canManage} onClick={async () => { await revokeApiKey(k.id); router.refresh(); }}>{t("apiRevoke")}</Button>}
           </li>
         ))}
@@ -223,13 +223,13 @@ function DataTab({ canManage }: { canManage: boolean }) {
   const [confirm, setConfirm] = React.useState(false);
   if (!canManage) return <Locked text={tc("noAccessHint")} />;
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-7">
       <section><H>{t("export")}</H><Button icon={<Download />} onClick={async () => { const r = await requestExport(); if (r.ok) { if (r.data?.url) window.location.assign(r.data.url); else toast(t("exportQueued")); } else toast.error(r.error); }}>{t("export")}</Button></section>
       <section>
         <H>{t("eraseByPhone")}</H>
         <div className="flex gap-2"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("erasePh")} className="w-64" /><Button variant="danger" icon={<Trash2 />} disabled={phone.length < 6} onClick={() => setConfirm(true)}>{t("erase")}</Button></div>
       </section>
-      <section><H>{t("deleteCompany")}</H><p className="text-xs text-fg-muted">{t("deleteCompanyHint")}</p></section>
+      <section><H>{t("deleteCompany")}</H><p className="text-[13px] text-pretty text-fg-muted">{t("deleteCompanyHint")}</p></section>
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger title={t("eraseByPhone")} description="Аудио, расшифровки и сообщения будут удалены безвозвратно." confirmLabel={t("erase")} cancelLabel={tc("cancel")}
         onConfirm={async () => { const r = await eraseByPhone(phone); if (r.ok) { toast(t("erasedOk")); setPhone(""); } else toast.error(r.error); }} />
     </div>
@@ -241,18 +241,18 @@ function SecurityTab({ audit, isOwner, sessions }: { audit: AuditEntry[]; isOwne
   const [q, setQ] = React.useState("");
   const rows = audit.filter((a) => !q || `${a.actorName} ${a.action} ${a.entity} ${a.detail ?? ""}`.toLowerCase().includes(q.toLowerCase()));
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><div><p className="text-[13px]">{t("twofa")}</p><p className="text-xs text-fg-muted">{sessions && !isOwner ? t("twofaOptional") : t("twofaOn")}</p></div></section>
+    <div className="flex flex-col gap-7">
+      <section className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><div><p className="text-sm font-semibold">{t("twofa")}</p><p className="text-[13px] text-fg-muted">{sessions && !isOwner ? t("twofaOptional") : t("twofaOn")}</p></div></section>
       <section>
         <H>{t("sessions")}</H>
-        {sessions ? <SessionList sessions={sessions} /> : <p className="text-xs text-fg-muted">{t("sessionListUnavailable")}</p>}
+        {sessions ? <SessionList sessions={sessions} /> : <p className="text-[13px] text-fg-muted">{t("sessionListUnavailable")}</p>}
       </section>
       {isOwner && (
         <section>
           <div className="mb-3 flex items-center gap-3"><H>{t("audit")}</H><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Фильтр" className="mb-3 ml-auto w-56" /></div>
           <table className="w-full text-[13px]">
-            <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-normal [&>th]:text-fg-muted"><th>{t("auditCols.time")}</th><th>{t("auditCols.actor")}</th><th>{t("auditCols.action")}</th><th>{t("auditCols.entity")}</th><th>{t("auditCols.detail")}</th></tr></thead>
-            <tbody>{rows.map((a) => <tr key={a.id} className="[&>td]:h-9 [&>td]:border-b [&>td]:border-line [&>td]:px-2"><td className="whitespace-nowrap text-fg-muted">{formatDateTime(a.createdAt)}</td><td>{a.actorName}</td><td className="font-mono text-xs">{a.action}</td><td>{a.entity}</td><td className="text-fg-secondary">{a.detail}</td></tr>)}</tbody>
+            <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>{t("auditCols.time")}</th><th>{t("auditCols.actor")}</th><th>{t("auditCols.action")}</th><th>{t("auditCols.entity")}</th><th>{t("auditCols.detail")}</th></tr></thead>
+            <tbody>{rows.map((a) => <tr key={a.id} className="[&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-2"><td className="whitespace-nowrap text-fg-muted">{formatDateTime(a.createdAt)}</td><td>{a.actorName}</td><td className="font-mono text-xs">{a.action}</td><td>{a.entity}</td><td className="text-fg-secondary">{a.detail}</td></tr>)}</tbody>
           </table>
         </section>
       )}

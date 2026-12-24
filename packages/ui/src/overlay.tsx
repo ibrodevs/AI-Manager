@@ -3,6 +3,9 @@ import * as React from "react";
 import { Dialog, DropdownMenu, Popover as RPopover, Tabs as RTabs } from "radix-ui";
 import { X } from "lucide-react";
 import { cn } from "./cn";
+import { buttonClass } from "./button";
+
+const scrim = "fixed inset-0 z-50 bg-[rgba(9,12,29,0.4)]";
 
 /** Боковая панель 480–640px для создания и редактирования; футер закреплён */
 export function Sheet({
@@ -11,22 +14,22 @@ export function Sheet({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 data-[state=open]:animate-in" />
+        <Dialog.Overlay className={cn(scrim, "data-[state=open]:animate-in")} />
         <Dialog.Content
-          className="fixed inset-y-0 right-0 z-50 flex max-w-full flex-col border-l border-line bg-elevated shadow-[var(--shadow-pop)] focus:outline-none"
+          className="fixed inset-y-0 right-0 z-50 flex max-w-full flex-col bg-elevated shadow-[var(--shadow-pop)] focus:outline-none"
           style={{ width }}
         >
-          <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+          <div className="flex min-h-[60px] shrink-0 items-center justify-between gap-2 border-b border-line px-5 py-2.5">
             <div className="min-w-0">
-              <Dialog.Title className="truncate text-sm font-medium text-fg">{title}</Dialog.Title>
+              <Dialog.Title className="truncate font-display text-lg font-bold leading-6 tracking-[-0.03em] text-fg">{title}</Dialog.Title>
               {description ? <Dialog.Description className="truncate text-xs text-fg-muted">{description}</Dialog.Description> : <Dialog.Description className="sr-only">{String(title)}</Dialog.Description>}
             </div>
-            <Dialog.Close className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg" aria-label="Закрыть">
+            <Dialog.Close className="-mr-1.5 inline-flex size-[30px] shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg" aria-label="Закрыть">
               <X className="size-4" />
             </Dialog.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">{children}</div>
-          {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-2.5">{footer}</div>}
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -40,16 +43,16 @@ export function ConfirmDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[420px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-panel)] border border-line bg-elevated p-4 shadow-[var(--shadow-pop)]">
-          <Dialog.Title className="text-sm font-medium text-fg">{title}</Dialog.Title>
-          {description && <Dialog.Description className="mt-1 text-[13px] text-fg-muted">{description}</Dialog.Description>}
+        <Dialog.Overlay className={scrim} />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-panel)] bg-elevated p-5 shadow-[var(--shadow-pop)] focus:outline-none">
+          <Dialog.Title className="font-display text-lg font-bold leading-6 tracking-[-0.03em] text-balance text-fg">{title}</Dialog.Title>
+          {description && <Dialog.Description className="mt-2 text-[13px] text-pretty text-fg-secondary">{description}</Dialog.Description>}
           {children && <div className="mt-3">{children}</div>}
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close className="h-8 rounded-full border border-line-strong px-3 text-[13px] hover:bg-hover">{cancelLabel}</Dialog.Close>
-            <button
+          <div className="mt-5 flex justify-end gap-2">
+            <Dialog.Close className={buttonClass()}>{cancelLabel}</Dialog.Close>
+            <button type="button"
               onClick={() => { onConfirm(); onOpenChange(false); }}
-              className={cn("h-8 rounded-full px-3 text-[13px] font-medium", danger ? "bg-danger text-white" : "bg-accent text-accent-fg")}
+              className={buttonClass({ variant: "primary", className: danger ? "bg-danger-solid text-danger-solid-fg hover:bg-danger-solid hover:brightness-90" : undefined })}
             >{confirmLabel}</button>
           </div>
         </Dialog.Content>
@@ -63,20 +66,20 @@ export const MenuTrigger = DropdownMenu.Trigger;
 export function MenuContent({ children, align = "end" }: { children: React.ReactNode; align?: "start" | "end" | "center" }) {
   return (
     <DropdownMenu.Portal>
-      <DropdownMenu.Content align={align} sideOffset={4} className="z-50 min-w-44 rounded-[var(--radius-ui)] bg-elevated p-1 shadow-[var(--shadow-pop)]">
+      <DropdownMenu.Content align={align} sideOffset={6} collisionPadding={8} className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto rounded-[var(--radius-card)] bg-elevated p-1 shadow-[var(--shadow-pop)]">
         {children}
       </DropdownMenu.Content>
     </DropdownMenu.Portal>
   );
 }
-export function MenuItem({ children, onSelect, danger, icon, shortcut }: { children: React.ReactNode; onSelect?: () => void; danger?: boolean; icon?: React.ReactNode; shortcut?: string }) {
+export function MenuItem({ children, onSelect, danger, icon, shortcut, className }: { children: React.ReactNode; onSelect?: () => void; danger?: boolean; icon?: React.ReactNode; shortcut?: string; className?: string }) {
   return (
     <DropdownMenu.Item
       onSelect={onSelect}
-      className={cn("flex h-7 cursor-pointer select-none items-center gap-2 rounded-md px-2 text-[13px] outline-none data-[highlighted]:bg-hover [&_svg]:size-3.5",
-        danger ? "text-danger" : "text-fg")}
+      className={cn("flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-[8px] px-2.5 text-[13px] outline-none data-[highlighted]:bg-hover [&_svg]:size-4 [&_svg]:text-fg-muted",
+        danger ? "text-danger [&_svg]:text-danger" : "text-fg", className)}
     >
-      {icon}<span className="flex-1">{children}</span>{shortcut && <span className="text-xs text-fg-faint">{shortcut}</span>}
+      {icon}<span className="flex-1">{children}</span>{shortcut && <span className="font-mono text-xs text-fg-muted">{shortcut}</span>}
     </DropdownMenu.Item>
   );
 }
@@ -84,7 +87,7 @@ export function MenuSeparator() {
   return <DropdownMenu.Separator className="my-1 h-px bg-line" />;
 }
 export function MenuLabel({ children }: { children: React.ReactNode }) {
-  return <DropdownMenu.Label className="px-2 py-1 text-xs text-fg-faint">{children}</DropdownMenu.Label>;
+  return <DropdownMenu.Label className="px-2.5 pb-1 pt-1.5 text-xs text-fg-muted">{children}</DropdownMenu.Label>;
 }
 
 export const Popover = RPopover.Root;
@@ -92,22 +95,26 @@ export const PopoverTrigger = RPopover.Trigger;
 export function PopoverContent({ children, className, align = "start" }: { children: React.ReactNode; className?: string; align?: "start" | "end" | "center" }) {
   return (
     <RPopover.Portal>
-      <RPopover.Content align={align} sideOffset={4} className={cn("z-50 rounded-[var(--radius-ui)] bg-elevated p-2 shadow-[var(--shadow-pop)] focus:outline-none", className)}>
+      <RPopover.Content align={align} sideOffset={6} collisionPadding={8} className={cn("z-50 rounded-[var(--radius-card)] bg-elevated p-2 shadow-[var(--shadow-pop)] focus:outline-none", className)}>
         {children}
       </RPopover.Content>
     </RPopover.Portal>
   );
 }
 
-export function Tabs({ value, onValueChange, items, className }: { value: string; onValueChange: (v: string) => void; items: { value: string; label: React.ReactNode; count?: number }[]; className?: string }) {
+/** Вкладка-пилюля: одинаковая в списках, чатах и карточках */
+export const tabClass = (on: boolean) =>
+  cn("inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] transition-colors",
+    on ? "bg-active px-3 font-semibold text-fg" : "font-medium text-fg-muted hover:bg-hover hover:text-fg");
+
+export function Tabs({ value, onValueChange, items, className }: { value: string; onValueChange: (v: string) => void; items: { value: string; label: React.ReactNode; count?: number; alert?: boolean }[]; className?: string }) {
   return (
     <RTabs.Root value={value} onValueChange={onValueChange}>
-      <RTabs.List className={cn("flex h-8 items-center gap-0.5", className)}>
+      <RTabs.List className={cn("flex items-center gap-0.5", className)}>
         {items.map((it) => (
-          <RTabs.Trigger key={it.value} value={it.value}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] text-fg-muted hover:text-fg data-[state=active]:bg-active data-[state=active]:text-fg">
+          <RTabs.Trigger key={it.value} value={it.value} className={tabClass(value === it.value)}>
             {it.label}
-            {it.count != null && <span className="tabular-nums text-xs text-fg-faint">{it.count}</span>}
+            {it.count != null && <TabCount n={it.count} alert={it.alert} />}
           </RTabs.Trigger>
         ))}
       </RTabs.List>
@@ -115,14 +122,19 @@ export function Tabs({ value, onValueChange, items, className }: { value: string
   );
 }
 
+/** Счётчик на вкладке. alert — кто-то ждёт дольше срока: только тогда он цветной. */
+export function TabCount({ n, alert }: { n: number; alert?: boolean }) {
+  return <span className={cn("text-xs tabular-nums", alert && n > 0 ? "font-bold text-danger" : "font-normal text-fg-muted")}>{n}</span>;
+}
+
 /** Сегментированный переключатель: Таблица / Канбан, День / Неделя */
-export function Segmented<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { value: T; label: React.ReactNode; icon?: React.ReactNode }[]; label: string }) {
+export function Segmented<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { value: T; label: React.ReactNode; icon?: React.ReactNode; title?: string }[]; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex h-8 items-center gap-0.5 rounded-full border border-line p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex h-[30px] shrink-0 items-center gap-0.5 rounded-full bg-active p-0.5">
       {items.map((it) => (
-        <button key={it.value} type="button" role="radio" aria-checked={value === it.value} onClick={() => onChange(it.value)}
-          className={cn("inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs [&_svg]:size-3.5",
-            value === it.value ? "bg-active text-fg" : "text-fg-muted hover:text-fg")}>
+        <button key={it.value} type="button" role="radio" aria-checked={value === it.value} aria-label={it.title} title={it.title} onClick={() => onChange(it.value)}
+          className={cn("inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] transition-colors [&_svg]:size-4", !it.label && "px-2",
+            value === it.value ? "bg-segment font-semibold text-fg" : "font-medium text-fg-secondary hover:text-fg")}>
           {it.icon}{it.label}
         </button>
       ))}

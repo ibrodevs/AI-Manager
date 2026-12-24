@@ -43,6 +43,10 @@ export function useListState(key: string, builtinViews: SavedView[], initial?: {
   return { view, filters, search, setSearch, density, setDensity, openId, setOpenId, applyView, changeFilters, views: [...builtinViews, ...custom], saveView };
 }
 
+/** Подписи высоты строк для меню таблицы */
+export const densityLabels = (tc: (key: "density" | "densities.compact" | "densities.default" | "densities.comfy") => string) =>
+  ({ title: tc("density"), compact: tc("densities.compact"), default: tc("densities.default"), comfy: tc("densities.comfy") });
+
 export function matchSearch(q: string, ...fields: (string | undefined | null)[]) {
   const s = q.trim().toLowerCase();
   if (!s) return true;

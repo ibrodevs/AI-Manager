@@ -1,16 +1,18 @@
 "use client";
 import * as React from "react";
-import { Plus, X, Search, Rows3, Rows2, Rows4 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ListFilter, Plus, X } from "lucide-react";
 import { cn } from "./cn";
-import { Popover, PopoverContent, PopoverTrigger, Segmented } from "./overlay";
-import type { Density } from "./data-table";
+import { buttonClass } from "./button";
+import { SearchInput } from "./field";
+import { Popover, PopoverContent, PopoverTrigger, TabCount, tabClass } from "./overlay";
 
 /**
- * Таблица слева, деталь справа. Разделитель тянется, ширина сохраняется, Esc закрывает деталь.
- * На узком экране деталь открывается поверх списка (стеком).
+ * Список слева, карточка справа. Разделитель тянется, ширина сохраняется, Esc закрывает карточку.
+ * До 1024px карточка ложится поверх списка, на телефоне занимает весь экран вместе с шапкой.
  */
 export function SplitView({
-  list, detail, onClose, storageKey = "split", defaultWidth = 45, minPct = 30, maxPct = 65,
+  list, detail, onClose, storageKey = "split", defaultWidth = 42, minPct = 30, maxPct = 65,
 }: { list: React.ReactNode; detail?: React.ReactNode; onClose?: () => void; storageKey?: string; defaultWidth?: number; minPct?: number; maxPct?: number }) {
   const [pct, setPct] = React.useState(defaultWidth);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -52,10 +54,12 @@ export function SplitView({
         <>
           <div role="separator" aria-orientation="vertical" aria-label="Изменить ширину"
             onPointerDown={startDrag}
-            className="group relative w-px shrink-0 cursor-col-resize bg-line max-md:hidden">
-            <span className="absolute inset-y-0 -left-1 -right-1 group-hover:bg-line-strong/50" />
+            className="group relative w-px shrink-0 cursor-col-resize bg-line max-lg:hidden">
+            <span className="absolute inset-y-0 -left-1 -right-1 z-10 group-hover:bg-line-strong/50" />
           </div>
-          <aside className="flex min-h-0 min-w-0 flex-col bg-bg max-md:!w-full" style={{ width: `${pct}%` }}>{detail}</aside>
+          <aside className={cn("flex min-h-0 min-w-[380px] flex-col bg-bg",
+            "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:!w-[440px] max-lg:shadow-[var(--shadow-pop)]",
+            "max-md:fixed max-md:inset-0 max-md:z-40 max-md:!w-full max-md:min-w-0 max-md:shadow-none")} style={{ width: `${pct}%` }}>{detail}</aside>
         </>
       )}
     </div>
@@ -65,92 +69,84 @@ export function SplitView({
 export interface FilterOption { value: string; label: string }
 export interface FilterDef { key: string; label: string; options: FilterOption[]; multi?: boolean }
 export type FilterValues = Record<string, string[]>;
-export interface SavedView { id: string; label: string; filters: FilterValues; count?: number }
+/** alert — счётчик показывает тех, кто ждёт дольше срока, и красится маджентой */
+export interface SavedView { id: string; label: string; filters: FilterValues; count?: number; alert?: boolean }
 
-/** Чипсы фильтров + «Добавить фильтр», поиск, плотность, сохранённые виды */
+/** Полоса над списком: сохранённые виды, поиск, фильтр. Выбранные фильтры — чипсами во второй строке. */
 export function FilterBar({
-  defs, values, onChange, search, onSearch, searchPlaceholder, views, activeView, onView, density, onDensity, right, labels, onSaveView,
+  defs, values, onChange, search, onSearch, searchPlaceholder, views, activeView, onView, right, labels, onSaveView,
 }: {
   defs: FilterDef[]; values: FilterValues; onChange: (v: FilterValues) => void;
   search?: string; onSearch?: (s: string) => void; searchPlaceholder?: string;
   views?: SavedView[]; activeView?: string; onView?: (v: SavedView) => void;
-  density?: Density; onDensity?: (d: Density) => void; right?: React.ReactNode;
+  right?: React.ReactNode;
   onSaveView?: (name: string) => void;
-  labels: { addFilter: string; clear: string; density: string; any: string; saveView?: string };
+  labels: { addFilter: string; clear: string; any: string; saveView?: string };
 }) {
   const active = defs.filter((d) => (values[d.key]?.length ?? 0) > 0);
   const inactive = defs.filter((d) => !(values[d.key]?.length));
   const set = (key: string, vals: string[]) => onChange({ ...values, [key]: vals });
+  // Вид уже говорит, что отфильтровано: чипсы нужны, только когда фильтр от него отличается
+  const inView = sameFilters(views?.find((v) => v.id === activeView)?.filters, values);
 
   return (
-    <div className="flex flex-col gap-2 border-b border-line px-3 py-2">
-      {views && views.length > 0 && (
-        <div className="-mx-1 flex items-center gap-0.5 overflow-x-auto">
-          {views.map((v) => (
-            <button key={v.id} type="button" onClick={() => onView?.(v)}
-              className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px]",
-                activeView === v.id ? "bg-active text-fg" : "text-fg-muted hover:bg-hover hover:text-fg")}>
+    <div className="@container shrink-0">
+      <div className="flex min-h-12 items-center gap-1.5 px-3 py-2 max-md:flex-wrap">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] max-md:basis-full">
+          {views?.map((v) => (
+            <button key={v.id} type="button" aria-pressed={inView && activeView === v.id} onClick={() => onView?.(v)} className={tabClass(inView && activeView === v.id)}>
               {v.label}
-              {v.count != null && <span className="text-xs tabular-nums text-fg-faint">{v.count}</span>}
+              {v.count != null && <TabCount n={v.count} alert={v.alert} />}
             </button>
           ))}
-          {onSaveView && active.length > 0 && <SaveView label={labels.saveView ?? "Save view"} onSave={onSaveView} />}
         </div>
-      )}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {onSearch && (
-          <label className="relative flex h-7 w-56 items-center max-sm:w-full">
-            <Search className="pointer-events-none absolute left-2 size-3.5 text-fg-faint" />
-            <input data-page-search value={search} onChange={(e) => onSearch(e.target.value)} placeholder={searchPlaceholder}
-              className="h-7 w-full rounded-full border border-line bg-transparent pl-7 pr-2 text-[13px] placeholder:text-fg-faint focus:border-fg-muted focus:outline-none" />
-          </label>
-        )}
-        {active.map((d) => (
-          <FilterChip key={d.key} def={d} value={values[d.key] ?? []} onChange={(v) => set(d.key, v)} anyLabel={labels.any} />
-        ))}
+        {onSearch && <SearchInput data-page-search compact value={search ?? ""} onChange={onSearch} placeholder={searchPlaceholder ?? ""} className="w-60 max-md:flex-1" />}
         {inactive.length > 0 && (
           <Popover>
-            <PopoverTrigger className="inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 text-xs text-fg-muted hover:text-fg">
-              <Plus className="size-3.5" /> {labels.addFilter}
+            <PopoverTrigger className={buttonClass({ size: "sm", className: "border-line font-medium [&_svg]:size-3.5" })}>
+              <ListFilter aria-hidden /> {labels.addFilter}
             </PopoverTrigger>
-            <PopoverContent className="w-56 p-1">
+            <PopoverContent align="end" className="w-56 p-1">
               {inactive.map((d) => (
                 <Popover key={d.key}>
-                  <PopoverTrigger className="flex h-7 w-full items-center rounded-md px-2 text-left text-[13px] hover:bg-hover">{d.label}</PopoverTrigger>
-                  <PopoverContent className="w-56 p-1"><OptionList def={d} value={[]} onChange={(v) => set(d.key, v)} /></PopoverContent>
+                  <PopoverTrigger className="flex min-h-8 w-full items-center rounded-[8px] px-2.5 text-left text-[13px] hover:bg-hover">{d.label}</PopoverTrigger>
+                  <PopoverContent className="w-60 p-1"><OptionList def={d} value={[]} onChange={(v) => set(d.key, v)} /></PopoverContent>
                 </Popover>
               ))}
             </PopoverContent>
           </Popover>
         )}
-        {active.length > 0 && (
-          <button type="button" onClick={() => onChange({})} className="h-7 px-1.5 text-xs text-fg-faint hover:text-fg">{labels.clear}</button>
-        )}
-        <div className="ml-auto flex items-center gap-1.5">
-          {right}
-          {onDensity && density && (
-            <Segmented label={labels.density} value={density} onChange={onDensity}
-              items={[{ value: "compact", label: "", icon: <Rows4 /> }, { value: "default", label: "", icon: <Rows3 /> }, { value: "comfy", label: "", icon: <Rows2 /> }]} />
-          )}
-        </div>
+        {right}
       </div>
+      {!inView && active.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2">
+          {active.map((d) => (
+            <FilterChip key={d.key} def={d} value={values[d.key] ?? []} onChange={(v) => set(d.key, v)} anyLabel={labels.any} />
+          ))}
+          <button type="button" onClick={() => onChange({})} className={buttonClass({ variant: "ghost", size: "sm", className: "px-2.5 text-fg-muted" })}>{labels.clear}</button>
+          {onSaveView && <SaveView label={labels.saveView ?? "Save view"} onSave={onSaveView} />}
+        </div>
+      )}
     </div>
   );
 }
+
+const filterKey = (f: FilterValues = {}) => JSON.stringify(Object.entries(f).filter(([, v]) => v.length).map(([k, v]) => [k, [...v].sort()]).sort());
+const sameFilters = (a: FilterValues | undefined, b: FilterValues) => !!a && filterKey(a) === filterKey(b);
 
 function SaveView({ label, onSave }: { label: string; onSave: (name: string) => void }) {
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs text-fg-faint hover:text-fg">
-        <Plus className="size-3.5" /> {label}
+      <PopoverTrigger className={buttonClass({ variant: "ghost", size: "sm", className: "px-2.5 text-fg-muted [&_svg]:size-3.5" })}>
+        <Plus aria-hidden /> {label}
       </PopoverTrigger>
-      <PopoverContent className="w-60">
+      <PopoverContent className="w-64">
         <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onSave(name.trim()); setName(""); setOpen(false); } }} className="flex gap-1.5">
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={label}
-            className="h-7 min-w-0 flex-1 rounded-[8px] border border-line bg-bg px-2 text-[13px] focus:border-fg-muted focus:outline-none" />
-          <button className="h-7 rounded-full bg-accent px-2.5 text-xs font-medium text-accent-fg">OK</button>
+          <input autoFocus type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={label} aria-label={label}
+            className="h-[30px] min-w-0 flex-1 rounded-[var(--radius-ui)] border border-[var(--border-input)] bg-bg px-2.5 text-[13px] focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
+          <button className={buttonClass({ variant: "primary", size: "sm" })}>OK</button>
         </form>
       </PopoverContent>
     </Popover>
@@ -163,10 +159,10 @@ function OptionList({ def, value, onChange }: { def: FilterDef; value: string[];
       {def.options.map((o) => {
         const on = value.includes(o.value);
         return (
-          <button key={o.value} type="button"
+          <button key={o.value} type="button" role="checkbox" aria-checked={on}
             onClick={() => onChange(def.multi === false ? [o.value] : on ? value.filter((x) => x !== o.value) : [...value, o.value])}
-            className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-hover">
-            <span className={cn("flex size-3.5 items-center justify-center rounded-[3px] border text-[10px]", on ? "border-fg bg-fg text-bg" : "border-line-strong")}>{on ? "✓" : ""}</span>
+            className="flex min-h-8 items-center gap-2 rounded-[8px] px-2.5 text-left text-[13px] hover:bg-hover">
+            <span aria-hidden className={cn("flex size-4 items-center justify-center rounded-[4px] border text-[11px] leading-none", on ? "border-accent bg-accent text-accent-fg" : "border-line-strong")}>{on ? "✓" : ""}</span>
             {o.label}
           </button>
         );
@@ -178,16 +174,16 @@ function OptionList({ def, value, onChange }: { def: FilterDef; value: string[];
 function FilterChip({ def, value, onChange, anyLabel }: { def: FilterDef; value: string[]; onChange: (v: string[]) => void; anyLabel: string }) {
   const labels = def.options.filter((o) => value.includes(o.value)).map((o) => o.label);
   return (
-    <span className="inline-flex h-7 items-center rounded-full border border-line-strong bg-hover text-xs">
+    <span className="inline-flex h-[30px] items-center rounded-full bg-info-bg text-[13px] text-info">
       <Popover>
-        <PopoverTrigger className="inline-flex h-full items-center gap-1 pl-2.5 pr-1">
-          <span className="text-fg-muted">{def.label}:</span>
-          <span className="max-w-40 truncate text-fg">{labels.length ? labels.join(", ") : anyLabel}</span>
+        <PopoverTrigger className="inline-flex h-full items-center gap-1 rounded-full pl-3 pr-1">
+          <span>{def.label}:</span>
+          <span className="max-w-40 truncate font-semibold">{labels.length ? labels.join(", ") : anyLabel}</span>
         </PopoverTrigger>
-        <PopoverContent className="w-56 p-1"><OptionList def={def} value={value} onChange={onChange} /></PopoverContent>
+        <PopoverContent className="w-60 p-1"><OptionList def={def} value={value} onChange={onChange} /></PopoverContent>
       </Popover>
-      <button type="button" onClick={() => onChange([])} className="mr-1 inline-flex size-5 items-center justify-center rounded-full text-fg-faint hover:text-fg" aria-label={`Убрать фильтр ${def.label}`}>
-        <X className="size-3" />
+      <button type="button" onClick={() => onChange([])} className="mr-1 inline-flex size-[22px] items-center justify-center rounded-full hover:bg-hover" aria-label={`Убрать фильтр ${def.label}`}>
+        <X className="size-3.5" />
       </button>
     </span>
   );
@@ -198,33 +194,52 @@ export function BulkBar({ count, label, children, onClear, clearLabel }: { count
   if (count === 0) return null;
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
-      <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-line-strong bg-elevated p-1 pl-3 shadow-[var(--shadow-pop)]">
-        <span className="text-[13px] tabular-nums text-fg">{label}</span>
-        <span className="mx-1 h-4 w-px bg-line" />
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-[23px] bg-elevated p-2 pl-4 shadow-[var(--shadow-pop)]">
+        <span className="pr-1 text-[13px] font-semibold tabular-nums text-fg">{label}</span>
         {children}
-        <button type="button" onClick={onClear} className="h-7 rounded-full px-2.5 text-xs text-fg-muted hover:bg-hover hover:text-fg">{clearLabel}</button>
+        <button type="button" onClick={onClear} className={buttonClass({ variant: "ghost", size: "sm", className: "text-fg-muted" })}>{clearLabel}</button>
       </div>
     </div>
   );
 }
 
-/** Заголовок рабочего экрана — 16px/600, без больших H1 */
-export function PageHeader({ title, children, meta }: { title: React.ReactNode; children?: React.ReactNode; meta?: React.ReactNode }) {
+/**
+ * Куда экраны кабинета отдают пояснение к заголовку и главную кнопку: место для них держит верхняя полоса оболочки.
+ * Без провайдера (суперадминка) PageHeader рисует обычную шапку сам.
+ */
+const TopbarSlots = React.createContext<{ meta: HTMLElement | null; action: HTMLElement | null } | null>(null);
+export const TopbarSlotsProvider = TopbarSlots.Provider;
+
+/**
+ * Заголовок экрана. В кабинете сам заголовок пишет верхняя полоса, сюда передают:
+ * meta — пояснение рядом с заголовком, action — одна главная кнопка, children — инструменты экрана (своя строка под полосой).
+ */
+export function PageHeader({ title, meta, action, children }: { title: React.ReactNode; meta?: React.ReactNode; action?: React.ReactNode; children?: React.ReactNode }) {
+  const slots = React.useContext(TopbarSlots);
+  if (slots) {
+    return (
+      <>
+        {meta != null && slots.meta && createPortal(meta, slots.meta)}
+        {action && slots.action && createPortal(action, slots.action)}
+        {children && <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2">{children}</div>}
+      </>
+    );
+  }
   return (
-    <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-1.5">
-      <h1 className="font-display text-base font-semibold tracking-[-0.01em] text-fg">{title}</h1>
-      {meta && <div className="text-xs text-fg-muted">{meta}</div>}
-      <div className="ml-auto flex items-center gap-1.5">{children}</div>
+    <div className="flex min-h-[52px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2">
+      <h1 className="font-display text-[22px] font-bold leading-7 tracking-[-0.03em] text-fg">{title}</h1>
+      {meta != null && <div className="pt-0.5 text-[13px] text-fg-muted">{meta}</div>}
+      <div className="ml-auto flex items-center gap-1.5">{children}{action}</div>
     </div>
   );
 }
 
 export function Panel({ title, aside, children, className, bodyClassName }: { title?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string }) {
   return (
-    <section className={cn("flex min-h-0 min-w-0 flex-col rounded-[var(--radius-panel)] border border-line bg-bg", className)}>
+    <section className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-bg", className)}>
       {title && (
-        <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
-          <h2 className="truncate text-[13px] font-medium text-fg">{title}</h2>
+        <header className="flex min-h-[46px] shrink-0 items-center justify-between gap-3 px-4 pb-1.5 pt-3">
+          <h2 className="truncate font-display text-[17px] font-bold leading-6 tracking-[-0.03em] text-fg">{title}</h2>
           {aside}
         </header>
       )}

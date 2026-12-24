@@ -16,12 +16,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const t = await getTranslations("admin");
   return (
     <div className="flex h-dvh overflow-hidden bg-app">
-      <aside className="flex w-52 shrink-0 flex-col border-r border-line max-md:hidden">
-        <Link href="/admin" className="flex h-11 items-center gap-2 border-b border-line px-3 text-[13px] font-medium">
-          <span className="flex size-6 items-center justify-center rounded-[6px] bg-accent font-display text-[11px] font-semibold text-accent-fg">A</span>{t("title")}
+      <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-subtle max-md:hidden">
+        <Link href="/admin" className="flex h-[52px] items-center gap-2.5 px-3.5 text-[13px] font-semibold">
+          <span className="flex size-[26px] items-center justify-center rounded-[8px] bg-ai-solid font-display text-sm font-extrabold leading-none text-ai-solid-fg">A</span>{t("title")}
         </Link>
         <AdminNav />
-        {env.DATA_SOURCE === "mock" && <p className="border-t border-line p-3 text-[11px] text-fg-faint">Демо-режим: доступ открыт для проверки. В проде — только platform_role.</p>}
+        {env.DATA_SOURCE === "mock" && <p className="border-t border-line p-3 text-xs text-fg-muted">Демо-режим: доступ открыт для проверки. В проде — только platform_role.</p>}
       </aside>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">{children}</main>
     </div>

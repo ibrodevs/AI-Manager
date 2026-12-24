@@ -4,7 +4,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { getCompany, getBranches, getSidebarStats, getNotifications, getMembers, MVP_DISABLED } from "@/lib/data/repo";
-import { listConversations, getUsage, getCurrentPlan, getIntegrations } from "@/lib/data/repo";
+import { listConversations, getUsage, getIntegrations } from "@/lib/data/repo";
 import { env, isSupabase, mockAuthAllowed } from "@/lib/env";
 
 export default async function CabinetLayout({ children }: { children: React.ReactNode }) {
@@ -13,12 +13,11 @@ export default async function CabinetLayout({ children }: { children: React.Reac
   const role = s.member.role;
   // Navigation does not need the full 500-row leads list or the entire
   // questionnaire: load only its badges and flags. Demo user switching is mock-only.
-  const [company, branches, sidebar, notifications, members, locale, usage, integrations, plan, conversations] = await Promise.all([
+  const [company, branches, sidebar, notifications, members, locale, usage, integrations, conversations] = await Promise.all([
     getCompany(s), getBranches(s), getSidebarStats(s, role !== "staff" && role !== "accountant"),
     getNotifications(s), mockAuthAllowed ? getMembers(s) : Promise.resolve([]), getLocale(),
     isSupabase ? Promise.resolve(null) : getUsage(s),
     isSupabase || (role !== "owner" && role !== "admin") ? Promise.resolve([]) : getIntegrations(s),
-    isSupabase ? Promise.resolve(null) : getCurrentPlan(s),
     isSupabase || role === "accountant" ? Promise.resolve([]) : listConversations(s),
   ]);
   // Недоступные разделы скрыты (раздел 05); в Hackathon MVP — ещё и разделы без базы
@@ -36,8 +35,8 @@ export default async function CabinetLayout({ children }: { children: React.Reac
       member={{ name: s.member.name, role, userId: s.userId }}
       canToggleAi={can(role, "toggle_ai")}
       aiMode={company.aiMode}
-      minutesLeft={usage ? Math.max(0, usage.minutesTotal - usage.minutesUsed) : 0}
-      planName={plan?.name ?? ""}
+      minutes={usage && usage.minutesTotal > 0 && role !== "staff" ? { left: Math.max(0, Math.round(usage.minutesTotal - usage.minutesUsed)), total: usage.minutesTotal } : null}
+      lines={{ busy: usage?.linesBusy ?? 0, total: usage?.linesTotal ?? 0 }}
       counts={{
         chats: conversations.filter((c) => c.needsHuman && c.state !== "closed").length,
         leads: sidebar.newUnassignedLeads,
@@ -46,7 +45,6 @@ export default async function CabinetLayout({ children }: { children: React.Reac
       notifications={notifications}
       banners={{ limitPct: usage ? (usage.minutesUsed / usage.minutesTotal) * 100 : 0, integrationError: broken?.key, support: s.supportMode, kbLow: sidebar.kbLow }}
       mock={mockAuthAllowed}
-      mvp={isSupabase}
       demoEnv={env.DEMO_ENVIRONMENT === "1"}
       locale={locale}
       demoUsers={mockAuthAllowed ? members.filter((m) => !m.disabledAt).map((m) => ({ userId: m.userId, name: m.name, role: m.role })) : []}

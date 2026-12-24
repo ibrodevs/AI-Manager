@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Geist, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Mono, Inter, Onest } from "next/font/google";
 import { cookies } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
@@ -7,22 +7,28 @@ import { Toaster, TooltipProvider } from "@all/ui";
 import { isSupabase } from "@/lib/env";
 import "./globals.css";
 
-// DM Sans из design.md не содержит кириллицы — используем рекомендованную замену Inter (её же допускает раздел 03)
-const inter = Inter({ subsets: ["latin", "cyrillic"], variable: "--font-inter", weight: ["400", "500", "600"] });
-const geist = Geist({ subsets: ["latin", "cyrillic"], variable: "--font-geist", weight: ["400", "500", "600"] });
-const mono = JetBrains_Mono({ subsets: ["latin", "cyrillic"], variable: "--font-jetbrains", weight: ["400"] });
+// Во всех трёх шрифтах есть русские и кыргызские буквы (Ң, Ү, Ө): в Plus Jakarta Sans и Sometype Mono из docs/design.md кириллицы нет.
+// subsets — только предзагрузка; cyrillic-ext с кыргызскими буквами браузер берёт сам, когда они появляются в тексте.
+const inter = Inter({ subsets: ["latin", "cyrillic"], variable: "--font-inter", weight: ["400", "500", "600", "700"] });
+const onest = Onest({ subsets: ["latin", "cyrillic"], variable: "--font-onest", weight: ["700", "800"] });
+const mono = IBM_Plex_Mono({ subsets: ["latin", "cyrillic"], variable: "--font-plex-mono", weight: ["500"] });
+
+/** Тема кабинета: светлая по умолчанию, тёмная — если человек выбрал её в меню профиля */
+const readTheme = async () => ((await cookies()).get("theme")?.value === "dark" ? "dark" : "light");
 
 export const metadata: Metadata = {
   title: { default: "ALL-менеджер", template: "%s · ALL-менеджер" },
   description: "AI-администратор, который отвечает на звонки как живой человек",
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0a0a0a" };
+export async function generateViewport(): Promise<Viewport> {
+  return { width: "device-width", initialScale: 1, themeColor: (await readTheme()) === "dark" ? "#101114" : "#ffffff" };
+}
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
-  const theme = (await cookies()).get("theme")?.value;
+  const theme = await readTheme();
   return (
-    <html lang={locale} data-rt={isSupabase ? "off" : "sse"} data-theme={theme === "light" || theme === "dark" ? theme : "dark"} className={`${inter.variable} ${geist.variable} ${mono.variable}`}>
+    <html lang={locale} data-rt={isSupabase ? "off" : "sse"} data-theme={theme} className={`${inter.variable} ${onest.variable} ${mono.variable}`}>
       <body>
         <NextIntlClientProvider>
           <TooltipProvider>

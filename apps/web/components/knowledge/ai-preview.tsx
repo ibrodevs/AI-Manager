@@ -2,8 +2,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { PhoneCall, Send, RotateCcw, ShieldCheck } from "lucide-react";
-import { Button, Tabs, cn } from "@all/ui";
+import { ArrowUp, PhoneCall, RotateCcw, ShieldCheck } from "lucide-react";
+import { Button, Tabs, buttonClass, cn } from "@all/ui";
 import type { DialogState, EngineReply } from "@all/dialog";
 import { runQuestionCheck, testChat } from "@/lib/actions";
 
@@ -16,11 +16,11 @@ export function AiPreview({ onGoToField }: { onGoToField: (field: string) => voi
   const [tab, setTab] = React.useState("chat");
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
-        <h2 className="text-[13px] font-medium">{t("testTitle")}</h2>
-        <Link href="/app/assistant?test=1" className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-xs hover:bg-hover"><PhoneCall className="size-3.5" />{t("testCall")}</Link>
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-1.5 pt-3">
+        <h2 className="font-display text-[17px] font-bold leading-6 tracking-[-0.03em]">{t("testTitle")}</h2>
+        <Link href="/app/assistant?test=1" className={buttonClass({ size: "sm" })}><PhoneCall aria-hidden />{t("testCall")}</Link>
       </div>
-      <div className="shrink-0 border-b border-line px-2 py-1">
+      <div className="shrink-0 px-3 pb-2">
         <Tabs value={tab} onValueChange={setTab} items={[{ value: "chat", label: t("testChat") }, { value: "check", label: t("testCheck") }]} />
       </div>
       {tab === "chat" ? <TestChat /> : <QuestionCheck onGoToField={onGoToField} />}
@@ -53,15 +53,15 @@ function TestChat() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <p className="shrink-0 px-3 pt-2 text-[11px] text-fg-faint">{t("testDraftNote")}</p>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+      <p className="shrink-0 border-t border-line px-4 pt-3 text-xs text-fg-muted">{t("testDraftNote")}</p>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         <ul className="flex flex-col gap-2">
           {msgs.map((m, i) => (
-            <li key={i} className={cn("flex flex-col gap-1", m.role === "user" ? "items-end" : "items-start")}>
-              <span className={cn("max-w-[88%] rounded-[14px] px-3 py-1.5 text-[13px] leading-5", m.role === "user" ? "bg-accent text-accent-fg" : "bg-subtle text-fg ring-1 ring-line")}>{m.text}</span>
+            <li key={i} className={cn("flex flex-col gap-1", m.role === "user" ? "items-start" : "items-end")}>
+              <span className={cn("max-w-[88%] px-3.5 py-2 text-[13px] leading-5", m.role === "user" ? "rounded-[16px_16px_16px_6px] bg-active" : "rounded-[16px_16px_6px_16px] bg-ai-bg")}>{m.text}</span>
               {m.meta && (
-                <span className="flex max-w-[88%] flex-wrap gap-1 text-[10px] text-fg-faint">
-                  {m.meta.toolCalls.map((tc, j) => <span key={j} className={cn("rounded-full border border-line px-1.5 font-mono", tc.status === "rejected" && "border-danger/40 text-danger")}>{tc.name}</span>)}
+                <span className="flex max-w-[88%] flex-wrap justify-end gap-1 text-[11px] leading-4 text-fg-muted">
+                  {m.meta.toolCalls.map((tc, j) => <span key={j} className={cn("rounded-full border border-line px-1.5 font-mono", tc.status === "rejected" && "border-danger text-danger")}>{tc.name}</span>)}
                   {m.meta.sources[0] && <span>· {m.meta.sources[0].source}</span>}
                   {m.meta.guard.length > 0 && <span className="flex items-center gap-0.5 text-warning"><ShieldCheck className="size-3" />охрана: {m.meta.guard.join(", ")}</span>}
                   {m.meta.handoff && <span className="text-warning">→ передача человеку</span>}
@@ -69,19 +69,19 @@ function TestChat() {
               )}
             </li>
           ))}
-          {pending && <li className="text-xs text-fg-faint">…</li>}
+          {pending && <li className="self-end text-xs font-semibold text-ai">…</li>}
         </ul>
         <div ref={end} />
       </div>
       {msgs.length < 2 && (
-        <div className="flex shrink-0 flex-wrap gap-1 px-3 pb-2">
-          {samples.map((s) => <button key={s} onClick={() => send(s)} className="h-6 rounded-full border border-line px-2 text-[11px] text-fg-muted hover:text-fg">{s}</button>)}
+        <div className="flex shrink-0 flex-wrap gap-1.5 px-4 pb-3">
+          {samples.map((s) => <button key={s} type="button" onClick={() => send(s)} className="h-7 rounded-full border border-line px-2.5 text-xs text-fg-secondary hover:border-line-strong hover:bg-hover hover:text-fg">{s}</button>)}
         </div>
       )}
-      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex shrink-0 items-center gap-1.5 border-t border-line p-2">
-        <button type="button" onClick={() => { setMsgs(msgs.slice(0, 1)); setState(undefined); }} aria-label="Сначала" className="inline-flex size-8 items-center justify-center rounded-full text-fg-faint hover:bg-hover hover:text-fg"><RotateCcw className="size-3.5" /></button>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("testPh")} className="h-8 min-w-0 flex-1 rounded-full border border-line bg-bg px-3 text-[13px] focus:border-fg-muted focus:outline-none" />
-        <Button type="submit" size="icon" variant="primary" aria-label="Отправить" disabled={!text.trim()}><Send /></Button>
+      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex shrink-0 items-center gap-1.5 border-t border-line px-3 py-2.5">
+        <button type="button" onClick={() => { setMsgs(msgs.slice(0, 1)); setState(undefined); }} aria-label="Сначала" title="Сначала" className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg"><RotateCcw className="size-4" /></button>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("testPh")} className="h-[34px] min-w-0 flex-1 rounded-[var(--radius-ui)] border border-[var(--border-input)] bg-bg px-3 text-[13px] placeholder:text-fg-muted focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
+        <Button type="submit" size="icon" variant="primary" aria-label="Отправить" disabled={!text.trim()} className={cn(!text.trim() && "bg-active text-fg-muted opacity-100!")}><ArrowUp strokeWidth={2.25} /></Button>
       </form>
     </div>
   );
@@ -95,18 +95,18 @@ function QuestionCheck({ onGoToField }: { onGoToField: (field: string) => void }
   const ok = rows?.filter((r) => !r.cannot).length ?? 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 px-3 py-2">
+      <div className="flex shrink-0 items-center gap-2.5 border-t border-line px-4 py-3">
         <Button size="sm" variant="primary" loading={pending} onClick={run}>{t("checkRun")}</Button>
         {rows && <span className="text-xs tabular-nums text-fg-muted">{t("checkOk", { ok, total: rows.length })}</span>}
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {rows && [...rows].sort((a, b) => Number(b.cannot) - Number(a.cannot)).map((r) => (
-          <li key={r.question} className="border-t border-line px-3 py-2">
-            <p className="text-xs font-medium">{r.question}</p>
-            <p className={cn("text-xs leading-4", r.cannot ? "text-fg-faint" : "text-fg-secondary")}>{r.answer}</p>
-            <div className="mt-0.5 flex items-center gap-2 text-[10px]">
-              {r.cannot ? <span className="rounded-full bg-warning-bg px-1.5 text-warning">{t("checkCannot")}</span> : <span className="text-fg-faint">{r.source}</span>}
-              {r.cannot && <button onClick={() => onGoToField(r.field)} className="text-fg-muted underline hover:text-fg">{t("goToField")}</button>}
+          <li key={r.question} className="border-t border-line px-4 py-2.5">
+            <p className="text-[13px] font-semibold">{r.question}</p>
+            <p className={cn("text-[13px] leading-[18px] text-pretty", r.cannot ? "text-fg-muted" : "text-fg-secondary")}>{r.answer}</p>
+            <div className="mt-1 flex items-center gap-2 text-xs">
+              {r.cannot ? <span className="rounded-full bg-warning-bg px-2 font-semibold leading-5 text-warning">{t("checkCannot")}</span> : <span className="text-fg-muted">{r.source}</span>}
+              {r.cannot && <button onClick={() => onGoToField(r.field)} className="font-semibold text-link hover:underline hover:underline-offset-2">{t("goToField")}</button>}
             </div>
           </li>
         ))}

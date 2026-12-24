@@ -43,25 +43,25 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
   }, [q]);
 
   const go = (href: string) => { onOpenChange(false); router.push(href); };
-  const item = "flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-[13px] data-[selected=true]:bg-hover [&_svg]:size-4 [&_svg]:text-fg-muted";
-  const group = "[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-fg-faint";
+  const item = "flex min-h-9 cursor-pointer items-center gap-2.5 rounded-[var(--radius-ui)] px-2.5 text-[13px] data-[selected=true]:bg-hover [&_svg]:size-4 [&_svg]:text-fg-muted";
+  const group = "[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-fg-muted";
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-[12vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-[14px] border border-line-strong bg-elevated shadow-[var(--shadow-pop)]">
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-[rgba(9,12,29,0.4)]" />
+        <Dialog.Content className="fixed left-1/2 top-[12vh] z-50 w-[620px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-[var(--radius-panel)] bg-elevated shadow-[var(--shadow-pop)]">
           <Dialog.Title className="sr-only">{t("palette.placeholder")}</Dialog.Title>
           <Command label={t("palette.placeholder")} shouldFilter={true}>
             <Command.Input value={q} onValueChange={setQ} placeholder={t("palette.placeholder")} autoFocus
-              className="h-12 w-full border-b border-line bg-transparent px-4 text-sm placeholder:text-fg-faint focus:outline-none" />
+              className="h-13 w-full border-b border-line bg-transparent px-4 text-[15px] placeholder:text-fg-muted focus:outline-none" />
             <Command.List className="max-h-[420px] overflow-y-auto p-1.5">
               <Command.Empty className="px-3 py-6 text-center text-[13px] text-fg-muted">{t("palette.empty")}</Command.Empty>
               {res.calls.length > 0 && (
                 <Command.Group heading={t("palette.calls")} className={group}>
                   {res.calls.map((c) => (
                     <Command.Item key={c.id} value={`call ${c.caller} ${c.name ?? ""} ${q}`} onSelect={() => go(`/app/calls?open=${c.id}`)} className={item}>
-                      <Phone /> <span className="flex-1">{c.name ?? formatPhone(c.caller)}</span><span className="text-xs text-fg-faint">{relativeTime(c.at)}</span>
+                      <Phone /> <span className="flex-1">{c.name || formatPhone(c.caller)}</span><span className="text-xs text-fg-muted">{relativeTime(c.at)}</span>
                     </Command.Item>
                   ))}
                 </Command.Group>
@@ -70,7 +70,7 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
                 <Command.Group heading={t("palette.contacts")} className={group}>
                   {res.contacts.map((c) => (
                     <Command.Item key={c.id} value={`contact ${c.name ?? ""} ${c.phone ?? ""} ${q}`} onSelect={() => go(`/app/contacts?open=${c.id}`)} className={item}>
-                      <User /> <span className="flex-1">{c.name ?? "—"}</span><span className="text-xs tabular-nums text-fg-faint">{formatPhone(c.phone)}</span>
+                      <User /> <span className="flex-1">{c.name || "—"}</span><span className="font-mono text-xs text-fg-muted">{formatPhone(c.phone)}</span>
                     </Command.Item>
                   ))}
                 </Command.Group>
@@ -79,7 +79,7 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
                 <Command.Group heading={t("palette.leads")} className={group}>
                   {res.leads.map((l) => (
                     <Command.Item key={l.id} value={`lead ${l.number} ${l.title} ${q}`} onSelect={() => go(`/app/leads?open=${l.id}`)} className={item}>
-                      <Inbox /> <span className="tabular-nums text-fg-muted">#{l.number}</span> <span className="flex-1 truncate">{l.title}</span>
+                      <Inbox /> <span className="font-mono text-xs text-fg-muted">#{l.number}</span> <span className="flex-1 truncate">{l.title}</span>
                     </Command.Item>
                   ))}
                 </Command.Group>

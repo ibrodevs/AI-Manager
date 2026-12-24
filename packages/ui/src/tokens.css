@@ -1,117 +1,127 @@
 /*
- * ALL-менеджер — дизайн-токены.
- * Визуальный язык: docs/design.md (Dimension: тёмный холст, хейрлайны, пилюли, монохром + один фиолетовый градиент).
- * Плотность и роли токенов: docs/промпт.pdf, раздел 03.
- * Компоненты используют только эти переменные.
+ * ALL-менеджер — дизайн-токены кабинета.
+ * Визуальный язык: docs/design.md. Цвет отвечает на вопрос «что происходит»:
+ *   чёрный — действие человека, синий — новое и выбранное, фиолетовый — сделал AI,
+ *   оранжевый — в работе, мятный — готово, маджента — просрочено, жалоба, выключено.
+ * У каждого статуса три значения: --x (текст), --x-bg (подложка), --x-solid (заливка) + --x-solid-fg (текст на заливке).
+ * Все пары «текст / фон» проходят WCAG AA (4,5:1). Компоненты используют только эти переменные.
  */
+/* .landing — публичная светлая зона: берёт светлые значения при любой теме кабинета и меняет часть из них в globals.css */
 :root,
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg-app: #0a0a0a;          /* Void Canvas — фон приложения */
-  --bg: #0f0f0f;              /* панели, таблицы */
-  --bg-subtle: #141414;       /* шапки таблиц, вторичные зоны */
-  --bg-elevated: #161616;     /* Graphite — поповеры, sheet, нав */
-  --bg-hover: rgba(255, 255, 255, 0.04);
-  --bg-active: rgba(255, 255, 255, 0.07);
-  --bg-selected: rgba(255, 255, 255, 0.06);
-  --glass: rgba(212, 212, 212, 0.08); /* Frosted Glass */
-  --border: rgba(229, 229, 229, 0.09);  /* хейрлайн */
-  --border-strong: rgba(229, 229, 229, 0.16);
-  --text: #ededed;            /* Bone */
-  --text-secondary: #c2c2c2;  /* Ash */
-  --text-muted: #8f8f8f;
-  --text-faint: #686868;      /* Slate */
-  --accent: #ffffff;          /* главное действие — белая пилюля */
-  --accent-fg: #161616;
-  --accent-hover: #e6e6e6;
-  --focus: rgba(255, 255, 255, 0.55);
-  --violet: #6b62f2;          /* только градиенты */
-  --glow-violet: linear-gradient(90deg, transparent, transparent 40%, rgba(107, 98, 242, 0.565) 50%, transparent 60%, transparent);
-
-  --success: #3ccb7f;
-  --success-bg: rgba(60, 203, 127, 0.12);
-  --warning: #f5a524;
-  --warning-bg: rgba(245, 165, 36, 0.12);
-  --danger: #f87171;
-  --danger-bg: rgba(248, 113, 113, 0.12);
-  --info: #8fb3ff;
-  --info-bg: rgba(143, 179, 255, 0.12);
-  --neutral-bg: rgba(255, 255, 255, 0.07);
-
-  --shadow-pop: 0 0 0 1px var(--border-strong), 0 10px 30px rgba(0, 0, 0, 0.5);
-  --shadow-subtle: rgba(255, 255, 255, 0.1) 0 0 0 1px inset;
-}
-
-:root[data-theme="light"] {
+[data-theme="light"],
+.landing {
   color-scheme: light;
-  --bg-app: #f6f6f6;
-  --bg: #ffffff;
-  --bg-subtle: #f9f9f9;
-  --bg-elevated: #ffffff;
-  --bg-hover: rgba(0, 0, 0, 0.035);
-  --bg-active: rgba(0, 0, 0, 0.06);
-  --bg-selected: rgba(0, 0, 0, 0.045);
-  --glass: rgba(22, 22, 22, 0.04);
-  --border: #e5e5e5;          /* Hairline */
+  --bg-app: #ffffff;          /* холст */
+  --bg: #ffffff;              /* панели, таблицы */
+  --bg-subtle: #f8f9fa;       /* меню, колонки доски, плеер */
+  --bg-elevated: #ffffff;     /* карточки, поповеры, sheet */
+  --bg-hover: rgba(32, 32, 32, 0.045);
+  --bg-active: #eeeeee;       /* выбранная вкладка, дорожка переключателя */
+  --bg-selected: #e8f4ff;     /* открытая запись в списке */
+  --bg-segment: #ffffff;      /* выбранный пункт переключателя */
+  --bg-avatar: #e9ebf0;
+  --glass: rgba(32, 32, 32, 0.04);
+  --border: #e8e8e8;
   --border-strong: #d4d4d4;
-  --text: #161616;
-  --text-secondary: #3d3d3d;
+  --text: #202020;
+  --text-strong: #090c1d;     /* большие числа */
+  --text-secondary: #4a4a4a;
   --text-muted: #646464;
-  --text-faint: #8f8f8f;
-  --accent: #161616;          /* в светлой теме пилюля — чёрная */
+  --text-faint: #6b6b6b;
+  --link: #0070cc;
+  --accent: #202020;          /* главное действие — чёрная пилюля */
   --accent-fg: #ffffff;
-  --accent-hover: #2c2c2c;
-  --focus: rgba(22, 22, 22, 0.55);
+  --accent-hover: #3a3a3a;
+  --focus: #0091ff;           /* фокус, рамка выбранного, позиция в плеере */
+  --border-input: var(--border-strong);
+  --input-focus: var(--focus);
+  --input-ring: 0 0 0 1px var(--focus);
 
-  --success: #12a150;
-  --success-bg: rgba(18, 161, 80, 0.1);
-  --warning: #b45309;
-  --warning-bg: rgba(217, 119, 6, 0.1);
-  --danger: #dc2626;
-  --danger-bg: rgba(220, 38, 38, 0.08);
-  --info: #2f6fdb;
-  --info-bg: rgba(47, 111, 219, 0.08);
-  --neutral-bg: rgba(0, 0, 0, 0.05);
+  --info: #005fae;    --info-bg: #e8f4ff;    --info-solid: #0073d6;    --info-solid-fg: #ffffff;
+  --ai: #5535e0;      --ai-bg: #f1eefe;      --ai-solid: #6647f0;      --ai-solid-fg: #ffffff;
+  --warning: #8f4300; --warning-bg: #fff0e0; --warning-solid: #fd9a46; --warning-solid-fg: #202020;
+  --success: #066a43; --success-bg: #ddf9ec; --success-solid: #6ee7b7; --success-solid-fg: #202020;
+  --danger: #b80f66;  --danger-bg: #ffeaf4;  --danger-solid: #d6127c;  --danger-solid-fg: #ffffff;
+  --neutral-bg: #eeeeee; --neutral-solid: #d4d4d4; --neutral-solid-fg: #202020;
 
-  --shadow-pop: 0 0 0 1px var(--border), 0 10px 30px rgba(0, 0, 0, 0.1);
-  --shadow-subtle: rgba(0, 0, 0, 0.06) 0 0 0 1px inset;
+  /* Кто говорит: дорожка разговора и расшифровка */
+  --speaker-ai: #6647f0;       --speaker-ai-text: #5535e0;
+  --speaker-caller: #202020;   --speaker-caller-text: #202020;
+  --speaker-operator: #0091ff; --speaker-operator-text: #005fae;
+
+  /* Услуги в календаре */
+  --cal-1: #cfe8ff; --cal-2: #b9f3d9; --cal-3: #ffdcb8; --cal-4: #ddd6fe; --cal-5: #ffd3e6; --cal-6: #e4e7ec;
+
+  --mark: rgba(253, 154, 70, 0.4);   /* найденный текст */
+  --chart-ref: #8a8d94;              /* «вчера» и другие ориентиры на графиках: виден и на чёрном столбике, и на фоне */
+  --shadow-pop: 0 0 0 1px var(--border), 0 8px 24px rgba(9, 12, 29, 0.12);
 }
 
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    color-scheme: light;
-    --bg-app: #f6f6f6; --bg: #ffffff; --bg-subtle: #f9f9f9; --bg-elevated: #ffffff;
-    --bg-hover: rgba(0, 0, 0, 0.035); --bg-active: rgba(0, 0, 0, 0.06); --bg-selected: rgba(0, 0, 0, 0.045);
-    --glass: rgba(22, 22, 22, 0.04); --border: #e5e5e5; --border-strong: #d4d4d4;
-    --text: #161616; --text-secondary: #3d3d3d; --text-muted: #646464; --text-faint: #8f8f8f;
-    --accent: #161616; --accent-fg: #ffffff; --accent-hover: #2c2c2c; --focus: rgba(22, 22, 22, 0.55);
-    --success: #12a150; --success-bg: rgba(18, 161, 80, 0.1); --warning: #b45309; --warning-bg: rgba(217, 119, 6, 0.1);
-    --danger: #dc2626; --danger-bg: rgba(220, 38, 38, 0.08); --info: #2f6fdb; --info-bg: rgba(47, 111, 219, 0.08);
-    --neutral-bg: rgba(0, 0, 0, 0.05);
-    --shadow-pop: 0 0 0 1px var(--border), 0 10px 30px rgba(0, 0, 0, 0.1);
-  }
+/* Работает и на <html>, и на вложенном блоке: публичные тёмные страницы задают data-theme="dark" сами */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #101114;
+  --bg: #101114;
+  --bg-subtle: #17181c;
+  --bg-elevated: #1f2025;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(255, 255, 255, 0.1);
+  --bg-selected: rgba(0, 145, 255, 0.16);
+  --bg-segment: #4a4c54;
+  --bg-avatar: #2c2e35;
+  --glass: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --text: #f3f4f6;
+  --text-strong: #ffffff;
+  --text-secondary: #c9cbd1;
+  --text-muted: #a3a6ae;
+  --text-faint: #9ca1aa;
+  --link: #7cc0ff;
+  --accent: #ffffff;
+  --accent-fg: #17181c;
+  --accent-hover: #e4e5e9;
+  --focus: #4db2ff;
+  --border-input: var(--border-strong);
+  --input-focus: var(--focus);
+  --input-ring: 0 0 0 1px var(--focus);
+
+  --info: #85c5ff;    --info-bg: rgba(0, 145, 255, 0.2);
+  --ai: #b9abff;      --ai-bg: rgba(102, 71, 240, 0.3);
+  --warning: #ffb878; --warning-bg: rgba(253, 154, 70, 0.17);
+  --success: #6ee7b7; --success-bg: rgba(110, 231, 183, 0.14);
+  --danger: #ff8fc4;  --danger-bg: rgba(214, 18, 124, 0.26);
+  --neutral-bg: rgba(255, 255, 255, 0.1); --neutral-solid: #4a4c54; --neutral-solid-fg: #f3f4f6;
+
+  --speaker-ai: #8f7bff;       --speaker-ai-text: #b9abff;
+  --speaker-caller: #f3f4f6;   --speaker-caller-text: #f3f4f6;
+  --speaker-operator: #0091ff; --speaker-operator-text: #85c5ff;
+
+  --cal-1: #17405f; --cal-2: #11503a; --cal-3: #5e3a15; --cal-4: #3d3277; --cal-5: #64264a; --cal-6: #34363e;
+
+  --mark: rgba(253, 154, 70, 0.4);
+  --shadow-pop: 0 0 0 1px var(--border-strong), 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 
 :root {
-  /* Размеры (раздел 03) */
+  /* Плотность: текст 13 px, строка таблицы 40 px, кнопки 34 / 30 px */
   --text-xs: 12px;
   --text-sm: 13px;
   --leading-sm: 20px;
-  --text-title: 16px;
-  --row-h: 32px;
-  --row-h-compact: 28px;
-  --row-h-comfy: 40px;
-  --control-h: 32px;
-  --control-h-sm: 28px;
-  --radius-ui: 10px;          /* поля */
-  --radius-panel: 12px;
-  --radius-icon: 4px;
+  --control-h: 34px;
+  --control-h-sm: 30px;
+  --radius-ui: 9px;           /* поля */
+  --radius-card: 12px;        /* карточки доски, вложенные блоки */
+  --radius-panel: 16px;       /* панели, колонки */
   --radius-pill: 9999px;      /* кнопки, чипсы, статусы */
   --nav-w: 224px;
   --nav-w-collapsed: 56px;
-  --topbar-h: 44px;
+  --topbar-h: 52px;
+
+  /* Радуга — только «AI говорит прямо сейчас» */
+  --rainbow: conic-gradient(from 90deg, #7d5be7 0%, #bc3fda 14%, #fa24ce 28%, #fb49a5 40%, #fc6d7b 50%, #fd9a46 60%, #f687c6 70%, #a3a0e0 82%, #4fb9fa 92%, #7d5be7 100%);
 
   --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: var(--font-geist), "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font-onest), "Onest", var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }

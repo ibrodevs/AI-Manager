@@ -8,11 +8,17 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Columns3 } from "lucide-react";
 import { cn } from "./cn";
 import { Checkbox } from "./field";
-import { Menu, MenuContent, MenuTrigger, MenuLabel } from "./overlay";
+import { Menu, MenuContent, MenuLabel, MenuSeparator, MenuTrigger } from "./overlay";
 import { DropdownMenu } from "radix-ui";
 
 export type Density = "compact" | "default" | "comfy";
-const ROW_H: Record<Density, number> = { compact: 28, default: 32, comfy: 40 };
+const ROW_H: Record<Density, number> = { compact: 32, default: 40, comfy: 48 };
+const DENSITIES: Density[] = ["compact", "default", "comfy"];
+
+/** meta колонки: выравнивание, ширина списка, ниже которой колонка прячется, и своя ширина колонки на телефоне */
+interface ColumnMeta { align?: "right"; hideBelow?: number; narrow?: number }
+
+const checkItem = "flex min-h-8 cursor-pointer items-center gap-2 rounded-[8px] px-2.5 text-[13px] outline-none data-[highlighted]:bg-hover";
 
 export type { ColumnDef };
 
@@ -27,6 +33,9 @@ export interface DataTableProps<T> {
   selected?: Set<string>;
   onSelectedChange?: (s: Set<string>) => void;
   density?: Density;
+  /** Высоту строк меняют в том же меню, что и колонки */
+  onDensity?: (d: Density) => void;
+  densityLabels?: { title: string } & Record<Density, string>;
   rowClassName?: (row: T) => string | undefined;
   /** Подсветка новых строк из Realtime на 3 с */
   highlightIds?: Set<string>;
@@ -58,18 +67,33 @@ function useStored<S>(key: string | undefined, initial: S): [S, React.Dispatch<R
  */
 export function DataTable<T>({
   data, columns, getRowId, activeId, onOpen, selectable, selected, onSelectedChange,
-  density = "default", rowClassName, highlightIds, storageKey, empty, columnsLabel = "Колонки", className,
+  density = "default", onDensity, densityLabels, rowClassName, highlightIds, storageKey, empty, columnsLabel = "Колонки", className,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [visibility, setVisibility] = useStored<VisibilityState>(storageKey && `${storageKey}:vis`, {});
   const [sizing, setSizing] = useStored<ColumnSizingState>(storageKey && `${storageKey}:size`, {});
   const lastClicked = React.useRef<number | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
+  // Открытая карточка сужает список: второстепенные колонки (meta.hideBelow) уходят сами, выбор человека в меню важнее
+  const [width, setWidth] = React.useState(Infinity);
+  React.useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    setWidth(el.clientWidth);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const columnVisibility = React.useMemo<VisibilityState>(() => {
+    const auto: VisibilityState = {};
+    for (const c of columns) if (c.id && ((c.meta as ColumnMeta | undefined)?.hideBelow ?? 0) > width) auto[c.id] = false;
+    return { ...auto, ...visibility };
+  }, [columns, width, visibility]);
   const [cursor, setCursor] = React.useState<number>(-1);
 
   const table = useReactTable({
     data, columns, getRowId: (r) => getRowId(r),
-    state: { sorting, columnVisibility: visibility, columnSizing: sizing },
+    state: { sorting, columnVisibility, columnSizing: sizing },
     onSortingChange: setSorting,
     onColumnVisibilityChange: setVisibility,
     onColumnSizingChange: setSizing,
@@ -79,6 +103,18 @@ export function DataTable<T>({
     getSortedRowModel: getSortedRowModel(),
     defaultColumn: { size: 140, minSize: 48 },
   });
+  const cols = table.getVisibleLeafColumns();
+  const narrow = width < 480; // на телефоне меню колонок уступает место данным
+  // Не помещается по ширине — сначала ужимаются самые широкие колонки (до 60%), кроме тех, что человек растянул сам
+  const colWidths = new Map(cols.map((c) => [c.id, narrow && !sizing[c.id] ? (c.columnDef.meta as ColumnMeta | undefined)?.narrow ?? c.getSize() : c.getSize()]));
+  let over = [...colWidths.values()].reduce((sum, w) => sum + w, (selectable ? 40 : 0) + (narrow ? 0 : 36)) - width;
+  for (const [id, w] of [...colWidths].sort((a, b) => b[1] - a[1])) {
+    if (over <= 0) break;
+    if (sizing[id]) continue;
+    const cut = Math.min(over, w * 0.4);
+    colWidths.set(id, w - cut);
+    over -= cut;
+  }
   const rows = table.getRowModel().rows;
   const rowH = ROW_H[density];
   const virtual = rows.length >= 200;
@@ -142,24 +178,24 @@ export function DataTable<T>({
     <div ref={scrollRef} className={cn("relative min-h-0 flex-1 overflow-auto", className)} role="grid" aria-rowcount={rows.length}>
       <table className="w-full min-w-max border-separate border-spacing-0 text-[13px]" style={{ tableLayout: "fixed" }}>
         <colgroup>
-          {selectable && <col style={{ width: 32 }} />}
-          {table.getVisibleLeafColumns().map((c) => <col key={c.id} style={{ width: c.getSize() }} />)}
-          <col style={{ width: 36 }} />
+          {selectable && <col style={{ width: 40 }} />}
+          {cols.map((c) => <col key={c.id} style={{ width: colWidths.get(c.id) }} />)}
+          {!narrow && <col style={{ width: 36 }} />}
         </colgroup>
         <thead className="sticky top-0 z-10">
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>
               {selectable && (
-                <th className="h-8 border-b border-line bg-subtle pl-3">
-                  <Checkbox aria-label="Выбрать все" checked={!!allSelected}
+                <th className="h-8 border-b border-line bg-bg pl-4">
+                  <Checkbox className="align-middle" aria-label="Выбрать все" checked={!!allSelected}
                     onChange={() => onSelectedChange?.(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} />
                 </th>
               )}
               {hg.headers.map((h) => {
-                const meta = h.column.columnDef.meta as { align?: "right" } | undefined;
+                const meta = h.column.columnDef.meta as ColumnMeta | undefined;
                 const sorted = h.column.getIsSorted();
                 return (
-                  <th key={h.id} className={cn("group relative h-8 select-none border-b border-line bg-subtle px-3 text-xs font-normal text-fg-muted", meta?.align === "right" ? "text-right" : "text-left")}
+                  <th key={h.id} className={cn("group relative h-8 select-none border-b border-line bg-bg px-2 text-xs font-medium text-fg-muted first:pl-4", meta?.align === "right" ? "text-right" : "text-left")}
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"}>
                     {h.isPlaceholder ? null : (
                       <button type="button" disabled={!h.column.getCanSort()} onClick={h.column.getToggleSortingHandler()}
@@ -175,23 +211,36 @@ export function DataTable<T>({
                   </th>
                 );
               })}
-              <th className="h-8 border-b border-line bg-subtle pr-2 text-right">
+              {!narrow && <th className="h-8 border-b border-line bg-bg pr-2 text-right">
                 <Menu>
-                  <MenuTrigger className="inline-flex size-6 items-center justify-center rounded-full text-fg-faint hover:bg-hover hover:text-fg" aria-label={columnsLabel}>
+                  <MenuTrigger className="inline-flex size-[26px] items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg" aria-label={columnsLabel}>
                     <Columns3 className="size-3.5" />
                   </MenuTrigger>
                   <MenuContent>
                     <MenuLabel>{columnsLabel}</MenuLabel>
                     {table.getAllLeafColumns().filter((c) => c.getCanHide()).map((c) => (
                       <DropdownMenu.CheckboxItem key={c.id} checked={c.getIsVisible()} onCheckedChange={(v) => c.toggleVisibility(!!v)} onSelect={(e) => e.preventDefault()}
-                        className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px] outline-none data-[highlighted]:bg-hover">
+                        className={checkItem}>
                         <span className="w-3 text-xs">{c.getIsVisible() ? "✓" : ""}</span>
                         {typeof c.columnDef.header === "string" ? c.columnDef.header : c.id}
                       </DropdownMenu.CheckboxItem>
                     ))}
+                    {onDensity && densityLabels && (
+                      <>
+                        <MenuSeparator />
+                        <MenuLabel>{densityLabels.title}</MenuLabel>
+                        <DropdownMenu.RadioGroup value={density} onValueChange={(v) => onDensity(v as Density)}>
+                          {DENSITIES.map((d) => (
+                            <DropdownMenu.RadioItem key={d} value={d} onSelect={(e) => e.preventDefault()} className={checkItem}>
+                              <span className="w-3 text-xs">{d === density ? "✓" : ""}</span>{densityLabels[d]}
+                            </DropdownMenu.RadioItem>
+                          ))}
+                        </DropdownMenu.RadioGroup>
+                      </>
+                    )}
                   </MenuContent>
                 </Menu>
-              </th>
+              </th>}
             </tr>
           ))}
         </thead>
@@ -206,26 +255,26 @@ export function DataTable<T>({
             return (
               <tr key={row.id} data-index={vi.index} aria-selected={isActive}
                 onClick={(e) => { setCursor(vi.index); if (e.shiftKey && selectable) toggleRow(row, vi.index, true); else onOpen?.(row.original); }}
-                className={cn("group cursor-pointer transition-colors [&>td]:border-b [&>td]:border-line",
+                className={cn("group cursor-pointer transition-colors [&>td]:border-b [&>td]:border-line [&>td:first-child]:pl-4",
                   isActive ? "bg-selected" : isSel ? "bg-hover" : "hover:bg-hover",
                   isCursor && !isActive && "outline outline-1 -outline-offset-1 outline-line-strong",
                   highlightIds?.has(row.id) && "animate-[flash_3s_ease-out]",
                   rowClassName?.(row.original))}
                 style={{ height: rowH }}>
                 {selectable && (
-                  <td className="pl-3" onClick={(e) => { e.stopPropagation(); toggleRow(row, vi.index, e.shiftKey); }}>
-                    <Checkbox aria-label="Выбрать" checked={!!isSel} readOnly />
+                  <td onClick={(e) => { e.stopPropagation(); toggleRow(row, vi.index, e.shiftKey); }}>
+                    <Checkbox className="align-middle" aria-label="Выбрать" checked={!!isSel} readOnly />
                   </td>
                 )}
                 {row.getVisibleCells().map((cell) => {
-                  const meta = cell.column.columnDef.meta as { align?: "right" } | undefined;
+                  const meta = cell.column.columnDef.meta as ColumnMeta | undefined;
                   return (
-                    <td key={cell.id} className={cn("truncate px-3 text-fg", meta?.align === "right" && "text-right tabular-nums")}>
+                    <td key={cell.id} className={cn("truncate px-2 text-fg", meta?.align === "right" && "text-right tabular-nums")}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   );
                 })}
-                <td />
+                {!narrow && <td />}
               </tr>
             );
           })}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
-/** Плавающая frosted-навигация (design.md): отступ от краёв, пилюли, белая CTA */
+/** Плавающая frosted-навигация (docs/design-public.md): отступ от краёв, пилюли, белая CTA */
 export async function SiteNav() {
   const t = await getTranslations("landing");
   return (

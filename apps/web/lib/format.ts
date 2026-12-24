@@ -64,6 +64,17 @@ export function formatTime(iso: string, tz = COMPANY_TZ_DEFAULT): string {
   return new Intl.DateTimeFormat("ru-RU", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 }
 
+/** «1 декабря»; год — только если он не текущий */
+export function formatDay(iso: string, tz = COMPANY_TZ_DEFAULT, now = Date.now()): string {
+  const year = dayKeyInTz(iso, tz).slice(0, 4) !== dayKeyInTz(new Date(now).toISOString(), tz).slice(0, 4);
+  return new Intl.DateTimeFormat("ru-RU", { timeZone: tz, day: "numeric", month: "long", ...(year && { year: "numeric" }) }).format(new Date(iso));
+}
+
+/** Время в списке: сегодня — «14:19», раньше — «22 дек., 14:19» */
+export function formatListTime(iso: string, tz = COMPANY_TZ_DEFAULT, now = Date.now()): string {
+  return dayKeyInTz(iso, tz) === dayKeyInTz(new Date(now).toISOString(), tz) ? formatTime(iso, tz) : formatDateTime(iso, tz);
+}
+
 /** Час в часовом поясе компании (0–23) */
 export function hourInTz(iso: string, tz = COMPANY_TZ_DEFAULT): number {
   return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hour12: false }).format(new Date(iso))) % 24;
@@ -78,6 +89,18 @@ export function plural(n: number, one: string, few: string, many: string): strin
   if (m10 === 1 && m100 !== 11) return one;
   if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
   return many;
+}
+
+/** Длительность словами для сроков и ожидания: «11 мин», «2 ч 41 мин», «4 дня» */
+export function formatSpan(ms: number): string {
+  const min = Math.max(1, Math.round(Math.abs(ms) / 60_000));
+  if (min < 60) return `${min} мин`;
+  if (min < 24 * 60) {
+    const h = Math.floor(min / 60), m = min % 60;
+    return m && h < 10 ? `${h} ч ${m} мин` : `${h} ч`;
+  }
+  const d = Math.round(min / (24 * 60));
+  return `${d} ${plural(d, "день", "дня", "дней")}`;
 }
 
 export const fmtInt = (n: number) => new Intl.NumberFormat("ru-RU").format(n);

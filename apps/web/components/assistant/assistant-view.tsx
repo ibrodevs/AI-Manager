@@ -8,7 +8,7 @@ import { Button, Field, Input, PageHeader, Select, Textarea, cn, toast } from "@
 import type { AssistantSettings, PhoneNumber } from "@/lib/data/types";
 import type { Plan } from "@all/types";
 import { updateAssistant, updateNumber } from "@/lib/actions";
-import { formatPhone } from "@/lib/format";
+import { formatPhone, plural } from "@/lib/format";
 import { TestCall } from "./test-call";
 import { WorkerCall } from "./worker-call";
 
@@ -46,14 +46,15 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
     window.speechSynthesis?.speak(u);
   };
 
-  const section = "flex flex-col gap-3 border-b border-line px-4 py-4 xl:px-6";
-  const h = "font-display text-[15px] font-medium tracking-[-0.01em]";
+  const changes = Object.keys(dirty).length;
+  const section = "flex flex-col gap-3.5 border-b border-line px-4 py-5 xl:px-6";
+  const h = "font-display text-[17px] font-bold leading-6 tracking-[-0.03em]";
+  // Выбранное — синим, как открытая запись в списке
+  const picked = "border-focus bg-info-bg";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={t("title")}>
-        {Object.keys(dirty).length > 0 && <span className="text-xs text-fg-muted">{Object.keys(dirty).length} изменений</span>}
-        <Button size="sm" variant="primary" loading={pending} disabled={!canEdit || !Object.keys(dirty).length || !disclosureOk} onClick={save}>{tc("save")}</Button>
-      </PageHeader>
+      <PageHeader title={t("title")} meta={changes > 0 ? `${changes} ${plural(changes, "изменение", "изменения", "изменений")}` : undefined}
+        action={<Button variant="primary" icon={<Check />} loading={pending} disabled={!canEdit || !changes || !disclosureOk} onClick={save}>{tc("save")}</Button>} />
       <div className="grid min-h-0 flex-1 grid-cols-1 max-lg:overflow-y-auto lg:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-h-0 lg:overflow-y-auto">
           <fieldset disabled={!canEdit} className="contents">
@@ -61,24 +62,24 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
               <h2 className={h}>{t("voice")}</h2>
               <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
                 {VOICES.map((v) => (
-                  <button key={v.id} type="button" onClick={() => set("voice", v.id)}
-                    className={cn("flex items-center gap-2 rounded-[10px] border px-3 py-2 text-left", s.voice === v.id ? "border-fg-muted bg-active" : "border-line hover:border-line-strong")}>
-                    <span className="min-w-0 flex-1"><span className="block text-[13px]">{v.name}</span><span className="block text-xs text-fg-muted">{v.desc}</span></span>
-                    <span role="button" tabIndex={0} aria-label={t("voiceListen")} onClick={(e) => { e.stopPropagation(); preview(s.greeting); }} className="inline-flex size-6 items-center justify-center rounded-full border border-line hover:bg-hover"><Play className="size-3" /></span>
+                  <button key={v.id} type="button" aria-pressed={s.voice === v.id} onClick={() => set("voice", v.id)}
+                    className={cn("flex items-center gap-2 rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left transition-colors", s.voice === v.id ? picked : "border-line hover:border-line-strong")}>
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{v.name}</span><span className="block text-xs text-fg-muted">{v.desc}</span></span>
+                    <span role="button" tabIndex={0} aria-label={t("voiceListen")} onClick={(e) => { e.stopPropagation(); preview(s.greeting); }} className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-active hover:bg-accent hover:text-accent-fg"><Play className="size-3 fill-current" /></span>
                   </button>
                 ))}
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <Field label={`${t("speed")}: ${s.speed.toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.05} value={s.speed} onChange={(e) => set("speed", Number(e.target.value))} className="accent-[var(--text)]" /></Field>
+                <Field label={`${t("speed")}: ${s.speed.toFixed(2)}×`}><input type="range" min={0.8} max={1.3} step={0.05} value={s.speed} onChange={(e) => set("speed", Number(e.target.value))} className="h-5 accent-[var(--accent)]" /></Field>
               </div>
               <div>
                 <p className="mb-1.5 text-xs text-fg-muted">{t("pronunciation")}</p>
                 <div className="flex flex-col gap-1.5">
                   {s.pronunciation.map((p, i) => (
-                    <div key={i} className="grid grid-cols-[1fr_1fr_28px] gap-2">
+                    <div key={i} className="grid grid-cols-[1fr_1fr_30px] gap-2">
                       <Input value={p.word} placeholder={t("word")} onChange={(e) => set("pronunciation", s.pronunciation.map((x, j) => (j === i ? { ...x, word: e.target.value } : x)))} />
                       <Input value={p.say} placeholder={t("say")} onChange={(e) => set("pronunciation", s.pronunciation.map((x, j) => (j === i ? { ...x, say: e.target.value } : x)))} />
-                      <button type="button" aria-label={tc("delete")} onClick={() => set("pronunciation", s.pronunciation.filter((_, j) => j !== i))} className="inline-flex size-8 items-center justify-center rounded-full text-fg-faint hover:bg-hover hover:text-fg"><X className="size-4" /></button>
+                      <button type="button" aria-label={tc("delete")} onClick={() => set("pronunciation", s.pronunciation.filter((_, j) => j !== i))} className="inline-flex size-[30px] items-center justify-center self-center rounded-full text-fg-muted hover:bg-hover hover:text-fg"><X className="size-4" /></button>
                     </div>
                   ))}
                   <Button size="sm" variant="ghost" icon={<Plus />} className="w-fit" onClick={() => set("pronunciation", [...s.pronunciation, { word: "", say: "" }])}>{tc("add")}</Button>
@@ -99,11 +100,11 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
 
             <section className={section}>
               <h2 className={h}>{t("salesScript")}</h2>
-              <p className="text-xs text-fg-muted">{t("salesScriptHint")}</p>
+              <p className="-mt-2 text-[13px] text-pretty text-fg-muted">{t("salesScriptHint")}</p>
               <Field label={t("salesScriptText")} htmlFor="assistant-sales-script">
                 <Textarea id="assistant-sales-script" rows={6} maxLength={2000} value={s.salesScript ?? ""} placeholder={t("salesScriptPlaceholder")} onChange={(e) => set("salesScript", e.target.value)} />
               </Field>
-              <p className="text-xs text-fg-faint">{(s.salesScript ?? "").length}/2000</p>
+              <p className="-mt-2 text-right font-mono text-[11px] text-fg-muted">{(s.salesScript ?? "").length}/2000</p>
             </section>
 
             <section className={section}>
@@ -114,19 +115,19 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
                   const laterPhase = m === "booking" || m === "semi";
                   const locked = !inPlan || laterPhase;
                   return (
-                    <div key={m} className={cn("rounded-[10px] border", s.mode === m ? "border-fg-muted bg-active" : "border-line")}>
+                    <div key={m} className={cn("rounded-[var(--radius-card)] border", s.mode === m ? picked : "border-line")}>
                       <button type="button" disabled={locked} onClick={() => set("mode", m)}
-                        className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left enabled:hover:bg-hover disabled:cursor-not-allowed">
-                        <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", s.mode === m ? "border-fg bg-fg text-bg" : "border-line-strong")}>{s.mode === m && <Check className="size-3" />}</span>
+                        className="flex w-full items-start gap-2.5 rounded-[var(--radius-card)] px-3.5 py-3 text-left enabled:hover:bg-hover disabled:cursor-not-allowed">
+                        <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", s.mode === m ? "border-accent bg-accent text-accent-fg" : "border-line-strong")}>{s.mode === m && <Check className="size-3" />}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5 text-[13px]">{t(`modes.${m}`)}{locked && <Lock className="size-3 text-fg-faint" />}</span>
-                          <span className="block text-xs text-fg-muted">{t(`modesHint.${m}`)}</span>
-                          {inPlan && laterPhase && <span className="mt-1 block text-xs text-fg-faint">{tc("comingPhase")}</span>}
+                          <span className="flex items-center gap-1.5 text-sm font-semibold">{t(`modes.${m}`)}{locked && <Lock className="size-3.5 text-fg-muted" aria-hidden />}</span>
+                          <span className="block text-[13px] text-pretty text-fg-muted">{t(`modesHint.${m}`)}</span>
+                          {inPlan && laterPhase && <span className="mt-1 block text-xs text-fg-muted">{tc("comingPhase")}</span>}
                         </span>
                       </button>
                       {!inPlan && (canBilling
-                        ? <Link href="/app/billing" className="mx-3 mb-2.5 inline-block text-xs text-fg underline">{tc("unavailablePlan")} · {tc("changePlan")}</Link>
-                        : <span className="mx-3 mb-2.5 block text-xs text-fg-faint">{tc("unavailablePlan")}</span>)}
+                        ? <Link href="/app/billing" className="mx-3.5 mb-3 inline-block text-[13px] font-semibold text-link hover:underline">{tc("unavailablePlan")} · {tc("changePlan")}</Link>
+                        : <span className="mx-3.5 mb-3 block text-xs text-fg-muted">{tc("unavailablePlan")}</span>)}
                     </div>
                   );
                 })}
@@ -135,23 +136,23 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
 
             {numbers.length > 0 && <section className={section}>
               <h2 className={h}>{t("schedule")}</h2>
-              <p className="-mt-2 text-xs text-fg-muted">{t("scheduleHint")}</p>
-              <ul className="rounded-[10px] border border-line">
+              <p className="-mt-2 text-[13px] text-pretty text-fg-muted">{t("scheduleHint")}</p>
+              <ul className="rounded-[var(--radius-card)] border border-line">
                 {numbers.map((n) => <NumberRow key={n.id} n={n} />)}
               </ul>
             </section>}
 
             <section className={section}>
               <h2 className={h}>{t("handoff")}</h2>
-              <p className="-mt-1 rounded-[10px] bg-subtle px-3 py-2 text-xs text-fg-muted">{t("mandatoryRules")}</p>
+              <p className="rounded-[var(--radius-card)] bg-subtle px-3.5 py-2.5 text-[13px] text-pretty text-fg-secondary">{t("mandatoryRules")}</p>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label={t("handoffRules")} className="md:col-span-2"><Textarea rows={2} value={s.handoffRules} onChange={(e) => set("handoffRules", e.target.value)} /></Field>
                 <Field label={t("handoffQueue")}>
                   <div className="flex flex-wrap gap-1.5">
                     {members.map((m) => {
                       const on = s.handoffQueue.includes(m.userId);
-                      return <button key={m.userId} type="button" onClick={() => set("handoffQueue", on ? s.handoffQueue.filter((x) => x !== m.userId) : [...s.handoffQueue, m.userId])}
-                        className={cn("h-7 rounded-full border px-2.5 text-xs", on ? "border-fg-muted bg-active text-fg" : "border-line text-fg-muted")}>{on && `${s.handoffQueue.indexOf(m.userId) + 1}. `}{m.name}</button>;
+                      return <button key={m.userId} type="button" aria-pressed={on} onClick={() => set("handoffQueue", on ? s.handoffQueue.filter((x) => x !== m.userId) : [...s.handoffQueue, m.userId])}
+                        className={cn("h-[30px] rounded-full border px-3 text-[13px]", on ? "border-transparent bg-info-bg font-semibold text-info" : "border-line text-fg-secondary hover:bg-hover")}>{on && `${s.handoffQueue.indexOf(m.userId) + 1}. `}{m.name}</button>;
                     })}
                   </div>
                 </Field>
@@ -170,17 +171,17 @@ export function AssistantView({ settings, numbers, plan, members, canEdit, canBi
                   </Select>
                 </Field>
               </div>
-              <p className="text-xs text-fg-faint">{te("receive.always")}: AI берёт все звонки; {te("receive.no_answer").toLowerCase()}: сначала звонят сотрудники.</p>
+              <p className="text-xs text-pretty text-fg-muted">{te("receive.always")}: AI берёт все звонки; {te("receive.no_answer").toLowerCase()}: сначала звонят сотрудники.</p>
             </section>
           </fieldset>
         </div>
         {/* На телефоне тест AI — первым: это главный сценарий демо */}
         <aside className="flex min-h-0 flex-col border-l border-line max-lg:order-first max-lg:h-[78dvh] max-lg:border-b max-lg:border-l-0">
           {workerCall && (
-            <div role="group" aria-label={tw("modes")} className="flex gap-1 border-b border-line p-2">
+            <div role="group" aria-label={tw("modes")} className="mx-4 mt-3 flex gap-0.5 rounded-full bg-active p-0.5">
               {(["browser", "worker"] as const).map((mode) => (
                 <button key={mode} type="button" aria-pressed={testMode === mode} onClick={() => setTestMode(mode)}
-                  className={cn("h-7 flex-1 rounded-full px-2.5 text-xs", testMode === mode ? "bg-active text-fg" : "text-fg-muted hover:bg-hover")}>{tw(`mode.${mode}`)}</button>
+                  className={cn("h-[26px] flex-1 rounded-full px-2.5 text-[13px] transition-colors", testMode === mode ? "bg-segment font-semibold" : "font-medium text-fg-secondary hover:text-fg")}>{tw(`mode.${mode}`)}</button>
               ))}
             </div>
           )}
@@ -198,8 +199,8 @@ function NumberRow({ n }: { n: PhoneNumber }) {
   const [sec, setSec] = React.useState(n.noAnswerSeconds ?? 15);
   const save = async (p: Parameters<typeof updateNumber>[1]) => { const r = await updateNumber(n.id, p); if (!r.ok) toast.error(r.error); else toast(t("saved")); };
   return (
-    <li className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
-      <span className="w-40 text-[13px] tabular-nums">{formatPhone(n.e164)}</span>
+    <li className="flex min-h-[50px] flex-wrap items-center gap-3 border-b border-line px-3.5 py-2 last:border-b-0">
+      <span className="w-40 font-mono text-[13px]">{formatPhone(n.e164)}</span>
       <Select value={receive} className="w-56" onChange={(e) => { const v = e.target.value as PhoneNumber["receive"]; setReceive(v); void save({ receive: v }); }}>
         {(["always", "no_answer", "schedule"] as const).map((r) => <option key={r} value={r}>{te(`receive.${r}`)}</option>)}
       </Select>

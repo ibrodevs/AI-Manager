@@ -2,13 +2,14 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Copy, Link2, Plus, UserMinus, X, Crown } from "lucide-react";
+import { Copy, Link2, Plus, UserMinus, Crown } from "lucide-react";
 import {
   Avatar, Button, Checkbox, ConfirmDialog, DataTable, Field, Input, PageHeader, Pill, SectionTitle, Select, Sheet, SplitView, Tooltip, toast, type ColumnDef,
 } from "@all/ui";
 import type { Member, MemberRole } from "@all/types";
 import { disableMember, inviteMember, linkTelegram, updateMember } from "@/lib/actions";
 import { formatPhone, relativeTime } from "@/lib/format";
+import { CardNav } from "../calls/call-card";
 
 const MATRIX: [string, Record<MemberRole, string>][] = [
   ["Звонки, заявки, чаты", { owner: "Все", admin: "Все", staff: "Свои", accountant: "Нет" }],
@@ -30,19 +31,17 @@ export function TeamView({ members, branches }: { members: Member[]; branches: {
   const [open, setOpen] = React.useState<string>();
   const [invite, setInvite] = React.useState(false);
   const columns = React.useMemo<ColumnDef<Member, unknown>[]>(() => [
-    { id: "name", header: t("colName"), size: 230, accessorFn: (m) => m.name, cell: ({ row }) => <span className="flex items-center gap-2"><Avatar name={row.original.name} />{row.original.name}</span> },
+    { id: "name", header: t("colName"), size: 230, accessorFn: (m) => m.name, cell: ({ row }) => <span className="flex items-center gap-2"><Avatar name={row.original.name} /><span className="truncate text-sm font-medium">{row.original.name}</span></span> },
     { id: "role", header: t("colRole"), size: 130, accessorFn: (m) => m.role, cell: ({ row }) => te(`role.${row.original.role}`) },
-    { id: "branches", header: t("colBranches"), size: 170, enableSorting: false, cell: ({ row }) => <span className="text-fg-muted">{row.original.branchIds.map((id) => branches.find((b) => b.id === id)?.name).filter(Boolean).join(", ") || "—"}</span> },
-    { id: "tg", header: t("colTelegram"), size: 120, accessorFn: (m) => m.telegramLinked, cell: ({ row }) => (row.original.telegramLinked ? <Pill tone="success">{t("linked")}</Pill> : <Pill>{t("notLinked")}</Pill>) },
-    { id: "last", header: t("colLastSeen"), size: 130, accessorFn: (m) => m.lastSeenAt ?? "", cell: ({ row }) => <span className="text-fg-muted">{row.original.lastSeenAt ? relativeTime(row.original.lastSeenAt) : "—"}</span> },
+    { id: "branches", header: t("colBranches"), size: 170, enableSorting: false, meta: { hideBelow: 720 }, cell: ({ row }) => <span className="text-fg-secondary">{row.original.branchIds.map((id) => branches.find((b) => b.id === id)?.name).filter(Boolean).join(", ") || "—"}</span> },
+    { id: "tg", header: t("colTelegram"), size: 120, meta: { hideBelow: 860 }, accessorFn: (m) => m.telegramLinked, cell: ({ row }) => (row.original.telegramLinked ? <Pill tone="success">{t("linked")}</Pill> : <Pill>{t("notLinked")}</Pill>) },
+    { id: "last", header: t("colLastSeen"), size: 130, meta: { hideBelow: 560 }, accessorFn: (m) => m.lastSeenAt ?? "", cell: ({ row }) => <span suppressHydrationWarning className="text-fg-muted">{row.original.lastSeenAt ? relativeTime(row.original.lastSeenAt) : "—"}</span> },
     { id: "status", header: t("colStatus"), size: 110, accessorFn: (m) => (m.disabledAt ? 1 : 0), cell: ({ row }) => (row.original.disabledAt ? <Pill tone="danger">{t("disabled")}</Pill> : row.original.lastSeenAt ? <Pill tone="success">{t("active")}</Pill> : <Pill tone="info">{t("invited")}</Pill>) },
   ], [t, te, branches]);
   const current = members.find((m) => m.id === open);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={t("title")} meta={members.filter((m) => !m.disabledAt).length}>
-        <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setInvite(true)}>{t("invite")}</Button>
-      </PageHeader>
+      <PageHeader title={t("title")} meta={members.filter((m) => !m.disabledAt).length} action={<Button variant="primary" icon={<Plus />} onClick={() => setInvite(true)}>{t("invite")}</Button>} />
       <SplitView storageKey="team" onClose={() => setOpen(undefined)}
         list={<DataTable data={members} columns={columns} getRowId={(m) => m.id} activeId={open} onOpen={(m) => setOpen(m.id)} storageKey="team:table" columnsLabel={tc("columns")} />}
         detail={current ? <MemberCard key={current.id} m={current} members={members} branches={branches} onClose={() => setOpen(undefined)} onChanged={() => router.refresh()} /> : undefined} />
@@ -63,12 +62,14 @@ function MemberCard({ m, members, branches, onClose, onChanged }: { m: Member; m
   const isOwner = m.role === "owner";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2.5">
-        <Avatar name={m.name} className="size-7 text-[11px]" />
-        <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{m.name}</p><p className="truncate text-xs text-fg-muted">{m.email ?? formatPhone(m.phone)}</p></div>
-        <button onClick={onClose} aria-label="Esc" className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
+      <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-5 pb-4 pt-3 max-md:px-4">
+        <CardNav onClose={onClose}><span className="truncate">{te(`role.${m.role}`)}</span></CardNav>
+        <div className="flex items-center gap-3.5">
+          <Avatar name={m.name} className="size-12 text-base" />
+          <div className="min-w-0 flex-1"><h2 className="truncate font-display text-[22px] font-bold leading-[27px] tracking-[-0.03em]">{m.name}</h2><p className="truncate text-[13px] text-fg-muted">{m.email ?? formatPhone(m.phone)}</p></div>
+        </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-md:px-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("role")}>
             <Select value={m.role} disabled={isOwner || !!m.disabledAt} onChange={(e) => save({ role: e.target.value as MemberRole })}>
@@ -78,20 +79,20 @@ function MemberCard({ m, members, branches, onClose, onChanged }: { m: Member; m
           <Field label={t("transferPhone")}><Input value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => phone && save({ transferPhone: phone })} placeholder="+996 …" /></Field>
         </div>
         {m.role === "admin" && (
-          <section className="mt-4">
+          <section className="mt-5">
             <SectionTitle>{t("permissions")}</SectionTitle>
             {(["edit_questionnaire", "integrations"] as const).map((p) => (
-              <label key={p} className="flex h-8 items-center gap-2 text-[13px]"><Checkbox checked={!!m.permissions[p]} onChange={(e) => save({ permissions: { ...m.permissions, [p]: e.target.checked } })} />{t(`perm.${p}`)}</label>
+              <label key={p} className="flex min-h-8 items-center gap-2 text-[13px]"><Checkbox checked={!!m.permissions[p]} onChange={(e) => save({ permissions: { ...m.permissions, [p]: e.target.checked } })} />{t(`perm.${p}`)}</label>
             ))}
           </section>
         )}
-        <section className="mt-4">
+        <section className="mt-5">
           <SectionTitle>{t("branches")}</SectionTitle>
           {branches.map((b) => (
-            <label key={b.id} className="flex h-8 items-center gap-2 text-[13px]"><Checkbox checked={m.branchIds.includes(b.id)} onChange={(e) => save({ branchIds: e.target.checked ? [...m.branchIds, b.id] : m.branchIds.filter((x) => x !== b.id) })} />{b.name}</label>
+            <label key={b.id} className="flex min-h-8 items-center gap-2 text-[13px]"><Checkbox checked={m.branchIds.includes(b.id)} onChange={(e) => save({ branchIds: e.target.checked ? [...m.branchIds, b.id] : m.branchIds.filter((x) => x !== b.id) })} />{b.name}</label>
           ))}
         </section>
-        <section className="mt-4">
+        <section className="mt-5">
           <SectionTitle>{t("colTelegram")}</SectionTitle>
           {m.telegramLinked ? <Pill tone="success">{t("linked")}</Pill> : (
             link ? (
@@ -99,14 +100,14 @@ function MemberCard({ m, members, branches, onClose, onChanged }: { m: Member; m
             ) : <Button size="sm" icon={<Link2 />} onClick={async () => { const r = await linkTelegram(m.id); if (r.ok) setLink(r.data); }}>{t("linkTelegram")}</Button>
           )}
         </section>
-        <section className="mt-4">
+        <section className="mt-5">
           <SectionTitle>{t("matrix")}</SectionTitle>
-          <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-xs">
-            {MATRIX.map(([label, v]) => <React.Fragment key={label}><dt className="text-fg-muted">{label}</dt><dd className="text-right">{v[m.role]}</dd></React.Fragment>)}
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-[13px]">
+            {MATRIX.map(([label, v]) => <React.Fragment key={label}><dt className="text-fg-muted">{label}</dt><dd className="text-right font-medium">{v[m.role]}</dd></React.Fragment>)}
           </dl>
         </section>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2 border-t border-line px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap gap-2 border-t border-line px-5 py-2.5 empty:hidden max-md:px-4">
         {!isOwner && !m.disabledAt && <Button size="sm" variant="danger" icon={<UserMinus />} onClick={() => setDisableOpen(true)}>{t("disable")}</Button>}
         {!isOwner && m.role === "admin" && (
           <Tooltip content={t("transferOwnerHint")}><span><Button size="sm" icon={<Crown />} disabled>{t("transferOwner")}</Button></span></Tooltip>

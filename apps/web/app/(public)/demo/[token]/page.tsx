@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { geist } from "@/components/public/fonts";
 import { SiteNav } from "@/components/public/site-chrome";
 import { DemoRecording } from "@/components/public/demo-widgets";
 import { admin } from "@/lib/data/queries";
@@ -17,7 +18,7 @@ export default async function DemoResult({ params }: { params: Promise<{ token: 
   const t = await getTranslations("demo");
   const call = admin.demoCalls().find((c) => c.token === token) ?? (token === "example" ? admin.demoCalls()[0] : undefined);
   if (!call) {
-    return <div data-theme="dark" className="flex min-h-dvh items-center justify-center bg-[#0a0a0a] text-[#ededed]"><SiteNav /><p>{t("notFound")}</p></div>;
+    return <div data-theme="dark" className={`public-dark flex min-h-dvh items-center justify-center bg-[#0a0a0a] text-[#ededed] ${geist.variable}`}><SiteNav /><p>{t("notFound")}</p></div>;
   }
   const turns = [
     ["ai", "Здравствуйте! Это демо-линия ALL-менеджера. Кем мне быть: автосервис, клиника, салон, стоматология или поликлиника?"], ["caller", "Давайте автосервис."],
@@ -28,7 +29,7 @@ export default async function DemoResult({ params }: { params: Promise<{ token: 
   let ms = 300;
   const tt = turns.map(([speaker, text], seq) => { const d = Math.max(1200, text.length * 60); const r = { seq, speaker, startMs: ms, endMs: ms + d, text, interrupted: false }; ms += d + 400; return r; });
   return (
-    <div data-theme="dark" className="min-h-dvh bg-[#0a0a0a] text-[#ededed]">
+    <div data-theme="dark" className={`public-dark min-h-dvh bg-[#0a0a0a] text-[#ededed] ${geist.variable}`}>
       <SiteNav />
       <section className="hero-horizon pb-14 pt-28">
         <div className="mx-auto max-w-[1200px] px-4">

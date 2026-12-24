@@ -2,11 +2,14 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Bot, Check, ChevronLeft, ChevronRight, Lock, Phone, Plus, Ticket as TicketIcon, UserPlus, UserX, X } from "lucide-react";
-import { Button, CardAction, Checkbox, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, Tooltip, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Lock, Phone, Plus, Ticket as TicketIcon, UserPlus, UserX, X } from "lucide-react";
+import { Button, CardAction, Checkbox, EmptyState, Field, Input, KanbanBoard, PageHeader, Pill, SectionTitle, Segmented, Select, Textarea, Tooltip, buttonClass, cn, toast, type KanbanColumn, type Tone } from "@all/ui";
 import type { Appointment, Resource, Ticket, WaitlistEntry } from "@all/types";
 import { addToWaitlist, cancelTicket, createAppointment, createCalendarResource, moveAppointment, updateAppointment, offerToNext, resolveOffer, setAppointmentStatus } from "@/lib/actions-1b";
+import { DAY_HOURS, SLOT_MIN, calendarClock, nextFree } from "@/lib/calendar-clock";
+import { useNow } from "@/lib/use-now";
 import { useRealtime } from "@/lib/use-realtime";
+import { useBoardLabels } from "@/lib/use-board-labels";
 import { formatPhone, formatTime as baseFormatTime } from "@/lib/format";
 
 type Data = {
@@ -18,30 +21,46 @@ type Data = {
   branches: { id: string; name: string }[];
 };
 
-import { calendarClock } from "@/lib/calendar-clock";
+/** Данные клиента, с которыми открыли «Новую запись» из заявки или контакта */
+export interface BookingPrefill { contactName?: string; contactPhone?: string; note?: string; service?: string }
+
 const TimezoneContext = React.createContext("Asia/Bishkek");
 function useCalendarClock() {
   const timezone = React.useContext(TimezoneContext);
   return React.useMemo(() => ({ ...calendarClock(timezone), formatTime: (iso: string) => baseFormatTime(iso, timezone) }), [timezone]);
 }
-const STEP = 15;
-const DAY_START = 8;
-const DAY_END = 21;
-const ROW_PX = 14; // высота 15-минутного слота
+const STEP = SLOT_MIN;
+const [DAY_START, DAY_END] = DAY_HOURS;
+const ROW_PX = 18; // высота 15-минутного слота: час — 72 px
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAYS_RU = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
-// Цвет по услуге — из нейтральной палитры (design.md: без новых брендовых цветов), различимы яркостью и штриховкой
-const SERVICE_SHADES = ["rgba(237,237,237,0.16)", "rgba(237,237,237,0.10)", "rgba(143,179,255,0.16)", "rgba(60,203,127,0.14)", "rgba(245,165,36,0.14)", "rgba(237,237,237,0.22)"];
-const shadeFor = (id?: string) => SERVICE_SHADES[id ? Math.abs([...id].reduce((h, c) => h * 31 + c.charCodeAt(0), 0)) % SERVICE_SHADES.length : 0]!;
-const STATUS_TONE: Record<Appointment["status"], Tone> = { held: "warning", booked: "info", cancelled: "neutral", done: "success", no_show: "danger", blocked: "neutral" };
-
-export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false, canEdit = false }: { data: Data; timezone?: string; canManageResources?: boolean; canEdit?: boolean }) {
-  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} canManageResources={canManageResources} canEdit={canEdit} /></TimezoneContext.Provider>;
+/** Цвет услуги по её месту в списке услуг: не меняется, когда записей становится больше или меньше */
+const CAL_COLORS = 6;
+const colorFor = (services: Data["services"], id?: string) => { const i = services.findIndex((x) => x.id === id); return `var(--cal-${i < 0 ? CAL_COLORS : (i % CAL_COLORS) + 1})`; };
+const STATUS_LOOK: Record<Appointment["status"], { tone: Tone; look?: "solid" | "outline" }> = {
+  held: { tone: "warning" }, booked: { tone: "info" }, cancelled: { tone: "neutral", look: "outline" }, done: { tone: "success", look: "solid" }, no_show: { tone: "danger" }, blocked: { tone: "neutral" },
+};
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+/** «Сегодня, 15:30–16:15», «Суббота, 26 декабря, 11:00» */
+function useWhen() {
+  const t = useTranslations("calendar");
+  const { dayStart, formatTime, timezone } = useCalendarClock();
+  return React.useCallback((a: Pick<Appointment, "startsAt" | "endsAt">, range = false) => {
+    const at = Date.parse(a.startsAt);
+    const day = dayStart(at) === dayStart(Date.now()) ? t("today") : cap(new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(at)));
+    return `${day}, ${formatTime(a.startsAt)}${range ? `–${formatTime(a.endsAt)}` : ""}`;
+  }, [t, dayStart, formatTime, timezone]);
 }
 
-function CalendarContent({ data: initial, canManageResources, canEdit }: { data: Data; canManageResources: boolean; canEdit: boolean }) {
+export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false, canEdit = false, prefill }: { data: Data; timezone?: string; canManageResources?: boolean; canEdit?: boolean; prefill?: BookingPrefill }) {
+  return <TimezoneContext.Provider value={timezone}><CalendarContent key={timezone} data={data} canManageResources={canManageResources} canEdit={canEdit} prefill={prefill} /></TimezoneContext.Provider>;
+}
+
+interface Draft { resourceId: string; startsAt: number; prefill?: BookingPrefill }
+
+function CalendarContent({ data: initial, canManageResources, canEdit, prefill }: { data: Data; canManageResources: boolean; canEdit: boolean; prefill?: BookingPrefill }) {
   const { dayStart, localDate, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const router = useRouter();
@@ -49,14 +68,19 @@ function CalendarContent({ data: initial, canManageResources, canEdit }: { data:
   React.useEffect(() => setData({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }), [initial]);
   const [mode, setMode] = React.useState<"appointments" | "tickets">("appointments");
   const [view, setView] = React.useState<"day" | "week" | "board">("day");
-  const [day, setDay] = React.useState(() => dayStart(Date.now()));
   const [hidden, setHidden] = React.useState<Set<string>>(new Set());
   const [selected, setSelected] = React.useState<Appointment | null>(null);
   const [editing, setEditing] = React.useState(false);
-  const [draft, setDraft] = React.useState<{ resourceId: string; startsAt: number } | null>(null);
+  const [draft, setDraft] = React.useState<Draft | null>(() => {
+    const first = initial.resources[0];
+    if (!canEdit || !prefill || !first) return null;
+    const busy = initial.appointments.filter((a) => a.resourceId === first.id && a.status !== "cancelled" && a.status !== "no_show");
+    return { resourceId: first.id, startsAt: nextFree(dayStart, busy, serviceFor(initial.services, prefill.service)?.durationMin ?? 60), prefill };
+  });
+  const [day, setDay] = React.useState(() => dayStart(draft?.startsAt ?? Date.now()));
   const [resourceOpen, setResourceOpen] = React.useState(false);
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id); }, []);
+  const [asksOpen, setAsksOpen] = React.useState(false);
+  const now = useNow();
 
   useRealtime((e) => {
     if (e.type === "appointment.changed") {
@@ -78,87 +102,152 @@ function CalendarContent({ data: initial, canManageResources, canEdit }: { data:
     toast(t("moved"));
   };
 
+  const replace = (a: Appointment) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }));
+  const open = (a: Appointment) => { setResourceOpen(false); setDraft(null); setEditing(false); setAsksOpen(false); setSelected(a); };
+  const closePanel = () => { setSelected(null); setDraft(null); setResourceOpen(false); setEditing(false); };
+  const newResource = () => { closePanel(); setResourceOpen(true); };
+  // Время, которое собрал AI или коллега, а клиенту ещё не подтвердили
+  const asks = canEdit ? data.appointments.filter((a) => a.status === "held" && Date.parse(a.startsAt) > now && a.id !== selected?.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [];
+  const panel = !!(selected || draft || resourceOpen);
+  const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, ...o }).format(new Date(ms));
+  const date = view === "week"
+    ? new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, day: "numeric", month: "long" }).formatRange(new Date(days[0]!), new Date(days[6]!))
+    : cap(fmt(day, { weekday: "long", day: "numeric", month: "long" }));
+  const shown = data.appointments.filter((a) => days.includes(dayStart(Date.parse(a.startsAt))) && !hidden.has(a.resourceId));
+  // Услуг бывает больше, чем цветов: в подписи цвет объясняем всеми услугами дня, которые его носят
+  const legend = [...data.services.filter((x) => shown.some((a) => a.serviceId === x.id && a.status !== "blocked"))
+    .reduce((m, x) => m.set(colorFor(data.services, x.id), [...(m.get(colorFor(data.services, x.id)) ?? []), x.name]), new Map<string, string[]>())];
+  const noResources = data.resources.length === 0 ? (canManageResources ? "noResourcesOwner" : "noResources") : "selectResource";
+  const step = (dir: 1 | -1) => setDay((d) => dayStart(d + dir * (view === "week" ? 7 : 1) * 24 * HOUR + 12 * HOUR));
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader title={t("title")}>
-        <Segmented label="Режим" value={mode} onChange={setMode} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon /> }]} />
-        {mode === "appointments" && <>
-          <Segmented label="Масштаб" value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "board", label: t("board") }]} />
-          {canManageResources && <Button size="sm" icon={<Plus />} onClick={() => { setSelected(null); setDraft(null); setResourceOpen(true); }}>{t("addResource")}</Button>}
-          {!canEdit ? null : resources.length === 0 ? (
-            <Tooltip content={t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}>
-              <span><Button size="sm" variant="primary" icon={<Plus />} disabled>{t("newAppt")}</Button></span>
-            </Tooltip>
-          ) : (
-            <Button size="sm" variant="primary" icon={<Plus />} onClick={() => setDraft({ resourceId: resources[0]!.id, startsAt: day + 10 * HOUR })}>{t("newAppt")}</Button>
-          )}
-        </>}
-      </PageHeader>
-      {mode === "tickets" ? <TicketsMode tickets={data.tickets} waitlist={data.waitlist} /> : (
-        <div className="flex min-h-0 flex-1">
-          {/* Слева: мини-календарь и ресурсы 220px */}
-          <aside className="flex w-[220px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-line p-3 max-lg:hidden">
-            <MiniCalendar day={day} onPick={setDay} appointments={data.appointments} />
-            <div>
-              <SectionTitle>{t("resources")}</SectionTitle>
+      <PageHeader title={t("title")} meta={mode === "appointments" ? date : undefined}
+        action={mode === "appointments" && canEdit && (resources.length === 0
+          ? <Tooltip content={t(noResources)}><span><Button variant="primary" icon={<Plus />} disabled>{t("newAppt")}</Button></span></Tooltip>
+          : <Button variant="primary" icon={<Plus />} onClick={() => { closePanel(); setDraft({ resourceId: resources[0]!.id, startsAt: day + 10 * HOUR }); }}>{t("newAppt")}</Button>)} />
+      <div className="flex min-h-0 flex-1">
+        {/* Слева: месяц, кто принимает, что значат цвета. На узком экране уступает место открытой записи */}
+        {mode === "appointments" && (
+          <aside className={cn("flex w-[204px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-line px-3 py-3.5 max-lg:hidden", (panel || asks.length > 0) && "max-[1360px]:hidden")}>
+            <MiniCalendar key={localDate(day).toISOString().slice(0, 7)} day={day} now={now} onPick={setDay} appointments={data.appointments} />
+            <fieldset className="flex flex-col gap-0.5">
+              <legend className="sr-only">{t("resources")}</legend>
+              <SectionTitle aside={canManageResources && <button type="button" onClick={newResource} aria-label={t("addResource")} title={t("addResource")} className="inline-flex size-[26px] items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg"><Plus className="size-4" /></button>}>{t("resources")}</SectionTitle>
               {data.resources.map((r) => (
-                <label key={r.id} className="flex h-7 items-center gap-2 text-[13px]">
+                <label key={r.id} className="flex min-h-[30px] items-center gap-2 text-[13px]">
                   <Checkbox checked={!hidden.has(r.id)} onChange={() => setHidden((h) => { const n = new Set(h); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} />
-                  <span className="flex-1 truncate">{r.name}</span>
-                  <span className="text-[11px] tabular-nums text-fg-faint">{data.appointments.filter((a) => a.resourceId === r.id && dayStart(new Date(a.startsAt).getTime()) === day && a.status !== "blocked").length}</span>
+                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                  <span className="tabular-nums text-fg-muted">{data.appointments.filter((a) => a.resourceId === r.id && dayStart(Date.parse(a.startsAt)) === day && a.status !== "blocked").length}</span>
                 </label>
               ))}
-            </div>
-            <div className="text-[11px] leading-4 text-fg-faint">{t("dragHint")}. {t("legend")}.</div>
-            <div className="flex flex-col gap-1.5">
-              {data.services.slice(0, 6).map((s) => <span key={s.id} className="flex items-center gap-2 text-[11px] text-fg-muted"><span className="size-2.5 rounded-[3px]" style={{ background: shadeFor(s.id) }} />{s.name}</span>)}
-            </div>
-          </aside>
-
-          {/* Центр: сетка ресурсов */}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-              <Button size="icon-sm" variant="ghost" aria-label="Назад" onClick={() => setDay((d) => d - (view === "week" ? 7 : 1) * 24 * HOUR)}><ChevronLeft /></Button>
-              <Button size="sm" onClick={() => setDay(dayStart(Date.now()))}>{t("today")}</Button>
-              <Button size="icon-sm" variant="ghost" aria-label="Вперёд" onClick={() => setDay((d) => d + (view === "week" ? 7 : 1) * 24 * HOUR)}><ChevronRight /></Button>
-              <span className="text-[13px] font-medium">{new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(day))}</span>
-            </div>
-            {resources.length === 0 ? (
-              <p className="p-6 text-sm text-fg-muted">{t(data.resources.length === 0 ? canManageResources ? "noResourcesOwner" : "noResources" : "selectResource")}</p>
-            ) : view === "board" ? (
-              <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={setSelected} canEdit={canEdit}
-                onChanged={(a) => setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") }))} />
-            ) : (
-              <Grid columns={columns} appointments={data.appointments} now={now} multiDay={view === "week"}
-                onSelect={(a) => { setResourceOpen(false); setEditing(false); setSelected(a); }} onSlot={(resourceId, startsAt) => { if (!canEdit) return; setResourceOpen(false); setDraft({ resourceId, startsAt }); }} onMove={onMove} selectedId={selected?.id} canEdit={canEdit} />
+            </fieldset>
+            {view !== "board" && (
+              <div className="flex flex-col gap-2 text-[13px] leading-[18px]">
+                <SectionTitle>{t("legend")}</SectionTitle>
+                {legend.map(([color, names]) => <Legend key={color} mark={<span className="size-4 rounded-[5px]" style={{ background: color }} />}>{names.map((n, i) => (i ? n.charAt(0).toLowerCase() + n.slice(1) : n)).join(", ")}</Legend>)}
+                <Legend mark={<span className="size-4 rounded-[5px] border border-line-strong" />}>{t("legendPast")}</Legend>
+                <Legend mark={<span className="size-4 rounded-[5px] border border-dashed border-fg-muted" />}>{t("legendHeld")}</Legend>
+                <Legend mark={<span className="size-[7px] rounded-full bg-ai-solid" />}>{t("legendAi")}</Legend>
+              </div>
             )}
-          </div>
+          </aside>
+        )}
 
-          {/* Справа: панель записи */}
-          {(selected || draft || resourceOpen) && (
-            <aside className="flex w-[340px] shrink-0 flex-col border-l border-line max-md:fixed max-md:inset-0 max-md:z-30 max-md:w-full max-md:bg-app">
-              {resourceOpen ? (
-                <NewResource onClose={() => setResourceOpen(false)} onCreated={(resource) => { setData((d) => ({ ...d, resources: [...d.resources, resource] })); setResourceOpen(false); }} />
-              ) : draft ? (
-                <NewAppointment key={`${draft.resourceId}_${draft.startsAt}`} draft={draft} resources={data.resources} services={data.services} onClose={() => setDraft(null)}
-                  onCreated={(a) => { setData((d) => ({ ...d, appointments: [...d.appointments.filter((x) => x.id !== a.id), a] })); setDraft(null); setSelected(a); }} />
-              ) : selected && editing ? (
-                <NewAppointment key={`edit_${selected.id}`} draft={{ resourceId: selected.resourceId, startsAt: Date.parse(selected.startsAt) }} existing={selected} resources={data.resources} services={data.services} onClose={() => setEditing(false)}
-                  onCreated={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => x.id === a.id ? a : x) })); setSelected(a); setEditing(false); }} />
-              ) : selected ? (
-                <AppointmentPanel key={selected.id} a={data.appointments.find((x) => x.id === selected.id) ?? selected} resource={data.resources.find((r) => r.id === selected.resourceId)} onClose={() => setSelected(null)} canEdit={canEdit} onEdit={() => setEditing(true)}
-                  onChanged={(a) => { setData((d) => ({ ...d, appointments: d.appointments.map((x) => (x.id === a.id ? a : x)).filter((x) => x.status !== "cancelled") })); if (a.status === "cancelled") setSelected(null); }} />
-              ) : null}
-            </aside>
-          )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2">
+            {mode === "appointments" && <>
+              <Button size="icon-sm" variant="ghost" aria-label="Назад" onClick={() => step(-1)}><ChevronLeft /></Button>
+              <Button size="sm" className="border-line" onClick={() => setDay(dayStart(Date.now()))}>{t("today")}</Button>
+              <Button size="icon-sm" variant="ghost" aria-label="Вперёд" onClick={() => step(1)}><ChevronRight /></Button>
+              <span className="text-[13px] font-semibold md:hidden">{date}</span>
+              {asks.length > 0 && !panel && <Button size="sm" className="lg:hidden" onClick={() => setAsksOpen(true)}>{t("asks")}<span className="font-bold tabular-nums text-warning">{asks.length}</span></Button>}
+              {canManageResources && <Button size="icon-sm" variant="ghost" className="lg:hidden max-md:ml-auto" aria-label={t("addResource")} title={t("addResource")} onClick={newResource}><UserPlus /></Button>}
+            </>}
+            <div className="ml-auto flex items-center gap-1.5 max-md:w-full max-md:justify-between max-md:[&_[role=radio]]:px-2.5">
+              <Segmented label={t("modeLabel")} value={mode} onChange={(v) => { closePanel(); setMode(v); }} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon className="max-md:hidden" /> }]} />
+              {mode === "appointments" && <Segmented label={t("scale")} value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "board", label: t("board") }]} />}
+            </div>
+          </div>
+          {mode === "tickets" ? <TicketsMode tickets={data.tickets} waitlist={data.waitlist} />
+            : resources.length === 0 ? <EmptyState title={t(noResources)} action={canManageResources && data.resources.length === 0 ? <Button size="sm" onClick={newResource}>{t("addResource")}</Button> : undefined} />
+            : view === "board" ? <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={open} canEdit={canEdit} onChanged={replace} />
+            : <Grid columns={columns} services={data.services} appointments={data.appointments} now={now} multiDay={view === "week"} selectedId={selected?.id} canEdit={canEdit}
+                onSelect={open} onSlot={(resourceId, startsAt) => { if (!canEdit) return; setSelected(null); setResourceOpen(false); setEditing(false); setDraft((d) => ({ ...d, resourceId, startsAt })); }} onMove={onMove} />}
         </div>
-      )}
+
+        {/* Справа: открытая запись или форма, под ней — что нужно подтвердить */}
+        {mode === "appointments" && (panel || asks.length > 0) && (
+          <aside aria-label={t("panel")} className={cn("flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-line bg-bg max-md:fixed max-md:inset-0 max-md:z-40 max-md:w-full",
+            !panel && !asksOpen && "max-lg:hidden", !panel && asksOpen && "max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:shadow-[var(--shadow-pop)] max-md:fixed")}>
+            {resourceOpen ? (
+              <NewResource onClose={() => setResourceOpen(false)} onCreated={(resource) => { setData((d) => ({ ...d, resources: [...d.resources, resource] })); setResourceOpen(false); }} />
+            ) : draft ? (
+              <NewAppointment key="new" draft={draft} resources={data.resources} services={data.services} onClose={() => setDraft(null)}
+                onCreated={(a) => { setData((d) => ({ ...d, appointments: [...d.appointments.filter((x) => x.id !== a.id), a] })); setDraft(null); setSelected(a); setDay(dayStart(Date.parse(a.startsAt))); }} />
+            ) : selected && editing ? (
+              <NewAppointment key={`edit_${selected.id}`} draft={{ resourceId: selected.resourceId, startsAt: Date.parse(selected.startsAt) }} existing={selected} resources={data.resources} services={data.services} onClose={() => setEditing(false)}
+                onCreated={(a) => { replace(a); setSelected(a); setEditing(false); }} />
+            ) : <>
+              {selected && <AppointmentPanel key={selected.id} now={now} a={data.appointments.find((x) => x.id === selected.id) ?? selected} resource={data.resources.find((r) => r.id === selected.resourceId)} onClose={closePanel} canEdit={canEdit} onEdit={() => setEditing(true)}
+                onChanged={(a) => { replace(a); if (a.status === "cancelled") setSelected(null); }} />}
+              {asks.length > 0 && <Asks items={asks} ruled={!!selected} onClose={() => setAsksOpen(false)} onOpen={(a) => { setDay(dayStart(Date.parse(a.startsAt))); open(a); }} onChanged={replace} />}
+            </>}
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
 
-function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, selectedId, canEdit }: {
-  columns: { day: number; resource: Resource }[]; appointments: Appointment[]; now: number; multiDay: boolean; selectedId?: string; canEdit: boolean;
+/** Услуга из заявки — по названию; без неё первая в списке */
+const serviceFor = (services: Data["services"], asked?: string) => {
+  const q = asked?.toLowerCase();
+  return q ? services.find((x) => x.name.toLowerCase().includes(q) || q.includes(x.name.toLowerCase())) : services[0];
+};
+
+function Legend({ mark, children }: { mark: React.ReactNode; children: React.ReactNode }) {
+  return <span className="flex items-start gap-2"><span aria-hidden className="flex size-[18px] shrink-0 items-center justify-center">{mark}</span><span className="min-w-0">{children}</span></span>;
+}
+
+/** Очередь на подтверждение: одно нажатие — и клиент записан */
+function Asks({ items, ruled, onClose, onOpen, onChanged }: { items: Appointment[]; ruled: boolean; onClose: () => void; onOpen: (a: Appointment) => void; onChanged: (a: Appointment) => void }) {
+  const t = useTranslations("calendar");
+  const tc = useTranslations("common");
+  const when = useWhen();
+  const [pending, setPending] = React.useState<string>();
+  const confirm = async (a: Appointment) => {
+    setPending(a.id);
+    const r = await setAppointmentStatus(a.id, "booked");
+    setPending(undefined);
+    if (r.ok) { onChanged(r.data!); toast.success(t("confirmed")); } else toast.error(r.error);
+  };
+  return (
+    <section className={cn("flex flex-col gap-2.5 px-4 py-4", ruled && "mx-4 border-t border-line px-0 max-md:hidden")}>
+      <div className="flex items-baseline gap-2">
+        <h2 className="font-display text-lg font-bold leading-[23px] tracking-[-0.03em]">{t("asks")}</h2><span className="tabular-nums text-fg-muted">{items.length}</span>
+        <button type="button" onClick={onClose} aria-label={tc("close")} className="-mr-1.5 -mt-1 ml-auto inline-flex size-[30px] items-center justify-center self-start rounded-full text-fg-muted hover:bg-hover lg:hidden"><X className="size-4" /></button>
+      </div>
+      <p className="text-[13px] text-pretty text-fg-muted">{t("asksHint")}</p>
+      <ul className="flex flex-col gap-2">
+        {items.map((a) => (
+          <li key={a.id} className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line p-3">
+            <button type="button" onClick={() => onOpen(a)} className="flex flex-col text-left hover:underline hover:underline-offset-2">
+              <span className="text-sm font-semibold">{a.serviceName}</span><span className="text-[13px] text-fg-muted">{a.contactName || formatPhone(a.contactPhone)}</span>
+            </button>
+            <span className="flex items-center justify-between gap-2 text-[13px]">
+              <span className="min-w-0 font-semibold">{when(a)}</span>
+              <Button size="sm" variant="primary" loading={pending === a.id} aria-label={`${t("confirmShort")}: ${a.serviceName}, ${when(a)}`} onClick={() => confirm(a)}>{t("confirmShort")}</Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Grid({ columns, services, appointments, now, multiDay, onSelect, onSlot, onMove, selectedId, canEdit }: {
+  columns: { day: number; resource: Resource }[]; services: Data["services"]; appointments: Appointment[]; now: number; multiDay: boolean; selectedId?: string; canEdit: boolean;
   onSelect: (a: Appointment) => void; onSlot: (resourceId: string, startsAt: number) => void; onMove: (a: Appointment, resourceId: string, startsAt: number) => void;
 }) {
   const { dayStart, localDate, formatTime } = useCalendarClock();
@@ -166,37 +255,45 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
   const slots = (DAY_END - DAY_START) * (60 / STEP);
   const [drag, setDrag] = React.useState<{ id: string; resourceId: string; day: number; slot: number } | null>(null);
   const scroller = React.useRef<HTMLDivElement>(null);
+  // Открываем на текущем часе, неделю — ещё и на сегодняшнем дне: дальше прокруткой управляет человек
   React.useEffect(() => {
-    const h = localDate(now).getUTCHours();
-    scroller.current?.scrollTo({ top: Math.max(0, (h - DAY_START - 1) * 4 * ROW_PX) });
-  }, [now, localDate]);
+    const el = scroller.current;
+    if (!el) return;
+    const first = multiDay ? columns.findIndex((c) => c.day === dayStart(Date.now())) : 0;
+    el.scrollTo({ top: Math.max(0, (localDate(Date.now()).getUTCHours() - DAY_START - 1) * 4 * ROW_PX), left: first > 0 ? ((el.scrollWidth - 52) / columns.length) * first : 0 });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localDate, multiDay]);
   const slotTime = (day: number, slot: number) => day + (DAY_START * 60 + slot * STEP) * MIN;
-  const colW = multiDay ? 120 : 180;
+  const colW = multiDay ? 120 : 150;
+  const today = dayStart(now);
+  const offsetOf = (day: number, at: number) => ((at - day) / MIN - DAY_START * 60) / STEP * ROW_PX;
+  const nowTop = columns.some((c) => c.day === today) ? Math.round(offsetOf(today, now)) : -1;
+  const showNow = nowTop >= 0 && nowTop <= slots * ROW_PX;
 
   return (
     <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto">
-      <div className="grid" style={{ gridTemplateColumns: `48px repeat(${columns.length}, minmax(${colW}px, 1fr))` }}>
-        {/* Шапка ресурсов */}
-        <div className="sticky left-0 top-0 z-20 h-10 border-b border-r border-line bg-subtle" />
+      <div className="grid" style={{ gridTemplateColumns: `52px repeat(${columns.length}, minmax(${colW}px, 1fr))` }}>
+        {/* Шапка: кто принимает */}
+        <div className="sticky left-0 top-0 z-20 border-y border-line bg-bg" />
         {columns.map((c) => (
-          <div key={`${c.day}_${c.resource.id}`} className="sticky top-0 z-10 flex h-10 flex-col justify-center border-b border-r border-line bg-subtle px-2">
-            <span className="truncate text-[13px] font-medium">{c.resource.name}</span>
-            {multiDay && <span className="text-[10px] text-fg-muted">{DAYS_RU[localDate(c.day).getUTCDay()]} {localDate(c.day).getUTCDate()}</span>}
+          <div key={`${c.day}_${c.resource.id}`} className="sticky top-0 z-10 flex min-h-[38px] min-w-0 flex-col justify-center border-y border-l border-line bg-bg px-2.5 py-1.5">
+            <span className="truncate text-sm font-semibold leading-5">{c.resource.name}</span>
+            {multiDay && <span className={cn("text-xs leading-4", c.day === today ? "font-semibold text-info" : "text-fg-muted")}>{DAYS_RU[localDate(c.day).getUTCDay()]}, {localDate(c.day).getUTCDate()}</span>}
           </div>
         ))}
         {/* Шкала времени */}
-        <div className="sticky left-0 z-10 border-r border-line bg-app">
+        <div className="sticky left-0 z-10 bg-bg">
           {Array.from({ length: DAY_END - DAY_START }, (_, i) => (
-            <div key={i} className="relative border-b border-line text-right" style={{ height: ROW_PX * 4 }}>
-              <span className="absolute -top-2 right-1.5 text-[10px] tabular-nums text-fg-faint">{i ? `${DAY_START + i}:00` : ""}</span>
+            <div key={i} className="relative" style={{ height: ROW_PX * 4 }}>
+              {i > 0 && <span className="absolute -top-2 right-2 font-mono text-xs leading-4 text-fg-muted">{DAY_START + i}:00</span>}
             </div>
           ))}
+          {showNow && <span suppressHydrationWarning className="absolute left-1 rounded-full bg-info-solid px-1.5 font-mono text-[11px] font-semibold leading-[18px] text-info-solid-fg" style={{ top: nowTop - 9 }}>{formatTime(new Date(now).toISOString())}</span>}
         </div>
         {columns.map((c) => {
           const colAppts = appointments.filter((a) => a.resourceId === c.resource.id && dayStart(new Date(a.startsAt).getTime()) === c.day);
-          const nowOffset = dayStart(now) === c.day ? Math.round(((Math.floor(now / MIN) * MIN - c.day) / MIN - DAY_START * 60) / STEP * ROW_PX) : -1;
           return (
-            <div key={`${c.day}_${c.resource.id}`} className="relative border-r border-line" style={{ height: slots * ROW_PX }}
+            <div key={`${c.day}_${c.resource.id}`} className="relative border-l border-line" style={{ height: slots * ROW_PX }}
               onDragOver={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); const slot = Math.max(0, Math.min(slots - 1, Math.floor((e.clientY - r.top) / ROW_PX))); setDrag((d) => d && { ...d, resourceId: c.resource.id, day: c.day, slot }); }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -208,41 +305,46 @@ function Grid({ columns, appointments, now, multiDay, onSelect, onSlot, onMove, 
                 setDrag(null);
                 if (a) onMove(a, c.resource.id, slotTime(c.day, slot));
               }}>
-              {/* Слоты: свободные подсвечиваются при наведении, клик — новая запись */}
+              {/* Свободное время: наведение показывает, во сколько, клик — новая запись */}
               {Array.from({ length: slots }, (_, s) => {
                 const tStart = slotTime(c.day, s);
                 const busy = colAppts.some((a) => new Date(a.startsAt).getTime() < tStart + STEP * MIN && new Date(a.endsAt).getTime() > tStart);
                 const past = tStart + STEP * MIN < now;
+                const label = formatTime(new Date(tStart).toISOString());
                 return (
-                  <button key={s} type="button" disabled={!canEdit || busy || past} aria-label={`${c.resource.name} ${formatTime(new Date(tStart).toISOString())}`}
+                  <button key={s} type="button" disabled={!canEdit || busy || past} aria-label={`${c.resource.name} ${label}`} data-time={label}
                     onClick={() => onSlot(c.resource.id, tStart)}
-                    className={cn("block w-full", s % 4 === 3 ? "border-b border-line" : "border-b border-line/40", !busy && !past && "hover:bg-success-bg", past && "bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,var(--bg-hover)_4px,var(--bg-hover)_5px)]")}
+                    className={cn("block w-full px-2.5 text-left font-mono text-[11px] text-info", s % 4 === 3 && "border-b border-line", canEdit && !busy && !past && "hover:bg-info-bg hover:before:content-[attr(data-time)] focus-visible:before:content-[attr(data-time)]")}
                     style={{ height: ROW_PX }} />
                 );
               })}
               {drag && drag.resourceId === c.resource.id && drag.day === c.day && (
-                <div className="pointer-events-none absolute inset-x-1 rounded-[6px] border border-dashed border-fg-muted" style={{ top: drag.slot * ROW_PX, height: 4 * ROW_PX }} />
+                <div className="pointer-events-none absolute inset-x-1 z-[7] rounded-[var(--radius-ui)] border-2 border-dashed border-focus" style={{ top: drag.slot * ROW_PX, height: 4 * ROW_PX }} />
               )}
-              {nowOffset >= 0 && <div className="pointer-events-none absolute inset-x-0 z-[5] h-px bg-danger" style={{ top: nowOffset }}><span className="absolute -left-1 -top-1 size-2 rounded-full bg-danger" /></div>}
+              {showNow && c.day === today && <div aria-hidden suppressHydrationWarning className="pointer-events-none absolute inset-x-0 z-[5] h-0.5 bg-focus" style={{ top: nowTop - 1 }} />}
               {colAppts.map((a) => {
-                const top = ((new Date(a.startsAt).getTime() - c.day) / MIN - DAY_START * 60) / STEP * ROW_PX;
-                const h = Math.min(slots * ROW_PX - top - 2, Math.max(ROW_PX * 2, (new Date(a.endsAt).getTime() - new Date(a.startsAt).getTime()) / MIN / STEP * ROW_PX - 2));
+                const starts = Date.parse(a.startsAt), ends = Date.parse(a.endsAt);
+                const top = offsetOf(c.day, starts);
+                const h = Math.min(slots * ROW_PX - top - 2, Math.max(ROW_PX * 1.5, (ends - starts) / MIN / STEP * ROW_PX - 2));
                 const blocked = a.status === "blocked";
+                const over = !blocked && (a.status === "done" || a.status === "no_show" || ends <= now);
+                const oneLine = h < 2.5 * ROW_PX;
+                const client = a.contactName || formatPhone(a.contactPhone);
                 return (
-                  <button key={a.id} type="button" draggable={canEdit && !blocked && ["held", "booked"].includes(a.status)}
+                  <button key={a.id} type="button" draggable={canEdit && !blocked && ["held", "booked"].includes(a.status)} aria-pressed={selectedId === a.id}
                     onDragStart={(e) => { e.dataTransfer.setData("text/appt", a.id); e.dataTransfer.setData("text/offset", String(e.clientY - e.currentTarget.getBoundingClientRect().top)); setDrag({ id: a.id, resourceId: c.resource.id, day: c.day, slot: 0 }); }}
                     onDragEnd={() => setDrag(null)}
                     onClick={() => onSelect(a)}
-                    className={cn("absolute inset-x-1 z-[6] flex flex-col overflow-hidden rounded-[6px] border px-1.5 py-0.5 text-left text-[11px] leading-[14px]",
-                      blocked ? "border-line bg-[repeating-linear-gradient(135deg,var(--bg-subtle),var(--bg-subtle)_5px,var(--bg-active)_5px,var(--bg-active)_10px)] text-fg-muted" : "border-line-strong text-fg",
-                      a.status === "done" && "opacity-60", a.status === "no_show" && "line-through opacity-60", selectedId === a.id && "ring-1 ring-fg")}
-                    style={{ top, height: h, background: blocked ? undefined : shadeFor(a.serviceId) }}>
-                    <span className="flex items-center gap-1 font-medium">
-                      <span className="tabular-nums">{formatTime(a.startsAt)}</span>
-                      {blocked ? <><Lock className="size-3" />{a.note ?? t("blocked")}</> : <span className="truncate">{a.serviceName}</span>}
-                      {a.createdByAi && <Bot className="ml-auto size-3 shrink-0 text-fg-secondary" aria-label={t("createdByAi")} />}
+                    className={cn("absolute left-1 right-1.5 z-[6] flex flex-col overflow-hidden rounded-[var(--radius-ui)] border px-2 py-1 text-left text-xs leading-4 text-fg",
+                      blocked ? "border-transparent bg-active text-fg-muted" : over ? "border-line-strong bg-bg text-fg-muted" : a.status === "held" ? "border-dashed border-fg-muted" : "border-transparent",
+                      selectedId === a.id && "border-solid border-focus shadow-[0_0_0_1px_var(--focus)]")}
+                    style={{ top: top + 1, height: h, background: blocked || over ? undefined : colorFor(services, a.serviceId) }}>
+                    <span className="flex w-full items-center gap-1.5 text-[13px] font-semibold leading-[17px]">
+                      {blocked && <Lock className="size-3 shrink-0" aria-hidden />}
+                      <span className={cn("min-w-0 flex-1 truncate", a.status === "no_show" && "line-through")}>{blocked ? a.note || t("blocked") : oneLine ? `${a.serviceName}, ${client.split(" ")[0]}` : a.serviceName}</span>
+                      {a.createdByAi && !blocked && <span role="img" aria-label={t("legendAi")} title={t("legendAi")} className="size-[7px] shrink-0 rounded-full bg-ai-solid" />}
                     </span>
-                    {!blocked && <span className="truncate text-fg-muted">{a.contactName}</span>}
+                    {!blocked && <span className={cn("w-full truncate", oneLine && "sr-only")}>{formatTime(a.startsAt)} {client}</span>}
                   </button>
                 );
               })}
@@ -266,9 +368,9 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
     a.status === "done" ? "done" : a.status === "no_show" ? "no_show" : new Date(a.startsAt).getTime() - now <= 30 * MIN ? "soon" : "upcoming";
   const columns: KanbanColumn<DayCol>[] = [
     { key: "upcoming", label: t("boardCols.upcoming"), tone: "neutral", hint: t("boardHints.upcoming") },
-    { key: "soon", label: t("boardCols.soon"), tone: "warning", hint: t("boardHints.soon") },
-    { key: "done", label: t("boardCols.done"), tone: "success" },
-    { key: "no_show", label: t("boardCols.no_show"), tone: "danger", hint: t("boardHints.no_show") },
+    { key: "soon", label: t("boardCols.soon"), tone: "warning", look: "solid", hint: t("boardHints.soon") },
+    { key: "done", label: t("boardCols.done"), tone: "success", look: "solid" },
+    { key: "no_show", label: t("boardCols.no_show"), tone: "danger", look: "solid", hint: t("boardHints.no_show") },
   ];
   const set = async (a: Appointment, status: Appointment["status"]) => {
     if (!canEdit) return;
@@ -278,61 +380,76 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
     toast(t(`status.${status}`));
   };
   return (
-    <KanbanBoard columns={columns} items={items} getId={(a) => a.id} getColumn={colOf} activeId={selectedId} onOpen={onOpen} storageKey="calendar:board"
-      isUrgent={(a) => a.status === "booked" && new Date(a.startsAt).getTime() < now - 10 * MIN}
+    <KanbanBoard columns={columns} items={items} getId={(a) => a.id} getColumn={colOf} activeId={selectedId} onOpen={onOpen} storageKey="calendar:board" labels={useBoardLabels()}
       onMove={(a, to) => { if (canEdit && a.status === "booked") void set(a, to === "done" ? "done" : to === "no_show" ? "no_show" : "booked"); }}
       renderCard={(a) => {
         const late = a.status === "booked" && new Date(a.startsAt).getTime() < now - 10 * MIN;
         return (
           <>
-            <div className="flex items-center gap-1.5 text-[11px]">
-              <span className="font-medium tabular-nums text-fg">{formatTime(a.startsAt)}</span>
-              <span className="truncate text-fg-faint">{resources.find((r) => r.id === a.resourceId)?.name}</span>
-              {late && <span className="ml-auto text-danger">{t("late")}</span>}
-              {a.createdByAi && !late && <Bot className="ml-auto size-3 text-fg-muted" aria-label={t("createdByAi")} />}
+            <div className="flex min-h-[18px] items-center gap-2 text-xs leading-[18px]">
+              <span className="font-mono font-semibold">{formatTime(a.startsAt)}</span>
+              <span className="min-w-0 flex-1 truncate text-fg-muted">{resources.find((r) => r.id === a.resourceId)?.name}</span>
+              {late && <Pill tone="danger" look="solid" className="h-[18px] px-2 font-semibold">{t("late")}</Pill>}
+              {a.createdByAi && <span role="img" aria-label={t("legendAi")} title={t("legendAi")} className="size-[7px] shrink-0 rounded-full bg-ai-solid" />}
             </div>
-            <p className="mt-0.5 truncate text-[13px]">{a.serviceName}</p>
-            <p className="truncate text-xs text-fg-muted">{a.contactName}</p>
-            {canEdit && a.status === "booked" && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                <CardAction primary onClick={() => set(a, "done")}><Check />{t("markDone")}</CardAction>
-                <CardAction onClick={() => set(a, "no_show")}><UserX />{t("markNoShow")}</CardAction>
-                {a.contactPhone && <CardAction onClick={() => { window.location.href = `tel:${a.contactPhone}`; }}><Phone /></CardAction>}
-              </div>
-            )}
+            <p className="line-clamp-2 text-sm font-semibold leading-[19px] tracking-[-0.01em]">{a.serviceName}</p>
+            <div className="flex min-h-7 items-center gap-1 text-[13px]">
+              <span className="mr-auto min-w-0 truncate text-fg-muted">{a.contactName || formatPhone(a.contactPhone)}</span>
+              {canEdit && a.status === "booked" && <>
+                {a.contactPhone && <CardAction quiet title={t("call")} onClick={() => { window.location.href = `tel:${a.contactPhone}`; }}><Phone /></CardAction>}
+                <CardAction quiet title={t("markNoShow")} onClick={() => set(a, "no_show")}><UserX /></CardAction>
+                <CardAction onClick={() => set(a, "done")}><Check />{t("markDone")}</CardAction>
+              </>}
+            </div>
           </>
         );
       }} />
   );
 }
 
-function MiniCalendar({ day, onPick, appointments }: { day: number; onPick: (d: number) => void; appointments: Appointment[] }) {
+function MiniCalendar({ day, now, onPick, appointments }: { day: number; now: number; onPick: (d: number) => void; appointments: Appointment[] }) {
   const { dayStart, localDate, fromLocal } = useCalendarClock();
   const [month, setMonth] = React.useState(() => { const d = localDate(day); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); });
   const m = new Date(month);
   const firstDow = (m.getUTCDay() + 6) % 7;
   const daysIn = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).getUTCDate();
-  const today = dayStart(Date.now());
+  const today = dayStart(now);
   const busy = new Set(appointments.filter((a) => a.status !== "blocked").map((a) => dayStart(new Date(a.startsAt).getTime())));
+  const nav = "inline-flex size-[26px] items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg";
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between">
-        <button aria-label="Предыдущий месяц" onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() - 1, 1))} className="inline-flex size-6 items-center justify-center rounded-full hover:bg-hover"><ChevronLeft className="size-3.5" /></button>
-        <span className="text-xs font-medium capitalize">{new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" }).format(m)}</span>
-        <button aria-label="Следующий месяц" onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1))} className="inline-flex size-6 items-center justify-center rounded-full hover:bg-hover"><ChevronRight className="size-3.5" /></button>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center">
+        <h3 className="flex-1 truncate font-display text-[15px] font-bold leading-5 tracking-[-0.02em]">{cap(new Intl.DateTimeFormat("ru-RU", { month: "long", timeZone: "UTC", ...(m.getUTCFullYear() !== localDate(today).getUTCFullYear() ? { year: "numeric" } : {}) }).format(m))}</h3>
+        <button type="button" aria-label="Предыдущий месяц" onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() - 1, 1))} className={nav}><ChevronLeft className="size-[15px]" /></button>
+        <button type="button" aria-label="Следующий месяц" onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1))} className={nav}><ChevronRight className="size-[15px]" /></button>
       </div>
-      <div className="grid grid-cols-7 gap-px text-center text-[10px] text-fg-faint">{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => <span key={d}>{d}</span>)}</div>
-      <div className="grid grid-cols-7 gap-px">
+      <div className="grid grid-cols-7 text-center text-xs leading-[22px] text-fg-muted">{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => <span key={d}>{d}</span>)}</div>
+      <div className="grid grid-cols-7 gap-y-0.5">
         {Array.from({ length: firstDow }, (_, i) => <span key={`e${i}`} />)}
         {Array.from({ length: daysIn }, (_, i) => {
           const d = fromLocal(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), i + 1));
           return (
-            <button key={i} onClick={() => onPick(d)} className={cn("relative h-7 rounded-md text-xs tabular-nums", d === day ? "bg-accent text-accent-fg" : "hover:bg-hover", d === today && d !== day && "font-semibold text-fg underline")}>
-              {i + 1}{busy.has(d) && d !== day && <span className="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-fg-muted" />}
+            <button key={i} type="button" onClick={() => onPick(d)} aria-pressed={d === day} aria-label={new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), i + 1))}
+              className={cn("relative mx-auto size-[25px] rounded-full text-xs tabular-nums", d === day ? "bg-accent font-bold text-accent-fg" : "hover:bg-active", d === today && d !== day && "font-bold text-info")}>
+              {i + 1}{busy.has(d) && d !== day && <span className="absolute bottom-0.5 left-1/2 size-[3px] -translate-x-1/2 rounded-full bg-fg-faint" />}
             </button>
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** Шапка правой панели: заголовок и «закрыть»; на телефоне — стрелка назад */
+function PanelHead({ title, sub, onClose }: { title: React.ReactNode; sub?: React.ReactNode; onClose: () => void }) {
+  const tc = useTranslations("common");
+  return (
+    <div className="flex shrink-0 items-start gap-1 px-4 pt-4 max-md:flex-row-reverse max-md:justify-end">
+      <div className="min-w-0 flex-1 max-md:pt-1.5">
+        <h2 className="font-display text-lg font-bold leading-[23px] tracking-[-0.03em] text-balance">{title}</h2>
+        {sub && <p className="pt-0.5 text-[13px] text-fg-muted">{sub}</p>}
+      </div>
+      <button type="button" onClick={onClose} aria-label={tc("close")} title="Esc" className="-mr-1.5 -mt-1 inline-flex size-[30px] shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover max-md:-ml-2 max-md:mr-1 max-md:size-10 max-md:text-fg"><X className="size-4 max-md:hidden" /><ArrowLeft className="size-5 md:hidden" /></button>
     </div>
   );
 }
@@ -346,11 +463,8 @@ function NewResource({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const [pending, start] = React.useTransition();
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
-        <h2 className="text-[13px] font-medium">{t("addResource")}</h2>
-        <button type="button" onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
-      </div>
-      <form className="flex flex-col gap-3 p-3" onSubmit={(e) => { e.preventDefault(); start(async () => {
+      <PanelHead title={t("addResource")} onClose={onClose} />
+      <form className="flex flex-col gap-3 p-4" onSubmit={(e) => { e.preventDefault(); start(async () => {
         const result = await createCalendarResource({ name, kind });
         if (!result.ok) { setError(result.error); return; }
         toast.success(t("resourceCreated"));
@@ -360,28 +474,34 @@ function NewResource({ onClose, onCreated }: { onClose: () => void; onCreated: (
         <Field label={t("resourceKind")} htmlFor="calendar-resource-kind"><Select id="calendar-resource-kind" value={kind} onChange={(e) => setKind(e.target.value as Resource["kind"])}>
           {(["staff", "room", "equipment"] as const).map((value) => <option key={value} value={value}>{t(`resourceKinds.${value}`)}</option>)}
         </Select></Field>
-        {error && <p className="rounded-[10px] bg-danger-bg px-3 py-2 text-xs text-danger" role="alert">{error}</p>}
-        <Button variant="primary" loading={pending} disabled={name.trim().length < 2}>{tc("create")}</Button>
+        {error && <p className="rounded-[var(--radius-ui)] bg-danger-bg px-3 py-2 text-[13px] text-danger" role="alert">{error}</p>}
+        <Button size="lg" variant="primary" className="justify-center" loading={pending} disabled={name.trim().length < 2}>{tc("create")}</Button>
       </form>
     </div>
   );
 }
 
-function NewAppointment({ draft, existing, resources, services, onClose, onCreated }: { draft: { resourceId: string; startsAt: number }; existing?: Appointment; resources: Resource[]; services: Data["services"]; onClose: () => void; onCreated: (a: Appointment) => void }) {
+function NewAppointment({ draft, existing, resources, services, onClose, onCreated }: { draft: Draft; existing?: Appointment; resources: Resource[]; services: Data["services"]; onClose: () => void; onCreated: (a: Appointment) => void }) {
   const { localDate, fromLocal } = useCalendarClock();
   const t = useTranslations("calendar");
   const tc = useTranslations("common");
   const [block, setBlock] = React.useState(existing?.status === "blocked");
   const [resourceId, setResourceId] = React.useState(draft.resourceId);
-  const [serviceId, setServiceId] = React.useState(existing?.serviceId ?? services[0]?.id ?? "");
+  const guess = serviceFor(services, draft.prefill?.service);
+  const [serviceId, setServiceId] = React.useState(existing?.serviceId ?? guess?.id ?? "");
   const [date, setDate] = React.useState(() => localDate(draft.startsAt).toISOString().slice(0, 10));
-  const [time, setTime] = React.useState(() => { const d = localDate(draft.startsAt); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; });
-  const [duration, setDuration] = React.useState(existing ? (Date.parse(existing.endsAt) - Date.parse(existing.startsAt)) / MIN : services[0]?.durationMin ?? 60);
-  const [name, setName] = React.useState(existing?.contactName ?? "");
-  const [phone, setPhone] = React.useState(existing?.contactPhone ?? "");
-  const [note, setNote] = React.useState(existing?.note ?? "");
+  const [time, setTime] = React.useState(() => localDate(draft.startsAt).toISOString().slice(11, 16));
+  const [duration, setDuration] = React.useState(existing ? (Date.parse(existing.endsAt) - Date.parse(existing.startsAt)) / MIN : guess?.durationMin ?? 60);
+  const [name, setName] = React.useState(existing?.contactName ?? draft.prefill?.contactName ?? "");
+  const [phone, setPhone] = React.useState(existing?.contactPhone ?? draft.prefill?.contactPhone ?? "");
+  const [note, setNote] = React.useState(existing?.note ?? draft.prefill?.note ?? "");
   const [error, setError] = React.useState<string>();
   const [pending, start] = React.useTransition();
+  // Клик по другому времени в сетке переносит форму туда, а введённое о клиенте остаётся
+  React.useEffect(() => {
+    const at = localDate(draft.startsAt).toISOString();
+    setResourceId(draft.resourceId); setDate(at.slice(0, 10)); setTime(at.slice(11, 16));
+  }, [draft.resourceId, draft.startsAt, localDate]);
   const submit = () => start(async () => {
     setError(undefined);
     if (!block && !/^\+[1-9]\d{7,14}$/.test(phone.replace(/[\s()\-]/g, ""))) {
@@ -399,70 +519,72 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
   });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
-        <h2 className="text-[13px] font-medium">{existing ? t("edit") : block ? t("block") : t("newAppt")}</h2>
-        <button onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
-      </div>
-      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-        {!existing && <Segmented label="Тип" value={block ? "block" : "appt"} onChange={(v) => setBlock(v === "block")} items={[{ value: "appt", label: t("newAppt") }, { value: "block", label: t("block") }]} />}
-        <Field label={t("staff")}><Select value={resourceId} onChange={(e) => setResourceId(e.target.value)}>{resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-        {!block && <Field label={t("service")}><Select required value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDuration(services.find((s) => s.id === e.target.value)?.durationMin ?? 60); }}>{!serviceId && <option value="">Выберите услугу</option>}{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
+      <PanelHead title={existing ? t("edit") : block ? t("block") : t("newAppt")} onClose={onClose} />
+      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex min-h-0 flex-1 flex-col gap-3 p-4">
+        {!existing && <div><Segmented label={t("kind")} value={block ? "block" : "appt"} onChange={(v) => setBlock(v === "block")} items={[{ value: "appt", label: t("kindAppt") }, { value: "block", label: t("kindBlock") }]} /></div>}
+        <Field label={t("staff")}><Select aria-label={t("staff")} value={resourceId} onChange={(e) => setResourceId(e.target.value)}>{resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+        {!block && <Field label={t("service")}><Select aria-label={t("service")} required value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDuration(services.find((s) => s.id === e.target.value)?.durationMin ?? 60); }}>{!serviceId && <option value="">Выберите услугу</option>}{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
         <div className="grid grid-cols-2 gap-2">
-          <Field label={t("date")}><Input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Field label={t("start")}><Input type="time" required step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
+          <Field label={t("date")}><Input type="date" aria-label={t("date")} required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label={t("start")}><Input type="time" aria-label={t("start")} required step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
         </div>
-        <Field label={t("duration")}><Input type="number" required min={15} max={720} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></Field>
+        <Field label={t("duration")}><Input type="number" aria-label={t("duration")} required min={15} max={720} step={15} value={duration} onChange={(e) => setDuration(Number(e.target.value))} /></Field>
         {!block && <>
-          <Field label={t("client")}><Input required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label={t("phone")}><Input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" /></Field>
+          <Field label={t("client")}><Input aria-label={t("client")} required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t("phone")}><Input aria-label={t("phone")} required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" /></Field>
         </>}
-        <Field label={t("note")}><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={block ? "Обед, выходной, ремонт подъёмника" : ""} /></Field>
-        {error && <p className="rounded-[10px] bg-danger-bg px-3 py-2 text-xs text-danger" role="alert">{error}</p>}
-        <p className="text-xs text-fg-muted">{t("awaitingNote")}</p>
-        <Button variant="primary" loading={pending} disabled={pending || (!block && !serviceId)} className="mt-auto justify-center">{existing ? t("save") : tc("create")}</Button>
+        <Field label={t("note")}><Textarea aria-label={t("note")} rows={2} className="field-sizing-content resize-none" value={note} onChange={(e) => setNote(e.target.value)} placeholder={block ? "Обед, выходной, ремонт подъёмника" : ""} /></Field>
+        {error && <p className="rounded-[var(--radius-ui)] bg-danger-bg px-3 py-2 text-[13px] text-danger" role="alert">{error}</p>}
+        <div className="mt-auto flex flex-col gap-2 pt-1 max-md:pb-2">
+          {!block && <p className="text-xs text-pretty text-fg-muted">{t("awaitingNote")}</p>}
+          <Button size="lg" variant="primary" loading={pending} disabled={pending || (!block && services.length === 0)} className="justify-center max-md:h-[50px] max-md:text-base">{existing ? t("save") : tc("create")}</Button>
+        </div>
       </form>
     </div>
   );
 }
 
-function AppointmentPanel({ a, resource, onClose, onChanged, onEdit, canEdit }: { a: Appointment; resource?: Resource; onClose: () => void; onChanged: (a: Appointment) => void; onEdit: () => void; canEdit: boolean }) {
-  const { formatTime, timezone } = useCalendarClock();
+function AppointmentPanel({ a, now, resource, onClose, onChanged, onEdit, canEdit }: { a: Appointment; now: number; resource?: Resource; onClose: () => void; onChanged: (a: Appointment) => void; onEdit: () => void; canEdit: boolean }) {
   const t = useTranslations("calendar");
-  const tc = useTranslations("common");
+  const when = useWhen();
+  const blocked = a.status === "blocked";
+  const started = Date.parse(a.startsAt) <= now;
   const set = async (status: Appointment["status"]) => { const r = await setAppointmentStatus(a.id, status); if (r.ok) onChanged(r.data!); else toast.error(r.error); };
+  const half = "flex-1 basis-[122px] justify-center px-1";
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line px-3">
-        <h2 className="truncate text-[13px] font-medium">{a.status === "blocked" ? t("blocked") : a.serviceName}</h2>
-        <button onClick={onClose} aria-label={tc("close")} className="inline-flex size-7 items-center justify-center rounded-full text-fg-muted hover:bg-hover"><X className="size-4" /></button>
-      </div>
-      <div className="flex flex-col gap-3 p-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Pill tone={STATUS_TONE[a.status]}>{t(`status.${a.status}`)}</Pill>
-          {a.createdByAi && <Pill tone="neutral"><Bot className="mr-0.5 inline size-3" />{t("createdByAi")}</Pill>}
-        </div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-          <dt className="text-xs text-fg-muted">{t("staff")}</dt><dd>{resource?.name}</dd>
-          <dt className="text-xs text-fg-muted">{t("start")}</dt><dd className="tabular-nums">{new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(a.startsAt))} – {formatTime(a.endsAt)}</dd>
-          {a.contactName && <><dt className="text-xs text-fg-muted">{t("client")}</dt><dd>{a.contactName}</dd></>}
-          {a.contactPhone && <><dt className="text-xs text-fg-muted">{t("phone")}</dt><dd><a href={`tel:${a.contactPhone}`} className="tabular-nums hover:underline">{formatPhone(a.contactPhone)}</a></dd></>}
-          {a.note && <><dt className="text-xs text-fg-muted">{t("note")}</dt><dd>{a.note}</dd></>}
-        </dl>
-        {canEdit && ["held", "booked"].includes(a.status) && <Button size="sm" onClick={onEdit}>{t("edit")}</Button>}
-        {canEdit && a.status === "held" && <Button size="sm" variant="primary" onClick={() => set("booked")}>{t("confirm")}</Button>}
-        {canEdit && a.status === "booked" && (
+    <section className="flex flex-col">
+      <PanelHead title={blocked ? a.note || t("blocked") : a.serviceName} sub={`${when(a, true)}${resource ? `, ${resource.name}` : ""}`} onClose={onClose} />
+      <div className="flex flex-col gap-3.5 p-4 pt-3">
+        {!blocked && <Pill {...STATUS_LOOK[a.status]} className="h-[26px] w-fit">{t(`status.${a.status}`)}</Pill>}
+        {!blocked && (
+          <dl className="flex flex-col gap-2.5">
+            {(a.contactName || a.contactPhone) && <Detail label={t("client")}>{a.contactName}{a.contactPhone && <a href={`tel:${a.contactPhone}`} className="block font-mono text-[13px] font-normal text-fg-muted hover:text-fg">{formatPhone(a.contactPhone)}</a>}</Detail>}
+            <Detail label={t("bookedBy")}>{a.createdByAi ? <span className="text-ai">AI</span> : t("byStaff")}</Detail>
+            {a.note && <Detail label={t("note")}><span className="font-normal text-pretty">{a.note}</span></Detail>}
+          </dl>
+        )}
+        {canEdit && (
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" onClick={() => set("done")}>{t("markDone")}</Button>
-            <Button size="sm" onClick={() => set("no_show")}>{t("markNoShow")}</Button>
-            <Button size="sm" variant="danger" onClick={() => set("cancelled")}>{t("cancel")}</Button>
+            {a.status === "held" && <Button size="lg" variant="primary" className="w-full justify-center" onClick={() => set("booked")}>{t("confirm")}</Button>}
+            {a.status === "booked" && <>
+              <Button variant={started ? "primary" : "secondary"} className={half} icon={<Check />} onClick={() => set("done")}>{t("markDone")}</Button>
+              <Button className={half} onClick={() => set("no_show")}>{t("markNoShow")}</Button>
+            </>}
+            {["held", "booked"].includes(a.status) && <>
+              <Button className={half} onClick={onEdit}>{t("edit")}</Button>
+              <Button className={half} onClick={() => set("cancelled")}>{t("cancel")}</Button>
+            </>}
+            {blocked && <Button className={half} onClick={() => set("cancelled")}>{t("unblock")}</Button>}
           </div>
         )}
-        {canEdit && a.status === "held" && <Button size="sm" variant="danger" onClick={() => set("cancelled")}>{t("cancel")}</Button>}
-        {canEdit && a.status === "blocked" && <Button size="sm" variant="danger" className="w-fit" onClick={() => set("cancelled")}>Снять блокировку</Button>}
-        {canEdit && <p className="text-[11px] text-fg-faint">{t("dragHint")}</p>}
+        {canEdit && ["held", "booked"].includes(a.status) && <p className="text-xs text-pretty text-fg-muted max-md:hidden">{t("dragHint")}</p>}
       </div>
-    </div>
+    </section>
   );
+}
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div className="flex min-w-0 flex-col"><dt className="text-xs leading-[17px] text-fg-muted">{label}</dt><dd className="text-sm font-medium">{children}</dd></div>;
 }
 
 /** Режим «Талоны» (поликлиники): партии талонов с временем открытия, «талонов нет», лист ожидания по специальностям */
@@ -475,26 +597,28 @@ function TicketsMode({ tickets, waitlist }: { tickets: Ticket[]; waitlist: Waitl
   const [form, setForm] = React.useState({ scope: scopes[0] ?? "", contactName: "", contactPhone: "" });
   const act = async (p: Promise<{ ok: boolean; error?: string }>) => { const r = await p; if (!r.ok) toast.error(r.error ?? ""); router.refresh(); };
   return (
-    <div className="flex min-h-0 flex-1 max-lg:flex-col">
-      <div className="min-h-0 flex-1 overflow-auto p-3">
-        <p className="mb-3 text-xs text-fg-muted">{t("polyclinicNote")}</p>
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+    <div className="flex min-h-0 flex-1 border-t border-line max-lg:flex-col max-lg:overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-auto p-4 max-lg:flex-none">
+        <p className="mb-3 text-[13px] text-fg-muted">{t("polyclinicNote")}</p>
+        <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">
           {doctors.map(([doctor, specialty]) => {
             const list = tickets.filter((x) => x.doctor === doctor);
             const open = list.filter((x) => x.status === "open").length;
             return (
-              <section key={doctor} className="rounded-[12px] border border-line bg-bg">
-                <header className="flex h-10 items-center gap-2 border-b border-line px-3">
-                  <span className="text-[13px] font-medium">{doctor}</span><span className="text-xs text-fg-muted">{specialty}</span>
-                  <span className="ml-auto">{open ? <Pill tone="success">{t("ticketsOpen", { count: open })}</Pill> : <Pill tone="danger">{t("noTickets")}</Pill>}</span>
+              <section key={doctor} className="flex flex-col gap-2.5 rounded-[var(--radius-panel)] border border-line p-4">
+                <header className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate font-display text-[17px] font-bold leading-6 tracking-[-0.03em]">{doctor}</h2>
+                    <p className="text-[13px] text-fg-muted">{specialty} · {new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, day: "numeric", month: "long" }).format(new Date(list[0]!.startsAt))}, {t("opensAt", { time: formatTime(list[0]!.opensAt) })}</p>
+                  </div>
+                  {open ? <Pill tone="success" look="solid">{t("ticketsOpen", { count: open })}</Pill> : <Pill tone="danger">{t("noTickets")}</Pill>}
                 </header>
-                <div className="px-3 pt-2 text-[11px] text-fg-faint">{t("opensAt", { time: formatTime(list[0]!.opensAt) })} · {new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, day: "numeric", month: "short" }).format(new Date(list[0]!.startsAt))}</div>
-                <ul className="grid grid-cols-2 gap-1.5 p-3 sm:grid-cols-4">
+                <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                   {list.map((tk) => (
-                    <li key={tk.id} className={cn("flex flex-col rounded-[8px] border px-2 py-1 text-xs", tk.status === "open" ? "border-success/40 bg-success-bg" : tk.status === "offered" ? "border-warning/40 bg-warning-bg" : "border-line")}>
-                      <span className="font-medium tabular-nums">{formatTime(tk.startsAt)}</span>
-                      <span className="truncate text-[11px] text-fg-muted">{tk.status === "open" ? t("free") : tk.contactName}</span>
-                      {(tk.status === "taken" || tk.status === "offered") && <button onClick={() => act(cancelTicket(tk.id))} className="mt-0.5 w-fit text-[10px] text-fg-faint underline hover:text-fg">{t("releaseTicket")}</button>}
+                    <li key={tk.id} className={cn("flex min-h-[58px] flex-col rounded-[var(--radius-ui)] border px-2.5 py-1.5 text-xs", tk.status === "open" ? "border-transparent bg-success-bg" : tk.status === "offered" ? "border-transparent bg-warning-bg" : "border-line")}>
+                      <span className="font-mono text-[13px] font-semibold leading-[18px]">{formatTime(tk.startsAt)}</span>
+                      <span className={cn("truncate", tk.status === "open" ? "text-success" : tk.status === "offered" ? "text-warning" : "text-fg-muted")}>{tk.status === "open" ? t("free") : tk.contactName}</span>
+                      {(tk.status === "taken" || tk.status === "offered") && <button type="button" onClick={() => act(cancelTicket(tk.id))} className="w-fit text-xs font-semibold text-link hover:underline hover:underline-offset-2">{t("releaseTicket")}</button>}
                     </li>
                   ))}
                 </ul>
@@ -503,21 +627,23 @@ function TicketsMode({ tickets, waitlist }: { tickets: Ticket[]; waitlist: Waitl
           })}
         </div>
       </div>
-      <aside className="flex w-[360px] shrink-0 flex-col border-l border-line max-lg:w-full max-lg:border-l-0 max-lg:border-t">
-        <div className="flex h-11 shrink-0 items-center border-b border-line px-3 text-[13px] font-medium">{t("waitlist")}</div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+      <aside aria-label={t("waitlist")} className="flex w-[360px] shrink-0 flex-col border-l border-line max-lg:w-full max-lg:border-l-0 max-lg:border-t">
+        <h2 className="px-4 pt-4 font-display text-lg font-bold leading-[23px] tracking-[-0.03em]">{t("waitlist")}</h2>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2">
           {scopes.map((sc) => {
             const list = waitlist.filter((w) => w.scope === sc);
             return (
-              <section key={sc} className="border-b border-line px-3 py-2">
-                <SectionTitle aside={<Button size="sm" variant="ghost" onClick={() => act(offerToNext(sc))}>{t("offerNext")}</Button>}>{sc} · {list.length}</SectionTitle>
+              <section key={sc} className="border-t border-line py-3 first:border-t-0">
+                <div className="flex min-h-[30px] items-center justify-between gap-2">
+                  <h3 className="min-w-0 truncate text-sm font-semibold">{sc} <span className="font-normal tabular-nums text-fg-muted">{list.length}</span></h3>
+                  <Button size="sm" onClick={() => act(offerToNext(sc))} disabled={list.length === 0}>{t("offerNext")}</Button>
+                </div>
                 <ol className="flex flex-col">
-                  {list.length === 0 && <li className="text-xs text-fg-faint">—</li>}
                   {list.map((w) => (
-                    <li key={w.id} className="flex min-h-8 items-center gap-2 text-[13px]">
-                      <span className="w-5 text-xs tabular-nums text-fg-faint">{w.status === "offered" ? "→" : w.position}</span>
-                      <span className="min-w-0 flex-1"><span className="block truncate">{w.contactName}</span>
-                        {w.status === "offered" && <span className="block text-[11px] text-warning">{t("offered", { time: formatTime(w.expiresAt!) })}</span>}
+                    <li key={w.id} className="flex min-h-9 items-center gap-2 text-[13px]">
+                      <span className="w-5 shrink-0 tabular-nums text-fg-muted">{w.status === "offered" ? "→" : w.position}</span>
+                      <span className="min-w-0 flex-1"><span className="block truncate font-medium">{w.contactName}</span>
+                        {w.status === "offered" && <span className="block text-xs text-warning">{t("offered", { time: formatTime(w.expiresAt!) })}</span>}
                       </span>
                       {w.status === "offered" && <>
                         <Button size="sm" variant="primary" onClick={() => act(resolveOffer(w.id, true))}>{t("accept")}</Button>
@@ -530,14 +656,14 @@ function TicketsMode({ tickets, waitlist }: { tickets: Ticket[]; waitlist: Waitl
             );
           })}
         </div>
-        <form className="flex shrink-0 flex-col gap-2 border-t border-line p-3" onSubmit={(e) => { e.preventDefault(); void act(addToWaitlist(form)).then(() => setForm({ ...form, contactName: "", contactPhone: "" })); }}>
+        <form className="flex shrink-0 flex-col gap-2 border-t border-line px-4 py-3.5" onSubmit={(e) => { e.preventDefault(); void act(addToWaitlist(form)).then(() => setForm({ ...form, contactName: "", contactPhone: "" })); }}>
           <SectionTitle>{t("addWaitlist")}</SectionTitle>
           <Select value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} aria-label={t("specialty")}>{scopes.map((s) => <option key={s}>{s}</option>)}</Select>
           <div className="grid grid-cols-2 gap-2">
-            <Input value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} placeholder={t("client")} />
-            <Input value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} placeholder="+996 …" />
+            <Input value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} placeholder={t("client")} aria-label={t("client")} />
+            <Input type="tel" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} placeholder="+996 …" aria-label={t("phone")} />
           </div>
-          <Button variant="primary" icon={<UserPlus />} disabled={form.contactName.length < 2 || form.contactPhone.length < 6}>{t("addWaitlist")}</Button>
+          <Button variant="primary" className="justify-center" disabled={form.contactName.length < 2 || form.contactPhone.length < 6}>{t("addWaitlist")}</Button>
         </form>
       </aside>
     </div>

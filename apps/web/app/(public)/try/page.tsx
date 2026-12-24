@@ -1,3 +1,4 @@
+import { geist } from "@/components/public/fonts";
 import { SiteNav } from "@/components/public/site-chrome";
 
 export const metadata = { title: "Ваш бизнес" };
@@ -5,7 +6,7 @@ export const metadata = { title: "Ваш бизнес" };
 // Фаза 2: «Ваш бизнес» — автозаполнение по ссылке и код для звонка. Страница-заглушка до публичного запуска.
 export default function Try() {
   return (
-    <div data-theme="dark" className="min-h-dvh bg-[#0a0a0a] text-[#ededed]">
+    <div data-theme="dark" className={`public-dark min-h-dvh bg-[#0a0a0a] text-[#ededed] ${geist.variable}`}>
       <SiteNav />
       <main className="mx-auto max-w-[720px] px-4 pt-40 text-center">
         <h1 className="font-display text-[48px] font-medium leading-none tracking-[-0.035em]">Услышьте ассистента своей компании</h1>
