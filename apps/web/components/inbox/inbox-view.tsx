@@ -469,7 +469,6 @@ const boardColumn = (c: Conversation): BoardCol =>
 /** Доска чатов: перетаскивание = действие («Взять чат», «Вернуть AI», «Черновик», «Закрыть») */
 function InboxBoard({ items, me, activeId, fresh, onOpen, onChanged }: { items: Conversation[]; me: string; activeId?: string; fresh: Set<string>; onOpen: (c: Conversation) => void; onChanged: (c: Conversation) => void }) {
   const t = useTranslations("inbox");
-  const { nameOf } = React.useContext(Members);
   const now = useNow();
   const columns: KanbanColumn<BoardCol>[] = [
     { key: "human", label: t("tabs.human"), tone: "danger", look: "solid", hint: t("board.human"), dropDisabled: t("board.humanDrop") },
@@ -498,23 +497,28 @@ function InboxBoard({ items, me, activeId, fresh, onOpen, onChanged }: { items: 
       renderCard={(c) => {
         const Icon = CHANNEL_ICON[c.channel];
         const closedWindow = META.includes(c.channel) && (!c.windowExpiresAt || new Date(c.windowExpiresAt).getTime() < now);
+        // Те же признаки, что у строки списка: лицо, имя, канал, время, статус, непрочитанные
         return (
           <>
-            <div className="flex items-center gap-1.5">
-              <Icon className="size-3.5 shrink-0 text-fg-muted" aria-label={t(`channel.${c.channel}`)} />
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{c.contactName || formatPhone(c.contactPhone)}</span>
-              <span suppressHydrationWarning className="shrink-0 text-xs text-fg-muted">{relativeTime(c.lastMessageAt)}</span>
+            <div className="flex items-center gap-2">
+              <Avatar name={c.contactName || c.contactPhone} className="size-8 text-[11px] font-semibold" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-semibold leading-5">{c.contactName || formatPhone(c.contactPhone)}</span>
+                <span className="flex min-w-0 items-center gap-1 text-xs leading-4 text-fg-muted">
+                  <Icon className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{t(`channel.${c.channel}`)}, <span suppressHydrationWarning>{relativeTime(c.lastMessageAt)}</span></span>
+                </span>
+              </span>
+              {c.unread > 0 && <span className="self-start pt-px"><Unread n={c.unread} /></span>}
+              {c.state !== "closed" && <CardAction quiet className="-mr-1.5 -mt-1 self-start" title={t("closeChat")} onClick={() => move(c, "closed")}><X /></CardAction>}
             </div>
             <p className={cn("line-clamp-2 text-[13px] leading-[18px]", c.unread ? "font-medium" : "text-fg-muted")}>{c.lastMessage}</p>
             <div className="flex min-h-7 items-center gap-1">
-              <span className="mr-auto flex items-center gap-1.5">
-                {c.unread > 0 && <Unread n={c.unread} />}
-                {closedWindow && <Lock className="size-3.5 text-danger" aria-label={t("windowClosed")} />}
+              <span className="mr-auto flex min-w-0 items-center gap-1.5">
+                <StatePill c={c} className="h-5 min-w-0 px-[9px]" />
+                {closedWindow && <Lock className="size-3.5 shrink-0 text-danger" aria-label={t("windowClosed")} />}
               </span>
-              {c.state !== "closed" && <CardAction quiet title={t("closeChat")} onClick={() => move(c, "closed")}><X /></CardAction>}
               {c.state !== "operator" && c.state !== "closed" && <CardAction onClick={() => move(c, "operator")}>{t("takeShort")}</CardAction>}
               {c.state === "operator" && c.assigneeId === me && <CardAction className="border-transparent bg-ai-bg text-ai hover:border-transparent hover:bg-ai-bg hover:text-ai hover:brightness-95" onClick={() => move(c, "ai")}><Bot />{t("returnAi")}</CardAction>}
-              {c.assigneeId && <Avatar name={nameOf(c.assigneeId) ?? t("state.operator")} me={c.assigneeId === me} />}
             </div>
           </>
         );
