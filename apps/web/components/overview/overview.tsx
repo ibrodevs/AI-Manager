@@ -71,7 +71,9 @@ export function Overview({ data, members, numbers, me, mvp = false, canEdit = tr
             {items.length === 0 && !data.firstWeek && <EmptyState title={t("attentionEmpty")} />}
             {groups.map((g, gi) => (
               <section key={g.key}>
-                <h3 className="px-4 pb-1 pt-2.5 text-xs font-semibold leading-[18px] text-fg-muted">{t(`groups.${g.key}`)}</h3>
+                <h3 className="flex items-baseline gap-1.5 px-4 pb-1 pt-3 text-xs font-semibold uppercase leading-[18px] tracking-[0.04em] text-fg-muted">
+                  {t(`groups.${g.key}`)}<span className="font-mono text-[11px] font-normal normal-case tracking-normal tabular-nums text-fg-faint">{g.items.length}</span>
+                </h3>
                 <ul>
                   {g.items.map((a, i) => <AttentionRow key={a.id} a={a} waiting={g.key === "waiting"} main={gi === 0 && i === 0 && g.key === "waiting"} members={members} me={me} now={now} canEdit={canEdit} onDone={() => resolve(a.id)} />)}
                 </ul>
@@ -188,7 +190,14 @@ function StatusRow({ label, children }: { label: React.ReactNode; children: Reac
 function AttentionRow({ a, now, waiting, main, members, me, canEdit, onDone }: { a: Attention; now: number; waiting: boolean; main: boolean; members: { userId: string; name: string }[]; me: string; canEdit: boolean; onDone: () => void }) {
   const t = useTranslations("overview");
   const [called, setCalled] = React.useState(false);
-  const act = (extra = "") => buttonClass({ size: "sm", variant: main ? "primary" : "secondary", className: cn("w-28 justify-center max-md:h-11 max-md:w-auto max-md:px-5", !main && "hover:border-accent hover:bg-accent hover:text-accent-fg", extra) });
+  // Одно чёрное действие на панель — у самого срочного. Остальные текстовые: иначе в колонке десяток одинаковых пилюль
+  const act = (extra = "") => buttonClass({
+    size: "sm",
+    variant: main ? "primary" : "ghost",
+    className: cn("w-28 justify-center max-md:h-11 max-md:w-auto max-md:px-5",
+      !main && "border border-transparent font-medium text-fg-secondary hover:border-line-strong hover:bg-elevated hover:text-fg focus-visible:border-line-strong",
+      extra),
+  });
   const phone = (s: string) => (s.startsWith("+") ? formatPhone(s) : s);
   const title = a.kind === "missed" ? t("missedTitle") : a.kind === "integration" ? a.subtitle || a.title : a.title;
   const who = a.kind === "missed" ? phone(a.title) : a.kind === "integration" ? "" : a.kind === "unanswered" ? t("asked", { count: Number(a.subtitle) }) : phone(a.subtitle);
