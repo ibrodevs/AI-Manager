@@ -8,6 +8,8 @@ async function login(page: Page, phone = "+996555100200") {
   await page.keyboard.type("00000");
   await page.waitForURL("**/app");
 }
+/** Собственнику видны все разделы, но при входе у него ещё и код из приложения: берём готовую сессию */
+const asOwner = (page: Page, baseURL?: string) => page.context().addCookies([{ name: "all_session", value: "u_owner", url: baseURL! }]);
 
 test("вход по телефону ≤ 3 действий и Обзор без прокрутки на 1440×900", async ({ page }) => {
   await login(page);
@@ -94,4 +96,70 @@ test.describe("телефон 390 px", () => {
       expect(wide, `${name}: горизонтальная прокрутка`).toBe(false);
     }
   });
+
+  for (const [name, path] of [
+    ["Чаты", "/app/inbox"], ["Календарь", "/app/calendar"], ["Анкета", "/app/knowledge"], ["Ассистент", "/app/assistant"], ["Аналитика", "/app/analytics"],
+    ...["company", "branches", "notifications", "numbers", "api", "data", "security"].map((tab) => ["Настройки", `/app/settings/${tab}`] as const),
+  ] as const) {
+    test(`${name} помещается в ширину экрана: ${path}`, async ({ page, baseURL }) => {
+      await asOwner(page, baseURL);
+      await page.goto(path);
+      await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Нижняя навигация" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Основная навигация" })).toBeHidden();
+      // Оболочка прячет всё, что шире экрана, поэтому одного документа мало: смотрим и раздел, и вкладку настроек.
+      // Доски и таблицы листаются вбок внутри себя, им это можно
+      const wide = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll("main, [data-testid=settings-body]")]
+        .filter((el) => el.scrollWidth > el.clientWidth).map((el) => `${el.tagName} ${el.scrollWidth} > ${el.clientWidth}`));
+      expect(wide).toEqual([]);
+    });
+  }
+
+  test("календарь: месяц — список дней, нажатие открывает день", async ({ page }) => {
+    await login(page);
+    await page.goto("/app/calendar");
+    const scale = page.getByRole("radiogroup", { name: "Масштаб" });
+    await scale.getByRole("radio", { name: "Месяц" }).click();
+    const list = page.getByTestId("month-list");
+    await expect(list).toBeVisible();
+    await expect(page.getByTestId("month-grid")).toBeHidden();
+    await expect(list.getByText("Записей нет").first()).toBeAttached();
+    await list.getByRole("button").filter({ hasText: /\d+ запис/ }).first().click();
+    await expect(scale.getByRole("radio", { name: "День" })).toBeChecked();
+  });
+
+  test("ассистент: сначала голос, проверка AI свёрнута и открывается", async ({ page, baseURL }) => {
+    await asOwner(page, baseURL);
+    await page.goto("/app/assistant");
+    await expect(page.getByRole("heading", { name: "Голос", exact: true })).toBeInViewport();
+    const start = page.getByRole("button", { name: "Начать текстом" });
+    await expect(start).toBeHidden();
+    await page.getByRole("button", { name: "Протестировать AI" }).click();
+    await expect(start).toBeVisible();
+  });
+});
+
+test("анкета: уровень поля читается с клавиатуры", async ({ page }) => {
+  await login(page);
+  await page.goto("/app/knowledge");
+  const level = page.getByRole("button", { name: "Обязательное" }).first();
+  await expect(level).toBeVisible();
+  await page.getByLabel("Название", { exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(level).toBeFocused();
+  await expect(page.getByRole("tooltip", { name: "Обязательное" })).toBeVisible();
+});
+
+test("кыргызский интерфейс: меню, дата и подтверждение удаления без русских слов", async ({ page, baseURL }) => {
+  await asOwner(page, baseURL);
+  await page.context().addCookies([{ name: "locale", value: "ky", url: baseURL! }]);
+  await page.goto("/app");
+  await expect(page.getByRole("navigation", { name: "Негизги навигация" }).getByRole("link", { name: /Чалуулар/ })).toBeVisible();
+  // В Chrome нет кыргызских дат: без своих правил он пишет «Friday, December 25»
+  await expect(page.getByText(/^(Дүйшөмбү|Шейшемби|Шаршемби|Бейшемби|Жума|Ишемби|Жекшемби), \d{1,2}-\p{L}+, \d{2}:\d{2}$/u)).toBeVisible();
+  await page.goto("/app/settings/data");
+  await page.getByPlaceholder("+996 …").fill("+996555123456");
+  await page.getByRole("button", { name: "Өчүрүү", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText("биротоло өчүрүлөт", { exact: false })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Жокко чыгаруу" }).click();
 });
