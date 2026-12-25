@@ -1453,6 +1453,8 @@
     "title": "Календарь",
     "day": "День",
     "week": "Неделя",
+    "month": "Ай",
+    "monthMore": "дагы {count}",
     "today": "Сегодня",
     "resources": "Ким кабыл алат",
     "mode": {

@@ -61,13 +61,13 @@ export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResourc
 interface Draft { resourceId: string; startsAt: number; prefill?: BookingPrefill }
 
 function CalendarContent({ data: initial, canManageResources, canEdit, prefill }: { data: Data; canManageResources: boolean; canEdit: boolean; prefill?: BookingPrefill }) {
-  const { dayStart, localDate, timezone } = useCalendarClock();
+  const { dayStart, localDate, fromLocal, timezone } = useCalendarClock();
   const t = useTranslations("calendar");
   const router = useRouter();
   const [data, setData] = React.useState(() => ({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }));
   React.useEffect(() => setData({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }), [initial]);
   const [mode, setMode] = React.useState<"appointments" | "tickets">("appointments");
-  const [view, setView] = React.useState<"day" | "week" | "board">("day");
+  const [view, setView] = React.useState<"day" | "week" | "month" | "board">("day");
   const [hidden, setHidden] = React.useState<Set<string>>(new Set());
   const [selected, setSelected] = React.useState<Appointment | null>(null);
   const [editing, setEditing] = React.useState(false);
@@ -112,13 +112,19 @@ function CalendarContent({ data: initial, canManageResources, canEdit, prefill }
   const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, ...o }).format(new Date(ms));
   const date = view === "week"
     ? new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, day: "numeric", month: "long" }).formatRange(new Date(days[0]!), new Date(days[6]!))
+    : view === "month" ? cap(fmt(day, { month: "long", year: localDate(day).getUTCFullYear() !== localDate(now).getUTCFullYear() ? "numeric" : undefined }))
     : cap(fmt(day, { weekday: "long", day: "numeric", month: "long" }));
   const shown = data.appointments.filter((a) => days.includes(dayStart(Date.parse(a.startsAt))) && !hidden.has(a.resourceId));
   // Услуг бывает больше, чем цветов: в подписи цвет объясняем всеми услугами дня, которые его носят
   const legend = [...data.services.filter((x) => shown.some((a) => a.serviceId === x.id && a.status !== "blocked"))
     .reduce((m, x) => m.set(colorFor(data.services, x.id), [...(m.get(colorFor(data.services, x.id)) ?? []), x.name]), new Map<string, string[]>())];
   const noResources = data.resources.length === 0 ? (canManageResources ? "noResourcesOwner" : "noResources") : "selectResource";
-  const step = (dir: 1 | -1) => setDay((d) => dayStart(d + dir * (view === "week" ? 7 : 1) * 24 * HOUR + 12 * HOUR));
+  const step = (dir: 1 | -1) => setDay((d) => {
+    if (view !== "month") return dayStart(d + dir * (view === "week" ? 7 : 1) * 24 * HOUR + 12 * HOUR);
+    // Месяцы разной длины: шагаем по календарю, а не на 30 суток, и держимся первого числа
+    const l = localDate(d);
+    return fromLocal(Date.UTC(l.getUTCFullYear(), l.getUTCMonth() + dir, 1));
+  });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -164,13 +170,15 @@ function CalendarContent({ data: initial, canManageResources, canEdit, prefill }
               {asks.length > 0 && !panel && <Button size="sm" className="lg:hidden" onClick={() => setAsksOpen(true)}>{t("asks")}<span className="font-bold tabular-nums text-warning">{asks.length}</span></Button>}
               {canManageResources && <Button size="icon-sm" variant="ghost" className="lg:hidden max-md:ml-auto" aria-label={t("addResource")} title={t("addResource")} onClick={newResource}><UserPlus /></Button>}
             </>}
-            <div className="ml-auto flex items-center gap-1.5 max-md:w-full max-md:justify-between max-md:[&_[role=radio]]:px-2.5">
+            <div className="ml-auto flex items-center gap-1.5 max-md:w-full max-md:flex-wrap max-md:justify-between max-md:[&_[role=radio]]:px-2.5">
               <Segmented label={t("modeLabel")} value={mode} onChange={(v) => { closePanel(); setMode(v); }} items={[{ value: "appointments", label: t("mode.appointments") }, { value: "tickets", label: t("mode.tickets"), icon: <TicketIcon className="max-md:hidden" /> }]} />
-              {mode === "appointments" && <Segmented label={t("scale")} value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "board", label: t("board") }]} />}
+              {mode === "appointments" && <Segmented label={t("scale")} value={view} onChange={setView} items={[{ value: "day", label: t("day") }, { value: "week", label: t("week") }, { value: "month", label: t("month") }, { value: "board", label: t("board") }]} />}
             </div>
           </div>
           {mode === "tickets" ? <TicketsMode tickets={data.tickets} waitlist={data.waitlist} />
             : resources.length === 0 ? <EmptyState title={t(noResources)} action={canManageResources && data.resources.length === 0 ? <Button size="sm" onClick={newResource}>{t("addResource")}</Button> : undefined} />
+            : view === "month" ? <MonthGrid day={day} now={now} services={data.services} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))}
+                selectedId={selected?.id} onSelect={open} onPickDay={(d) => { setDay(d); setView("day"); }} />
             : view === "board" ? <DayBoard day={day} now={now} appointments={data.appointments.filter((a) => !hidden.has(a.resourceId))} resources={data.resources} selectedId={selected?.id} onOpen={open} canEdit={canEdit} onChanged={replace} />
             : <Grid columns={columns} services={data.services} appointments={data.appointments} now={now} multiDay={view === "week"} selectedId={selected?.id} canEdit={canEdit}
                 onSelect={open} onSlot={(resourceId, startsAt) => { if (!canEdit) return; setSelected(null); setResourceOpen(false); setEditing(false); setDraft((d) => ({ ...d, resourceId, startsAt })); }} onMove={onMove} />}
@@ -348,6 +356,84 @@ function Grid({ columns, services, appointments, now, multiDay, onSelect, onSlot
                   </button>
                 );
               })}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Вид «Месяц»: загрузка наперёд, когда день и неделя уже не отвечают на вопрос «когда свободно».
+ * Запись открывается в той же панели, что и в дне; клик по числу уводит в день — там её можно двигать.
+ */
+function MonthGrid({ day, now, services, appointments, selectedId, onSelect, onPickDay }: {
+  day: number; now: number; services: Data["services"]; appointments: Appointment[]; selectedId?: string;
+  onSelect: (a: Appointment) => void; onPickDay: (day: number) => void;
+}) {
+  const { dayStart, localDate, fromLocal, formatTime } = useCalendarClock();
+  const t = useTranslations("calendar");
+  const m = localDate(day);
+  const [year, month] = [m.getUTCFullYear(), m.getUTCMonth()];
+  const firstDow = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const daysIn = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const weeks = Math.ceil((firstDow + daysIn) / 7);
+  const today = dayStart(now);
+  const open = dayStart(day);
+  // Записи дня берём один раз: в сетке месяца ячеек до 42
+  const byDay = new Map<number, Appointment[]>();
+  for (const a of appointments) {
+    const d = dayStart(Date.parse(a.startsAt));
+    byDay.set(d, [...(byDay.get(d) ?? []), a]);
+  }
+
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <div data-testid="month-grid" className="grid min-w-[700px] grid-cols-7 border-t border-line">
+        {DAYS_RU.slice(1).concat(DAYS_RU[0]!).map((d) => (
+          <div key={d} className="sticky top-0 z-10 border-b border-l border-line bg-bg px-2 py-1.5 text-xs font-semibold leading-4 text-fg-muted first:border-l-0">{d}</div>
+        ))}
+        {Array.from({ length: weeks * 7 }, (_, i) => {
+          const date = i - firstDow + 1;
+          const cell = fromLocal(Date.UTC(year, month, date));
+          const outside = date < 1 || date > daysIn;
+          const items = (byDay.get(cell) ?? []).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+          const shown = items.slice(0, 3);
+          const label = cap(new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(Date.UTC(year, month, date))));
+          return (
+            <div key={i} className={cn("flex min-h-[112px] flex-col gap-1 border-b border-l border-line p-1.5 [&:nth-child(7n+1)]:border-l-0", outside && "bg-subtle", cell === open && !outside && "bg-selected")}>
+              {!outside && (
+                <>
+                  <button type="button" onClick={() => onPickDay(cell)} aria-label={label}
+                    className={cn("inline-flex size-6 shrink-0 items-center justify-center self-start rounded-full text-[13px] tabular-nums hover:bg-hover",
+                      cell === today ? "bg-info-solid font-bold text-info-solid-fg hover:bg-info-solid" : "font-medium text-fg-secondary")}>
+                    {date}
+                  </button>
+                  {shown.map((a) => {
+                    const blocked = a.status === "blocked";
+                    const over = !blocked && (a.status === "done" || a.status === "no_show" || Date.parse(a.endsAt) <= now);
+                    const client = a.contactName || formatPhone(a.contactPhone);
+                    return (
+                      <button key={a.id} type="button" onClick={() => onSelect(a)} aria-pressed={selectedId === a.id}
+                        className={cn("flex w-full items-center gap-1.5 overflow-hidden rounded-[7px] border px-1.5 py-0.5 text-left text-xs leading-[18px] text-fg",
+                          blocked ? "border-transparent bg-active text-fg-muted" : over ? "border-line-strong bg-bg text-fg-muted" : a.status === "held" ? "border-dashed border-fg-muted" : "border-transparent",
+                          selectedId === a.id && "border-solid border-focus shadow-[0_0_0_1px_var(--focus)]")}
+                        style={{ background: blocked || over ? undefined : colorFor(services, a.serviceId) }}>
+                        {blocked && <Lock className="size-3 shrink-0" aria-hidden />}
+                        {!blocked && <span className="shrink-0 font-mono text-[11px] tabular-nums">{formatTime(a.startsAt)}</span>}
+                        <span className={cn("min-w-0 flex-1 truncate", a.status === "no_show" && "line-through")}>{blocked ? a.note || t("blocked") : client}</span>
+                        {a.createdByAi && !blocked && <span role="img" aria-label={t("legendAi")} title={t("legendAi")} className="size-[7px] shrink-0 rounded-full bg-ai-solid" />}
+                      </button>
+                    );
+                  })}
+                  {items.length > shown.length && (
+                    <button type="button" onClick={() => onPickDay(cell)} className="self-start rounded-full px-1.5 text-xs leading-[18px] text-fg-muted hover:bg-hover hover:text-fg">
+                      {t("monthMore", { count: items.length - shown.length })}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           );
         })}
