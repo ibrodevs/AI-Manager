@@ -129,7 +129,7 @@ function Body({ d, members, me, canEdit, canBook, onClose, onNav, onPatched, rel
             <ul className="flex flex-col gap-1.5" aria-label={t("contactHistory")}>
               {d.history.map((h) => (
                 <li key={h.id}><Link href={h.href ?? "#"} className="group flex gap-3 text-[13px]">
-                  <span className="w-[88px] shrink-0 whitespace-nowrap text-fg-muted">{relativeTime(h.at)}</span><span className="line-clamp-2 min-w-0 text-pretty group-hover:underline group-hover:underline-offset-2">{h.title}</span>
+                  <span className="w-[106px] shrink-0 whitespace-nowrap text-fg-muted">{relativeTime(h.at)}</span><span className="line-clamp-2 min-w-0 text-pretty group-hover:underline group-hover:underline-offset-2">{h.title}</span>
                 </Link></li>
               ))}
             </ul>
@@ -194,7 +194,7 @@ function EventRow({ e, nameOf }: { e: LeadEvent; nameOf: (id?: string) => string
   const { relativeTime } = useFormat();
   const who = e.actorKind === "ai" ? t("ai") : e.actorKind === "system" ? t("system") : nameOf(e.actorId) ?? "—";
   const name = <span className={cn("font-semibold", e.actorKind === "ai" && "text-ai")}>{who}</span>;
-  const when = <span className="w-[88px] shrink-0 whitespace-nowrap text-fg-muted">{relativeTime(e.createdAt)}</span>;
+  const when = <span className="w-[106px] shrink-0 whitespace-nowrap text-fg-muted">{relativeTime(e.createdAt)}</span>;
   if (e.action === "comment") {
     return (
       <li className="flex gap-3 text-[13px]">
