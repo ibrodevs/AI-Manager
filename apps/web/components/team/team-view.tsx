@@ -23,6 +23,14 @@ const MATRIX: [string, Record<MemberRole, string>][] = [
   ["Экспорт и удаление", { owner: "Да", admin: "Нет", staff: "Нет", accountant: "Нет" }],
 ];
 
+/**
+ * Обычное состояние — без цвета. Пилюля достаётся исключению: цвет на каждой
+ * строке перестаёт что-либо значить, и выключенного сотрудника уже не заметишь.
+ */
+function Quiet({ children }: { children: React.ReactNode }) {
+  return <span className="text-[13px] text-fg-muted">{children}</span>;
+}
+
 export function TeamView({ members, branches }: { members: Member[]; branches: { id: string; name: string }[] }) {
   const t = useTranslations("team");
   const te = useTranslations("enums");
@@ -34,9 +42,9 @@ export function TeamView({ members, branches }: { members: Member[]; branches: {
     { id: "name", header: t("colName"), size: 230, accessorFn: (m) => m.name, cell: ({ row }) => <span className="flex items-center gap-2"><Avatar name={row.original.name} /><span className="truncate text-sm font-medium">{row.original.name}</span></span> },
     { id: "role", header: t("colRole"), size: 130, accessorFn: (m) => m.role, cell: ({ row }) => te(`role.${row.original.role}`) },
     { id: "branches", header: t("colBranches"), size: 170, enableSorting: false, meta: { hideBelow: 720 }, cell: ({ row }) => <span className="text-fg-secondary">{row.original.branchIds.map((id) => branches.find((b) => b.id === id)?.name).filter(Boolean).join(", ") || "—"}</span> },
-    { id: "tg", header: t("colTelegram"), size: 120, meta: { hideBelow: 860 }, accessorFn: (m) => m.telegramLinked, cell: ({ row }) => (row.original.telegramLinked ? <Pill tone="success">{t("linked")}</Pill> : <Pill>{t("notLinked")}</Pill>) },
+    { id: "tg", header: t("colTelegram"), size: 120, meta: { hideBelow: 860 }, accessorFn: (m) => m.telegramLinked, cell: ({ row }) => (row.original.telegramLinked ? <Quiet>{t("linked")}</Quiet> : <Pill tone="warning">{t("notLinked")}</Pill>) },
     { id: "last", header: t("colLastSeen"), size: 130, meta: { hideBelow: 560 }, accessorFn: (m) => m.lastSeenAt ?? "", cell: ({ row }) => <span suppressHydrationWarning className="text-fg-muted">{row.original.lastSeenAt ? relativeTime(row.original.lastSeenAt) : "—"}</span> },
-    { id: "status", header: t("colStatus"), size: 110, accessorFn: (m) => (m.disabledAt ? 1 : 0), cell: ({ row }) => (row.original.disabledAt ? <Pill tone="danger">{t("disabled")}</Pill> : row.original.lastSeenAt ? <Pill tone="success">{t("active")}</Pill> : <Pill tone="info">{t("invited")}</Pill>) },
+    { id: "status", header: t("colStatus"), size: 110, accessorFn: (m) => (m.disabledAt ? 1 : 0), cell: ({ row }) => (row.original.disabledAt ? <Pill tone="danger">{t("disabled")}</Pill> : row.original.lastSeenAt ? <Quiet>{t("active")}</Quiet> : <Pill tone="info">{t("invited")}</Pill>) },
   ], [t, te, branches]);
   const current = members.find((m) => m.id === open);
   return (
@@ -94,7 +102,7 @@ function MemberCard({ m, members, branches, onClose, onChanged }: { m: Member; m
         </section>
         <section className="mt-5">
           <SectionTitle>{t("colTelegram")}</SectionTitle>
-          {m.telegramLinked ? <Pill tone="success">{t("linked")}</Pill> : (
+          {m.telegramLinked ? <Quiet>{t("linked")}</Quiet> : (
             link ? (
               <div className="flex gap-1.5"><Input readOnly value={link} /><Button size="icon" aria-label={tc("copy")} onClick={() => { void navigator.clipboard.writeText(link); toast(tc("copied")); }}><Copy /></Button></div>
             ) : <Button size="sm" icon={<Link2 />} onClick={async () => { const r = await linkTelegram(m.id); if (r.ok) setLink(r.data); }}>{t("linkTelegram")}</Button>

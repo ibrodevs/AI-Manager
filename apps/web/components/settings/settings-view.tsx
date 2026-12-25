@@ -50,7 +50,6 @@ export function SettingsView(p: Props) {
   );
 }
 
-const H = ({ children }: { children: React.ReactNode }) => <h2 className="mb-3 font-display text-[17px] font-bold leading-6 tracking-[-0.03em]">{children}</h2>;
 
 /**
  * Секция настроек: слева — что это и чем грозит, справа — сами поля (приём Attio).
@@ -202,6 +201,7 @@ function NotificationsTab({ members, prefs }: { members: Member[]; prefs: Record
 
 function NumbersTab({ numbers, branches, canManage }: { numbers: PhoneNumber[]; branches: Branch[]; canManage: boolean }) {
   const t = useTranslations("settings");
+  const tc = useTranslations("common");
   const router = useRouter();
   const [phone, setPhone] = React.useState("");
   const [operator, setOperator] = React.useState("");
@@ -221,7 +221,7 @@ function NumbersTab({ numbers, branches, canManage }: { numbers: PhoneNumber[]; 
     router.refresh();
   }
   async function remove(id: string) {
-    if (busy || !window.confirm("Удалить номер?")) return;
+    if (busy || !window.confirm(t("numDeleteConfirm"))) return;
     setBusy(true);
     const result = await deleteNumber(id);
     setBusy(false);
@@ -229,30 +229,29 @@ function NumbersTab({ numbers, branches, canManage }: { numbers: PhoneNumber[]; 
     router.refresh();
   }
   return (
-    <>
-      <H>{t("tabs.numbers")}</H>
-      {error && <p role="alert" className="mb-3 rounded-[var(--radius-ui)] bg-danger-bg px-3 py-2 text-[13px] text-danger">{error}</p>}
-      {canManage && <form className="mb-4 grid gap-3 rounded-[var(--radius-panel)] border border-line p-4 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void submit(editing ?? undefined); }}>
-        <Field label="Номер (международный формат)"><Input aria-label="Номер (международный формат)" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996555123456" required /></Field>
-        <Field label="Оператор"><Input aria-label="Оператор" value={operator} onChange={(e) => setOperator(e.target.value)} placeholder="Название оператора" /></Field>
-        <Field label="Филиал"><Select aria-label="Филиал" value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">Без филиала</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
-        <div className="flex items-end gap-2"><Button variant="primary" disabled={busy}>{busy ? "Сохранение…" : editing ? "Сохранить" : "Добавить номер"}</Button>{editing && <Button type="button" onClick={() => { setEditing(null); setPhone(""); setOperator(""); setBranchId(""); }}>Отмена</Button>}</div>
+    <Section wide title={t("tabs.numbers")} about={t("secNumbersAbout")}>
+      {error && <p role="alert" className="rounded-[var(--radius-ui)] bg-danger-bg px-3 py-2 text-[13px] text-danger">{error}</p>}
+      {canManage && <form className="grid gap-3 rounded-[var(--radius-panel)] border border-line p-4 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); void submit(editing ?? undefined); }}>
+        <Field label={t("numE164")}><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996555123456" required /></Field>
+        <Field label={t("numOperator")}><Input value={operator} onChange={(e) => setOperator(e.target.value)} placeholder={t("numOperatorPh")} /></Field>
+        <Field label={t("numBranch")}><Select value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">{t("numNoBranch")}</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
+        <div className="flex items-end gap-2"><Button variant="primary" disabled={busy}>{busy ? tc("saving") : editing ? tc("save") : t("numAdd")}</Button>{editing && <Button type="button" onClick={() => { setEditing(null); setPhone(""); setOperator(""); setBranchId(""); }}>{tc("cancel")}</Button>}</div>
       </form>}
-      <div className="mb-4 overflow-x-auto rounded-[var(--radius-panel)] border border-line">
-        <table className="w-full min-w-[720px] text-left text-[13px]"><thead><tr className="border-b border-line text-xs text-fg-muted [&>th]:h-9 [&>th]:px-4 [&>th]:font-medium [&>th]:whitespace-nowrap"><th>Номер</th><th>Оператор / филиал</th><th>Состояние и переадресация</th><th>Действия</th></tr></thead><tbody>
-          {numbers.length === 0 && <tr><td colSpan={4} className="p-4 text-fg-muted">Номеров пока нет. Добавьте номер, чтобы начать настройку линии.</td></tr>}
+      <div className="overflow-x-auto rounded-[var(--radius-panel)] border border-line">
+        <table className="w-full min-w-[720px] text-left text-[13px]"><thead><tr className="border-b border-line text-xs text-fg-muted [&>th]:h-9 [&>th]:px-4 [&>th]:font-medium [&>th]:whitespace-nowrap"><th>{t("numColNumber")}</th><th>{t("numColOperator")}</th><th>{t("numColState")}</th><th>{t("numColActions")}</th></tr></thead><tbody>
+          {numbers.length === 0 && <tr><td colSpan={4} className="p-4 text-fg-muted">{t("numEmpty")}</td></tr>}
           {numbers.map((n) => {
-            const missing = [!n.operator && "оператор", !n.forwardingDestination && "номер назначения", !n.trunkConfigured && "SIP-линия", !n.forwardingCommand && "подтверждённая команда оператора"].filter(Boolean);
+            const missing = [!n.operator && t("numNeedOperator"), !n.forwardingDestination && t("numNeedDestination"), !n.trunkConfigured && t("numNeedTrunk"), !n.forwardingCommand && t("numNeedCommand")].filter(Boolean);
             return <tr key={n.id} className="border-b border-line last:border-b-0 align-top"><td className="whitespace-nowrap px-4 py-3 font-mono font-medium">{formatPhone(n.e164)}</td>
-              <td className="px-4 py-3">{n.operator || "Не указан"}<br /><span className="text-fg-muted">{branches.find((b) => b.id === n.branchId)?.name || "Без филиала"}</span></td>
-              <td className="px-4 py-3"><Pill tone={n.connectionStatus === "verified" ? "success" : "neutral"}>{n.connectionStatus === "verified" ? "Подключение проверено" : n.connectionStatus === "pending" ? "Настройка ожидается" : "Номер добавлен"}</Pill>
-                <p className="mt-1.5 text-xs text-pretty text-fg-muted">{missing.length ? `Для переадресации нужны: ${missing.join(", ")}.` : `Номер назначения: ${n.forwardingDestination}. Команда: ${n.forwardingCommand}. Введите её на вашем телефоне и проверьте входящий звонок.`}</p>
-              </td><td className="px-4 py-3">{canManage && <div className="flex gap-2"><Button type="button" size="sm" onClick={() => { setEditing(n.id); setPhone(n.e164); setOperator(n.operator ?? ""); setBranchId(n.branchId ?? ""); setError(""); }}>Изменить</Button><Button type="button" size="sm" disabled={busy} onClick={() => void remove(n.id)}>Удалить</Button></div>}</td></tr>;
+              <td className="px-4 py-3">{n.operator || t("numNoOperator")}<br /><span className="text-fg-muted">{branches.find((b) => b.id === n.branchId)?.name || t("numNoBranch")}</span></td>
+              <td className="px-4 py-3"><Pill tone={n.connectionStatus === "verified" ? "success" : "neutral"}>{n.connectionStatus === "verified" ? t("numStateVerified") : n.connectionStatus === "pending" ? t("numStatePending") : t("numStateAdded")}</Pill>
+                {/* Чего не хватает именно этому номеру — короткий список, без повтора общего объяснения сверху */}
+                <p className="mt-1.5 text-xs text-pretty text-fg-muted">{missing.length ? `${t("numMissing")} ${missing.join(", ")}.` : t("numReady", { destination: n.forwardingDestination ?? "", command: n.forwardingCommand ?? "" })}</p>
+              </td><td className="px-4 py-3">{canManage && <div className="flex gap-2"><Button type="button" size="sm" onClick={() => { setEditing(n.id); setPhone(n.e164); setOperator(n.operator ?? ""); setBranchId(n.branchId ?? ""); setError(""); }}>{tc("edit")}</Button><Button type="button" size="sm" disabled={busy} onClick={() => void remove(n.id)}>{tc("delete")}</Button></div>}</td></tr>;
           })}
         </tbody></table>
       </div>
-      <p className="text-[13px] text-pretty text-fg-muted">Добавление номера не подключает телефонию. Администратор телефонии должен выдать номер назначения, настроить SIP/Asterisk и подтвердить формат команды у оператора. После настройки проверьте входящий звонок.</p>
-    </>
+    </Section>
   );
 }
 
