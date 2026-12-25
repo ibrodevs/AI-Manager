@@ -65,6 +65,8 @@
     font-family: var(--font-sans);
     font-size: 13px;
     line-height: 20px;
+    /* Attio: альтернатные глифы ss03 — часть её типографики; calt включает контекстные лигатуры */
+    font-feature-settings: "ss03", "calt";
     -webkit-font-smoothing: antialiased;
   }
   * { border-color: var(--border); }

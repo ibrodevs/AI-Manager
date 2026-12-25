@@ -11,33 +11,33 @@
 [data-theme="light"],
 .landing {
   color-scheme: light;
-  --bg-app: #ffffff;          /* холст */
+  --bg-app: #ffffff;          /* холст — Attio Page Canvas */
   --bg: #ffffff;              /* панели, таблицы */
-  --bg-subtle: #f8f9fa;       /* меню, колонки доски, плеер */
+  --bg-subtle: #f4f5f6;       /* меню, колонки доски, плеер */
   --bg-elevated: #ffffff;     /* карточки, поповеры, sheet */
-  --bg-hover: rgba(32, 32, 32, 0.045);
-  --bg-active: #eeeeee;       /* выбранная вкладка, дорожка переключателя */
-  --bg-selected: #e8f4ff;     /* открытая запись в списке */
+  --bg-hover: rgba(28, 40, 64, 0.05);
+  --bg-active: #eeeff1;       /* выбранная вкладка, дорожка переключателя — Attio Haze */
+  --bg-selected: #e4edff;     /* открытая запись в списке */
   --bg-segment: #ffffff;      /* выбранный пункт переключателя */
-  --bg-avatar: #e9ebf0;
-  --glass: rgba(32, 32, 32, 0.04);
-  --border: #e8e8e8;
-  --border-strong: #d4d4d4;
-  --text: #202020;
-  --text-strong: #090c1d;     /* большие числа */
-  --text-secondary: #4a4a4a;
-  --text-muted: #646464;
-  --text-faint: #6b6b6b;
-  --link: #0070cc;
-  --accent: #202020;          /* главное действие — чёрная пилюля */
+  --bg-avatar: #e4e7ec;
+  --glass: rgba(28, 40, 64, 0.04);
+  --border: #e4e7ec;
+  --border-strong: #d3d8df;
+  --text: #1c1d1f;
+  --text-strong: #101113;     /* большие числа */
+  --text-secondary: #2e3238;
+  --text-muted: #505967;
+  --text-faint: #666f7e;
+  --link: #1a56c4;
+  --accent: #232529;          /* главное действие — чёрная пилюля */
   --accent-fg: #ffffff;
-  --accent-hover: #3a3a3a;
-  --focus: #0091ff;           /* фокус, рамка выбранного, позиция в плеере */
+  --accent-hover: #2e3238;
+  --focus: #266df0;           /* фокус, рамка выбранного, позиция в плеере */
   --border-input: var(--border-strong);
   --input-focus: var(--focus);
   --input-ring: 0 0 0 1px var(--focus);
 
-  --info: #005fae;    --info-bg: #e8f4ff;    --info-solid: #0073d6;    --info-solid-fg: #ffffff;
+  --info: #1a56c4;    --info-bg: #e4edff;    --info-solid: #266df0;    --info-solid-fg: #ffffff;
   --ai: #5535e0;      --ai-bg: #f1eefe;      --ai-solid: #6647f0;      --ai-solid-fg: #ffffff;
   --warning: #8f4300; --warning-bg: #fff0e0; --warning-solid: #fd9a46; --warning-solid-fg: #202020;
   --success: #066a43; --success-bg: #ddf9ec; --success-solid: #6ee7b7; --success-solid-fg: #202020;
@@ -47,46 +47,46 @@
   /* Кто говорит: дорожка разговора и расшифровка */
   --speaker-ai: #6647f0;       --speaker-ai-text: #5535e0;
   --speaker-caller: #202020;   --speaker-caller-text: #202020;
-  --speaker-operator: #0091ff; --speaker-operator-text: #005fae;
+  --speaker-operator: #266df0; --speaker-operator-text: #1a56c4;
 
   /* Услуги в календаре */
   --cal-1: #cfe8ff; --cal-2: #b9f3d9; --cal-3: #ffdcb8; --cal-4: #ddd6fe; --cal-5: #ffd3e6; --cal-6: #e4e7ec;
 
   --mark: rgba(253, 154, 70, 0.4);   /* найденный текст */
   --chart-ref: #8a8d94;              /* «вчера» и другие ориентиры на графиках: виден и на чёрном столбике, и на фоне */
-  --shadow-pop: 0 0 0 1px var(--border), 0 8px 24px rgba(9, 12, 29, 0.12);
+  --shadow-pop: 0 0 0 1px var(--border), 0 6px 20px -2px rgba(28, 40, 64, 0.08), 0 2px 6px rgba(28, 40, 64, 0.06);
 }
 
 /* Работает и на <html>, и на вложенном блоке: публичные тёмные страницы задают data-theme="dark" сами */
-[data-theme="dark"] {
+[data-theme="dark"] {  /* поверхности и серая шкала — Linear */
   color-scheme: dark;
-  --bg-app: #101114;
-  --bg: #101114;
-  --bg-subtle: #17181c;
-  --bg-elevated: #1f2025;
+  --bg-app: #08090a;
+  --bg: #08090a;
+  --bg-subtle: #0f1011;
+  --bg-elevated: #161718;
   --bg-hover: rgba(255, 255, 255, 0.05);
   --bg-active: rgba(255, 255, 255, 0.1);
-  --bg-selected: rgba(0, 145, 255, 0.16);
+  --bg-selected: rgba(38, 109, 240, 0.22);
   --bg-segment: #4a4c54;
   --bg-avatar: #2c2e35;
   --glass: rgba(255, 255, 255, 0.06);
-  --border: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.2);
-  --text: #f3f4f6;
+  --border: #23252a;
+  --border-strong: #383b3f;
+  --text: #f7f8f8;
   --text-strong: #ffffff;
-  --text-secondary: #c9cbd1;
-  --text-muted: #a3a6ae;
-  --text-faint: #9ca1aa;
-  --link: #7cc0ff;
+  --text-secondary: #d0d6e0;
+  --text-muted: #8a8f98;
+  --text-faint: #8a8f98;
+  --link: #8ab4ff;
   --accent: #ffffff;
   --accent-fg: #17181c;
   --accent-hover: #e4e5e9;
-  --focus: #4db2ff;
+  --focus: #407ff2;
   --border-input: var(--border-strong);
   --input-focus: var(--focus);
   --input-ring: 0 0 0 1px var(--focus);
 
-  --info: #85c5ff;    --info-bg: rgba(0, 145, 255, 0.2);
+  --info: #9dc2ff;    --info-bg: rgba(38, 109, 240, 0.26);
   --ai: #b9abff;      --ai-bg: rgba(102, 71, 240, 0.3);
   --warning: #ffb878; --warning-bg: rgba(253, 154, 70, 0.17);
   --success: #6ee7b7; --success-bg: rgba(110, 231, 183, 0.14);
@@ -95,7 +95,7 @@
 
   --speaker-ai: #8f7bff;       --speaker-ai-text: #b9abff;
   --speaker-caller: #f3f4f6;   --speaker-caller-text: #f3f4f6;
-  --speaker-operator: #0091ff; --speaker-operator-text: #85c5ff;
+  --speaker-operator: #407ff2; --speaker-operator-text: #9dc2ff;
 
   --cal-1: #17405f; --cal-2: #11503a; --cal-3: #5e3a15; --cal-4: #3d3277; --cal-5: #64264a; --cal-6: #34363e;
 
@@ -110,9 +110,9 @@
   --leading-sm: 20px;
   --control-h: 34px;
   --control-h-sm: 30px;
-  --radius-ui: 9px;           /* поля */
+  --radius-ui: 10px;          /* поля — Attio: кнопки и поля 10 px */
   --radius-card: 12px;        /* карточки доски, вложенные блоки */
-  --radius-panel: 16px;       /* панели, колонки */
+  --radius-panel: 14px;       /* панели, колонки — Attio: карточки 11–14 px */
   --radius-pill: 9999px;      /* кнопки, чипсы, статусы */
   --nav-w: 224px;
   --nav-w-collapsed: 56px;

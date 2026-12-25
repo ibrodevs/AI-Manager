@@ -10,7 +10,10 @@ export function KpiStrip({ children, className }: { children: React.ReactNode; c
   return <div className={cn("grid shrink-0 overflow-hidden rounded-[var(--radius-panel)] border border-line", className)}>{children}</div>;
 }
 
-/** Показатель: подпись, крупное число, пояснение. Цвет пояснения говорит, хорошо это или нужно вмешаться. */
+/**
+ * Показатель: подпись, крупное число, пояснение. Цвет пояснения говорит, хорошо это или нужно вмешаться.
+ * По Stripe: разделение волосяными линиями вместо теней, по левому краю, цифры табличные — число не прыгает при обновлении.
+ */
 export function Kpi({ label, value, note, tone = "neutral", href, as: A = "a" }: {
   label: string; value: React.ReactNode; note?: React.ReactNode; tone?: "neutral" | "good" | "bad"; href?: string;
   /** Компонент ссылки: в Next.js — Link, чтобы переход был без перезагрузки */
@@ -19,7 +22,7 @@ export function Kpi({ label, value, note, tone = "neutral", href, as: A = "a" }:
   const inner = (
     <>
       <span className="truncate text-fg-muted max-md:whitespace-normal max-md:text-xs max-md:leading-4">{label}</span>
-      <span className="font-display text-[36px] font-bold leading-10 tracking-[-0.04em] text-fg-strong max-md:order-first max-md:text-[30px] max-md:leading-9">{value}</span>
+      <span className="font-display text-[36px] font-bold leading-10 tracking-[-0.04em] tabular-nums text-fg-strong max-md:order-first max-md:text-[30px] max-md:leading-9">{value}</span>
       <span className={cn("min-h-4 truncate text-xs leading-4 max-md:hidden", tone === "good" ? "font-semibold text-success" : tone === "bad" ? "font-semibold text-danger" : "text-fg-muted")}>{note}</span>
     </>
   );
