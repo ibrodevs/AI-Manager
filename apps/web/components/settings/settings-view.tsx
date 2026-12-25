@@ -146,9 +146,8 @@ function BranchesTab({ branches }: { branches: Branch[] }) {
   const t = useTranslations("settings");
   const te = useTranslations("enums.weekday");
   return (
-    <>
-      <H>{t("tabs.branches")}</H>
-      <table className="w-full text-[13px]">
+    <Section wide title={t("tabs.branches")} about={t("secBranchesAbout")}>
+      <table className="w-full max-w-[860px] text-[13px]">
         <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>{t("branchName")}</th><th>{t("address")}</th><th>{t("hours")}</th></tr></thead>
         <tbody>{branches.map((b) => (
           <tr key={b.id} className="[&>td]:border-b [&>td]:border-line [&>td]:px-2 [&>td]:py-2 align-top">
@@ -158,8 +157,8 @@ function BranchesTab({ branches }: { branches: Branch[] }) {
           </tr>
         ))}</tbody>
       </table>
-      <p className="mt-3 text-[13px] text-pretty text-fg-muted">График и адрес редактируются в анкете (блок 2) — так AI всегда отвечает по актуальным данным. <Link href="/app/knowledge?block=2" className="font-semibold text-link hover:underline">Открыть</Link></p>
-    </>
+      <p className="max-w-[72ch] text-[13px] text-pretty text-fg-muted">{t("branchesEditHint")} <Link href="/app/knowledge?block=2" className="font-semibold text-link hover:underline">{t("branchesEditLink")}</Link></p>
+    </Section>
   );
 }
 
@@ -176,24 +175,28 @@ function NotificationsTab({ members, prefs }: { members: Member[]; prefs: Record
     if (!r.ok) toast.error(r.error);
   };
   return (
-    <>
-      <div className="mb-3 flex items-center gap-3"><H>{t("notifMatrix")}</H>
-        {members.length > 1 && <Select className="ml-auto w-60" value={who} onChange={(e) => setWho(e.target.value)} aria-label={t("member")}>{members.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}</Select>}
-      </div>
-      <table className="w-full text-[13px]">
-        <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th className="text-left" />{CHANNELS.map((c) => <th key={c} className="w-24 text-center">{t(`channels.${c}`)}</th>)}</tr></thead>
+    <Section wide title={t("secNotif")} about={t("secNotifAbout")}
+      aside={members.length > 1 ? <Select className="w-56" size_="sm" value={who} onChange={(e) => setWho(e.target.value)} aria-label={t("member")}>{members.map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}</Select> : undefined}>
+      {/* Матрица не тянется на всю ширину: иначе между событием и флажком полэкрана и строку теряешь */}
+      <table className="w-full max-w-[620px] text-[13px]">
+        <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th className="text-left" />{CHANNELS.map((c) => (
+          <th key={c} className="w-[92px] text-center">
+            {t(`channels.${c}`)}
+            {c === "push" && <span className="block text-[11px] font-normal leading-4 text-fg-faint">{t("pushSoon")}</span>}
+          </th>
+        ))}</tr></thead>
         <tbody>{EVENTS.map((ev) => {
           const p = list.find((x) => x.kind === ev);
           return (
-            <tr key={ev} className="[&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-2">
+            <tr key={ev} className="[&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-2 hover:bg-hover">
               <td>{t(`events.${ev}`)}</td>
               {CHANNELS.map((c) => <td key={c} className="text-center"><Checkbox aria-label={`${t(`events.${ev}`)} — ${t(`channels.${c}`)}`} checked={!!p?.channels.includes(c)} disabled={c === "push"} onChange={(e) => toggle(ev, c, e.target.checked)} className="align-middle" /></td>)}
             </tr>
           );
         })}</tbody>
       </table>
-      <p className="mt-3 text-[13px] text-pretty text-fg-muted">Жалобы и срочные заявки повторяются через 15 минут, если никто не взял.</p>
-    </>
+      <p className="max-w-[620px] text-[13px] text-pretty text-fg-muted">{t("notifRepeat")}</p>
+    </Section>
   );
 }
 
@@ -260,20 +263,19 @@ function ApiTab({ keys, canManage }: { keys: ApiKey[]; canManage: boolean }) {
   const [name, setName] = React.useState("");
   const [shown, setShown] = React.useState<string>();
   return (
-    <>
-      <div className="mb-3 flex items-center gap-2"><H>{t("tabs.api")}</H><Pill className="mb-3">фаза 3</Pill></div>
-      <form className="mb-4 flex gap-2" onSubmit={async (e) => { e.preventDefault(); const r = await createApiKey(name, ["leads:read", "calls:read"]); if (r.ok) { setShown(r.data); setName(""); router.refresh(); } else toast.error(r.error); }}>
+    <Section wide title={t("tabs.api")} about={t("secApiAbout")}>
+      <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); const r = await createApiKey(name, ["leads:read", "calls:read"]); if (r.ok) { setShown(r.data); setName(""); router.refresh(); } else toast.error(r.error); }}>
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("apiName")} className="w-64" disabled={!canManage} />
         <Button variant="primary" icon={<KeyRound />} disabled={!canManage || name.length < 2}>{t("apiCreate")}</Button>
       </form>
       {shown && (
-        <div className="mb-4 rounded-[var(--radius-card)] bg-warning-bg p-3.5">
+        <div className="rounded-[var(--radius-card)] bg-warning-bg p-3.5">
           <p className="mb-1.5 text-[13px] text-warning">{t("apiShownOnce")}</p>
           <div className="flex gap-1.5"><Input readOnly value={shown} className="font-mono" /><Button size="icon" aria-label={tc("copy")} onClick={() => { void navigator.clipboard.writeText(shown); toast(tc("copied")); }}><Copy /></Button></div>
         </div>
       )}
-      <ul className="rounded-[var(--radius-panel)] border border-line">
-        {keys.length === 0 && <li className="px-4 py-5 text-center text-[13px] text-fg-muted">Ключей пока нет</li>}
+      <ul className="max-w-[860px] rounded-[var(--radius-panel)] border border-line">
+        {keys.length === 0 && <li className="px-4 py-5 text-center text-[13px] text-fg-muted">{t("apiEmpty")}</li>}
         {keys.map((k) => (
           <li key={k.id} className="flex min-h-11 items-center gap-3 border-b border-line px-4 py-2 text-[13px] last:border-b-0">
             <span className="flex-1 font-medium">{k.name}</span><span className="font-mono text-xs text-fg-muted">{k.prefix}…</span><span className="text-xs text-fg-muted">{k.scopes.join(", ")}</span>
@@ -281,7 +283,7 @@ function ApiTab({ keys, canManage }: { keys: ApiKey[]; canManage: boolean }) {
           </li>
         ))}
       </ul>
-    </>
+    </Section>
   );
 }
 
