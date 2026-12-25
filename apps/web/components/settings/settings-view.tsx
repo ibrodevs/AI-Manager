@@ -24,19 +24,22 @@ interface Props {
 
 export function SettingsView(p: Props) {
   const t = useTranslations("settings");
+  // На телефоне вкладки листаются вбок: открытая должна быть на виду
+  const current = React.useRef<HTMLAnchorElement>(null);
+  React.useEffect(() => { current.current?.scrollIntoView({ block: "nearest", inline: "center" }); }, [p.tab]);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")} />
       <div className="flex min-h-0 flex-1 max-md:flex-col">
         <nav aria-label={t("title")} className="flex shrink-0 gap-0.5 border-line p-2.5 md:w-52 md:flex-col md:border-r max-md:overflow-x-auto max-md:border-b max-md:[scrollbar-width:none]">
           {TABS.map((x) => (
-            <Link key={x} href={`/app/settings/${x}`} aria-current={p.tab === x ? "page" : undefined}
+            <Link key={x} ref={p.tab === x ? current : undefined} href={`/app/settings/${x}`} aria-current={p.tab === x ? "page" : undefined}
               className={cn("flex h-[34px] shrink-0 items-center rounded-[var(--radius-ui)] px-3 text-[13px]", p.tab === x ? "bg-active font-semibold text-fg" : "font-medium text-fg-secondary hover:bg-hover hover:text-fg")}>
               {t(`tabs.${x}`)}
             </Link>
           ))}
         </nav>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div data-testid="settings-body" className="min-h-0 flex-1 overflow-y-auto">
           <div className="max-w-[960px] px-4 py-5 xl:px-6">
             {p.tab === "company" && <CompanyTab {...p} />}
             {p.tab === "branches" && <BranchesTab branches={p.branches} />}
@@ -237,7 +240,7 @@ function ApiTab({ keys, canManage }: { keys: ApiKey[]; canManage: boolean }) {
   return (
     <Section wide title={t("tabs.api")} about={t("secApiAbout")}>
       <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); const r = await createApiKey(name, ["leads:read", "calls:read"]); if (r.ok) { setShown(r.data); setName(""); router.refresh(); } else toast.error(r.error); }}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("apiName")} className="w-64" disabled={!canManage} />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("apiName")} className="w-64 min-w-0" disabled={!canManage} />
         <Button variant="primary" icon={<KeyRound />} disabled={!canManage || name.length < 2}>{t("apiCreate")}</Button>
       </form>
       {shown && (
@@ -249,9 +252,9 @@ function ApiTab({ keys, canManage }: { keys: ApiKey[]; canManage: boolean }) {
       <ul className="max-w-[860px] rounded-[var(--radius-panel)] border border-line">
         {keys.length === 0 && <li className="px-4 py-5 text-center text-[13px] text-fg-muted">{t("apiEmpty")}</li>}
         {keys.map((k) => (
-          <li key={k.id} className="flex min-h-11 items-center gap-3 border-b border-line px-4 py-2 text-[13px] last:border-b-0">
+          <li key={k.id} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-[13px] last:border-b-0">
             <span className="flex-1 font-medium">{k.name}</span><span className="font-mono text-xs text-fg-muted">{k.prefix}…</span><span className="text-xs text-fg-muted">{k.scopes.join(", ")}</span>
-            {k.revokedAt ? <Pill tone="neutral">{t("apiRevoked")}</Pill> : <Button size="sm" variant="ghost" disabled={!canManage} onClick={async () => { await revokeApiKey(k.id); router.refresh(); }}>{t("apiRevoke")}</Button>}
+            {k.revokedAt ? <Pill tone="neutral">{t("apiRevoked")}</Pill> : <Button size="sm" variant="ghost" className="ml-auto max-sm:-mr-2.5" disabled={!canManage} onClick={async () => { await revokeApiKey(k.id); router.refresh(); }}>{t("apiRevoke")}</Button>}
           </li>
         ))}
       </ul>
@@ -275,7 +278,7 @@ function DataTab({ canManage }: { canManage: boolean }) {
 
       <Section title={t("eraseByPhone")} about={t("eraseAbout")}>
         <div className="flex gap-2 col-span-full">
-          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("erasePh")} aria-label={t("eraseByPhone")} className="w-64" />
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("erasePh")} aria-label={t("eraseByPhone")} className="w-64 min-w-0" />
           <Button variant="danger" icon={<Trash2 />} disabled={phone.length < 6} onClick={() => setConfirm(true)}>{t("erase")}</Button>
         </div>
       </Section>
@@ -312,10 +315,11 @@ function SecurityTab({ audit, isOwner, sessions }: { audit: AuditEntry[]; isOwne
       {isOwner && (
         <Section title={t("audit")} about={t("auditAbout")} wide
           aside={<Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tc("addFilter")} aria-label={t("audit")} size_="sm" className="w-56 shrink-0" />}>
-          <table className="w-full text-[13px]">
+          {/* Журнал шире телефона: листается сама таблица, а не весь раздел */}
+          <div className="overflow-x-auto"><table className="w-full text-[13px]">
             <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>{t("auditCols.time")}</th><th>{t("auditCols.actor")}</th><th>{t("auditCols.action")}</th><th>{t("auditCols.entity")}</th><th>{t("auditCols.detail")}</th></tr></thead>
             <tbody>{rows.map((a) => <tr key={a.id} className="[&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-2"><td className="whitespace-nowrap text-fg-muted">{formatDateTime(a.createdAt)}</td><td>{a.actorName}</td><td className="font-mono text-xs">{a.action}</td><td>{a.entity}</td><td className="text-fg-secondary">{a.detail}</td></tr>)}</tbody>
-          </table>
+          </table></div>
         </Section>
       )}
     </div>
