@@ -17,6 +17,7 @@ import { createServerSupabase } from "./supabase/server";
 import { assistantTurn, TurnError, type TurnReply } from "./ai/turn";
 
 import { djangoAction, djangoFetch, DJANGO_COOKIE, DjangoError } from "./django";
+import { disclosesAi } from "./text-patterns";
 import type { Contact, Member } from "@all/types";
 
 export type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string; fields?: string[] };
@@ -661,7 +662,7 @@ const assistantSchema = z.object({
   voice: z.string().optional(), speed: z.number().min(0.8).max(1.3).optional(),
   pronunciation: z.array(z.object({ word: z.string().min(1).max(60), say: z.string().min(1).max(60) })).max(100).optional(),
   name: z.string().trim().min(2).max(40).optional(),
-  greeting: z.string().trim().min(10).max(300).refine((g) => /виртуальн|ассистент|помощник|бот|AI|ИИ/i.test(g), "ai_disclosure").optional(),
+  greeting: z.string().trim().min(10).max(300).refine(disclosesAi, "ai_disclosure").optional(),
   farewell: z.string().max(200).optional(),
   mode: z.enum(["leads", "consult", "booking", "semi"]).optional(),
   handoffRules: z.string().max(2000).optional(), handoffQueue: z.array(z.string()).optional(),

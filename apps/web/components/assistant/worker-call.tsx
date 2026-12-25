@@ -13,7 +13,7 @@ type State = "idle" | "connecting" | "active" | "ended" | "error";
  * Разговор с тем же голосовым воркером, который отвечает на телефонные звонки: WebRTC через LiveKit, без SIP.
  * В отличие от TestCall здесь работают серверные распознавание и синтез, перебивание и запись звонка.
  */
-export function WorkerCall({ available, reason }: { available: boolean; reason?: string }) {
+export function WorkerCall({ available, reason, onLive }: { available: boolean; reason?: string; onLive?: (live: boolean) => void }) {
   const t = useTranslations("workerCall");
   const [state, setState] = React.useState<State>("idle");
   const [error, setError] = React.useState("");
@@ -56,6 +56,7 @@ export function WorkerCall({ available, reason }: { available: boolean; reason?:
     setMuted(!muted);
   };
   const live = state === "connecting" || state === "active";
+  React.useEffect(() => { onLive?.(live); }, [live, onLive]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-4" data-testid="worker-call" data-state={state}>
