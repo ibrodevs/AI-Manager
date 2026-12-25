@@ -63,3 +63,35 @@ test("заявки: «Взять» прямо с карточки канбана
   await card.getByRole("button", { name: "Взять" }).click();
   await expect(page.getByText("Ответственный назначен").first()).toBeVisible();
 });
+
+test("календарь: месяц показывает загрузку наперёд и уводит в день", async ({ page }) => {
+  await login(page);
+  await page.goto("/app/calendar");
+  await page.getByRole("radiogroup", { name: "Масштаб" }).getByRole("radio", { name: "Месяц" }).click();
+  const grid = page.getByTestId("month-grid");
+  // В сетке месяца семь колонок дней недели и хотя бы одна запись
+  await expect(grid.getByText("Пн", { exact: true })).toBeVisible();
+  await expect(grid.locator("button[aria-pressed]").first()).toBeVisible();
+  // Клик по числу переводит в день
+  await grid.getByRole("button", { name: /^\p{L}+, \d{1,2} \p{L}+$/u }).first().click();
+  await expect(page.getByRole("radiogroup", { name: "Масштаб" }).getByRole("radio", { name: "День" })).toBeChecked();
+});
+
+test.describe("телефон 390 px", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("нижняя навигация работает, страницы не едут вбок", async ({ page }) => {
+    await login(page);
+    const bottom = page.getByRole("navigation", { name: "Нижняя навигация" });
+    await expect(bottom).toBeVisible();
+    // Боковое меню на телефоне скрыто
+    await expect(page.getByRole("navigation", { name: "Основная навигация" })).toBeHidden();
+
+    for (const [name, heading] of [["Заявки", "Заявки"], ["Контакты", "Контакты"], ["Обзор", "Обзор"]] as const) {
+      await bottom.getByRole("link", { name }).click();
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      expect(wide, `${name}: горизонтальная прокрутка`).toBe(false);
+    }
+  });
+});
