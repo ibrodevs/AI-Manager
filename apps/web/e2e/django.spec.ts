@@ -43,8 +43,7 @@ test("Django: owner manages a number and reload keeps its unverified state", asy
   await expect(page.getByRole("row").filter({ hasText: "E2E operator" })).toContainText("Номер добавлен");
   await page.reload();
   const row = page.getByRole("row").filter({ hasText: "E2E operator" });
-  await expect(row).toContainText("номер назначения");
-  await expect(row).toContainText("SIP-линия");
+  await expect(row).toContainText("Не хватает: номера назначения, SIP-линии");
   await row.getByRole("button", { name: "Изменить" }).click();
   await page.getByRole("textbox", { name: "Оператор" }).fill("E2E updated");
   await page.getByRole("button", { name: "Сохранить", exact: true }).click();
@@ -61,9 +60,12 @@ test("Django: owner manages a number and reload keeps its unverified state", asy
 test("Django: integrations show verified status and requirements on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app/integrations");
-  await expect(page.getByText("Ещё не реализована", { exact: true })).toHaveCount(12);
+  // Запланированное собрано в списке: статус и требования — в карточке, кнопки «Подключить» нет
+  const planned = page.getByRole("region", { name: "Планируется" }).getByRole("button");
+  await expect(planned).toHaveCount(12);
   await expect(page.getByRole("button", { name: "Подключить" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Подробнее" }).first().click();
+  await planned.first().click();
+  await expect(page.getByRole("dialog")).toContainText("Ещё не реализована");
   await expect(page.getByRole("dialog")).toContainText("токена на сервере");
   await expect(page.getByRole("dialog")).toContainText("Данные не передаются");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
