@@ -3,7 +3,7 @@ import * as React from "react";
 import { useTranslations } from "next-intl";
 import { ThumbsDown, ThumbsUp, Flag, PhoneForwarded } from "lucide-react";
 import {
-  DataTable, Dash, EmptyState, FilterBar, PageHeader, Pill, SplitView, Tooltip, cn, type ColumnDef, type FilterDef, type SavedView, type Tone,
+  Avatar, DataTable, Dash, EmptyState, FilterBar, PageHeader, Pill, SplitView, Tooltip, cn, type ColumnDef, type FilterDef, type SavedView, type Tone,
 } from "@all/ui";
 import type { Call, CallOutcome } from "@all/types";
 import { useRealtime } from "@/lib/use-realtime";
@@ -119,7 +119,9 @@ export function CallsView({ calls: initialCalls, branches, numbers, initial, tz 
     {
       id: "caller", header: t("colCaller"), size: 220, accessorFn: (c) => c.contactName || c.caller,
       cell: ({ row }) => (
-        <span className="flex min-w-0 items-baseline gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          {/* Инициалы: список звонков просматривают сверху вниз, имя должно за что-то цепляться */}
+          <Avatar name={row.original.contactName} className="size-[22px] text-[9px]" />
           <span className={cn("truncate text-sm", row.original.id === ls.openId ? "font-semibold" : "font-medium")}>{row.original.contactName || <span className="font-mono text-[13px]">{formatPhone(row.original.caller)}</span>}</span>
           {row.original.isNewCaller && <span className="shrink-0 text-xs text-fg-muted">{t("new")}</span>}
         </span>

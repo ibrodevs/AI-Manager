@@ -78,12 +78,17 @@ export function AnalyticsView({ data, days, branches }: { data: Data; days: numb
             {asTable[c.key] ? c.table() : c.render(false)}
           </Panel>
         ))}
-        {locked.map((l) => (
-          <Panel key={l} title={l} aside={<Lock className="size-4 text-fg-muted" aria-hidden />}>
-            <div className="flex h-full items-center justify-center p-6 text-center text-[13px] text-fg-muted">{t("laterPhase")}</div>
-          </Panel>
-        ))}
       </div>
+      {/* Недоступные отчёты не занимают место готовых: это сноска, а не три пустые панели */}
+      {locked.length > 0 && (
+        <section className="shrink-0 px-4 pb-4" aria-label={t("laterSection")}>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[var(--radius-card)] border border-line px-3.5 py-2.5 text-[13px]">
+            <Lock className="size-3.5 shrink-0 text-fg-faint" aria-hidden />
+            <span className="font-medium text-fg-secondary">{t("laterSection")}:</span>
+            <span className="text-fg-muted">{locked.join(" · ")}</span>
+          </div>
+        </section>
+      )}
       {expanded && (
         <Sheet open onOpenChange={(v) => !v && setExpanded(null)} title={charts.find((c) => c.key === expanded)!.title} width={Math.min(1100, typeof window !== "undefined" ? window.innerWidth : 1100)}>
           <div className="flex flex-col gap-4">{charts.find((c) => c.key === expanded)!.render(true)}{charts.find((c) => c.key === expanded)!.table()}</div>
