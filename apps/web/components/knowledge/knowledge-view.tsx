@@ -13,7 +13,7 @@ import { answerUnanswered, publishQuestionnaire, rollbackQuestionnaire, setField
 import type { QuestionnaireState } from "@/lib/data/types";
 import { relativeTime } from "@/lib/format";
 import { AiPreview } from "./ai-preview";
-import { FieldEditor } from "./field-editor";
+import { FieldEditor, LevelLegend } from "./field-editor";
 
 type BlockKey = number | "unanswered";
 
@@ -180,10 +180,11 @@ function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey
 
   return (
     <div className="flex flex-col gap-5 px-4 py-4 xl:px-6">
-      <div className="flex items-baseline gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.03em]">{block.title}</h2>
         <span className="text-[13px] text-fg-muted">вес {block.weight}%</span>
         {!block.phase1a && <Pill tone="neutral">полное MVP</Pill>}
+        {!block.table && <LevelLegend className="ml-auto max-sm:ml-0 max-sm:basis-full" />}
       </div>
       {contradictions.length > 0 && (
         <div className="rounded-[var(--radius-card)] bg-warning-bg px-3.5 py-2.5 text-[13px] text-warning">

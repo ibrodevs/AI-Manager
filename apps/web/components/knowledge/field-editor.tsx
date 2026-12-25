@@ -15,8 +15,9 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
     <div className={cn("flex min-w-0 flex-col gap-1", wide && "md:col-span-2", highlight && "rounded-[var(--radius-ui)] ring-2 ring-focus ring-offset-4 ring-offset-[var(--bg-app)]")}>
       <div className="flex items-center gap-2">
         <label htmlFor={id} className="text-[13px] font-medium">{def.label}</label>
+        {/* Кнопка, а не span: расшифровку уровня получают и с клавиатуры, и с экранным диктором */}
         <Tooltip content={levelFull}>
-          <span className={cn("rounded-[5px] px-1.5 text-[11px] font-semibold leading-4", def.level === "required" ? (empty ? "bg-warning-bg text-warning" : "bg-neutral text-fg-secondary") : "text-fg-muted")}>{levelLabel}</span>
+          <button type="button" aria-label={levelFull} className={cn("cursor-help rounded-[5px] px-1.5 text-[11px] font-semibold leading-4", def.level === "required" ? (empty ? "bg-warning-bg text-warning" : "bg-neutral text-fg-secondary") : "text-fg-muted")}>{levelLabel}</button>
         </Tooltip>
         {source && source !== "manual" && <span className="text-xs text-fg-muted">{t("source", { source: t(`sources.${source}` as "sources.manual") })}</span>}
       </div>
@@ -48,6 +49,16 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
       {def.kind === "hours" && <HoursEditor id={id} value={(value as Record<Weekday, [string, string][]>) ?? {}} onChange={onChange} disabled={disabled} />}
       <p className="text-xs leading-4 text-pretty text-fg-muted">{def.key === "style.languages" ? "Выберите один или несколько языков общения" : def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-secondary">{def.example}</span></> : null}</p>
     </div>
+  );
+}
+
+/** Что значат буквы у полей: на сенсорном экране подсказку навести нельзя */
+export function LevelLegend({ className }: { className?: string }) {
+  const te = useTranslations("enums");
+  return (
+    <p className={cn("flex flex-wrap gap-x-3 text-xs text-fg-muted", className)}>
+      {(["required", "recommended", "optional"] as const).map((l) => <span key={l} className="whitespace-nowrap"><span className="font-semibold text-fg-secondary">{te(`level.${l}`)}</span> — {te(`levelFull.${l}`).toLowerCase()}</span>)}
+    </p>
   );
 }
 
