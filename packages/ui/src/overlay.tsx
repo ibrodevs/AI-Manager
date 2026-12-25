@@ -3,6 +3,7 @@ import * as React from "react";
 import { Dialog, DropdownMenu, Popover as RPopover, Tabs as RTabs } from "radix-ui";
 import { X } from "lucide-react";
 import { cn } from "./cn";
+import { useUiLabels } from "./labels";
 import { buttonClass } from "./button";
 
 const scrim = "fixed inset-0 z-50 bg-[rgba(9,12,29,0.4)]";
@@ -11,6 +12,7 @@ const scrim = "fixed inset-0 z-50 bg-[rgba(9,12,29,0.4)]";
 export function Sheet({
   open, onOpenChange, title, description, children, footer, width = 520,
 }: { open: boolean; onOpenChange: (v: boolean) => void; title: React.ReactNode; description?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode; width?: number }) {
+  const labels = useUiLabels();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -24,7 +26,7 @@ export function Sheet({
               <Dialog.Title className="truncate font-display text-lg font-bold leading-6 tracking-[-0.03em] text-fg">{title}</Dialog.Title>
               {description ? <Dialog.Description className="truncate text-xs text-fg-muted">{description}</Dialog.Description> : <Dialog.Description className="sr-only">{String(title)}</Dialog.Description>}
             </div>
-            <Dialog.Close className="-mr-1.5 inline-flex size-[30px] shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg" aria-label="Закрыть">
+            <Dialog.Close className="-mr-1.5 inline-flex size-[30px] shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg" aria-label={labels.close}>
               <X className="size-4" />
             </Dialog.Close>
           </div>
@@ -38,8 +40,9 @@ export function Sheet({
 
 /** Подтверждение опасного действия — единственный случай модалки */
 export function ConfirmDialog({
-  open, onOpenChange, title, description, confirmLabel, cancelLabel = "Отмена", onConfirm, danger, children,
+  open, onOpenChange, title, description, confirmLabel, cancelLabel, onConfirm, danger, children,
 }: { open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: string; confirmLabel: string; cancelLabel?: string; onConfirm: () => void; danger?: boolean; children?: React.ReactNode }) {
+  const labels = useUiLabels();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -49,7 +52,7 @@ export function ConfirmDialog({
           {description && <Dialog.Description className="mt-2 text-[13px] text-pretty text-fg-secondary">{description}</Dialog.Description>}
           {children && <div className="mt-3">{children}</div>}
           <div className="mt-5 flex justify-end gap-2">
-            <Dialog.Close className={buttonClass()}>{cancelLabel}</Dialog.Close>
+            <Dialog.Close className={buttonClass()}>{cancelLabel ?? labels.cancel}</Dialog.Close>
             <button type="button"
               onClick={() => { onConfirm(); onOpenChange(false); }}
               className={buttonClass({ variant: "primary", className: danger ? "bg-danger-solid text-danger-solid-fg hover:bg-danger-solid hover:brightness-90" : undefined })}

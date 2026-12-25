@@ -7,4 +7,5 @@ export { Sheet, ConfirmDialog, Menu, MenuTrigger, MenuContent, MenuItem, MenuSep
 export { DataTable, Dash, type ColumnDef, type Density, type DataTableProps } from "./data-table";
 export { SplitView, FilterBar, BulkBar, PageHeader, TopbarSlotsProvider, Section, Panel, type FilterDef, type FilterValues, type SavedView } from "./layout";
 export { Toaster, toast } from "./toast";
+export { UiLabelsProvider, type UiLabels } from "./labels";
 export { KanbanBoard, CardAction, type KanbanColumn } from "./kanban";

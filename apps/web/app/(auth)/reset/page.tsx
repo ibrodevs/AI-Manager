@@ -2,8 +2,9 @@ import { getTranslations } from "next-intl/server";
 import { LoginForm } from "@/components/auth/login-form";
 import Link from "next/link";
 import { env, isSupabase, isDjango } from "@/lib/env";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Восстановление доступа" };
+export const generateMetadata = tabTitle("auth.resetTitle");
 
 export default async function ResetPage() {
   const t = await getTranslations("auth");

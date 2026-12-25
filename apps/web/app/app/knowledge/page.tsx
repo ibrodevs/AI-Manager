@@ -3,8 +3,9 @@ import { requireSession } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { getQuestionnaire } from "@/lib/data/repo";
 import { KnowledgeView } from "@/components/knowledge/knowledge-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "База знаний" };
+export const generateMetadata = tabTitle("nav.knowledge");
 
 export default async function KnowledgePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await requireSession();

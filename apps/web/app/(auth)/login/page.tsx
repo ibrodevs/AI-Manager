@@ -5,8 +5,9 @@ import { LoginForm } from "@/components/auth/login-form";
 import { PasswordLoginForm } from "@/components/auth/password-login-form";
 import { getSession } from "@/lib/auth";
 import { isSupabase, isDjango, mockAuthAllowed } from "@/lib/env";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Вход" };
+export const generateMetadata = tabTitle("auth.loginTab");
 
 export default async function LoginPage() {
   if (await getSession()) redirect("/app");

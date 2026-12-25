@@ -2,8 +2,9 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { SignupForm } from "@/components/auth/signup-form";
 import { isSupabase, isDjango } from "@/lib/env";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Регистрация" };
+export const generateMetadata = tabTitle("auth.signupTitle");
 
 /** Фаза 1а: регистрация проходит с командой — оставить номер. Самостоятельная — фаза 2. */
 export default async function SignupPage() {

@@ -202,7 +202,7 @@ export function LeadsView({ leads: initialLeads, members, me, role, canBook, ini
                   patchLocal(l.id, { status });
                   const r = await updateLead(l.id, { status });
                   if (!r.ok) { patchLocal(l.id, { status: prev }); toast.error(r.error); router.refresh(); }
-                  else toast(t("statusChanged", { status: te(`leadStatus.${status}`) }), { undo: () => { patchLocal(l.id, { status: prev }); void updateLead(l.id, { status: prev }); } });
+                  else toast(t("statusChanged", { status: te(`leadStatus.${status}`) }), { undoLabel: tc("undo"), undo: () => { patchLocal(l.id, { status: prev }); void updateLead(l.id, { status: prev }); } });
                 }} />
             )}
             {canEdit && mode === "table" && <BulkBar count={selected.size} label={tc("selected", { count: selected.size })} onClear={() => setSelected(new Set())} clearLabel={tc("clearSelection")}>

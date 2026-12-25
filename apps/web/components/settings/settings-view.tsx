@@ -58,6 +58,7 @@ function Locked({ text }: { text: string }) { return <p className="flex items-ce
 function CompanyTab({ company, me, locale }: Props) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
+  const ts = useTranslations("knowledge.options");
   const router = useRouter();
   const [name, setName] = React.useState(company.name);
   const [tz, setTz] = React.useState(company.timezone);
@@ -82,7 +83,7 @@ function CompanyTab({ company, me, locale }: Props) {
           <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} />
         </Field>
         <Field label={t("sphere")} hint={t("sphereLocked")} className="col-span-full">
-          <Input value={company.sphere} disabled />
+          <Input value={ts.has(company.sphere) ? ts(company.sphere) : company.sphere} disabled />
         </Field>
       </Section>
 

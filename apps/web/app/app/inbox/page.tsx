@@ -5,8 +5,9 @@ import { MvpDisabled } from "@/components/mvp/mvp-disabled";
 import { getMembers, listConversations } from "@/lib/data/repo";
 import { env } from "@/lib/env";
 import { InboxView } from "@/components/inbox/inbox-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Чаты" };
+export const generateMetadata = tabTitle("nav.inbox");
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await requireSession();

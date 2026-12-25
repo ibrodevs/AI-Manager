@@ -103,7 +103,7 @@ export function getOverview(s: Session) {
     kpi: {
       callsToday: todayCalls.length, callsYesterday: yCalls.length, callsSpark: byHour(todayCalls).slice(8, 22),
       answeredPct: todayCalls.length ? Math.round((answered / todayCalls.length) * 100) : 100,
-      newLeads: newLeads.length, missed: missed.length, missedReason: missed.length ? "линии заняты" : "",
+      newLeads: newLeads.length, missed: missed.length, missedReason: missed.length ? "busy" : "",
       minutesLeft: Math.max(0, u.minutesTotal - u.minutesUsed), minutesForecast: u.forecast, minutesTotal: u.minutesTotal,
       kbIndex: q.draft.completeness, unanswered: q.unanswered.length,
     },

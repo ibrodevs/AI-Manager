@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
 import { Toaster, TooltipProvider } from "@all/ui";
+import { UiLabels } from "@/components/shell/ui-labels";
 import { isSupabase } from "@/lib/env";
 import "./globals.css";
 
@@ -31,10 +32,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={locale} data-rt={isSupabase ? "off" : "sse"} data-theme={theme} className={`${inter.variable} ${onest.variable} ${mono.variable}`}>
       <body>
         <NextIntlClientProvider>
-          <TooltipProvider>
-            {children}
-            <Toaster />
-          </TooltipProvider>
+          <UiLabels>
+            <TooltipProvider>
+              {children}
+              <Toaster />
+            </TooltipProvider>
+          </UiLabels>
         </NextIntlClientProvider>
       </body>
     </html>

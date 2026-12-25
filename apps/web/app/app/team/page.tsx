@@ -5,8 +5,9 @@ import { MvpDisabled } from "@/components/mvp/mvp-disabled";
 import { can } from "@/lib/permissions";
 import { getMembers, getBranches } from "@/lib/data/repo";
 import { TeamView } from "@/components/team/team-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Команда" };
+export const generateMetadata = tabTitle("nav.team");
 
 export default async function TeamPage() {
   const s = await requireSession();

@@ -9,8 +9,9 @@ import { isDjango } from "@/lib/env";
 import { djangoFetch } from "@/lib/django";
 import type { SessionItem } from "@/components/settings/session-list";
 import { TABS, type Tab } from "@/components/settings/tabs";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Настройки" };
+export const generateMetadata = tabTitle("nav.settings");
 
 export default async function SettingsPage({ params }: { params: Promise<{ tab: string }> }) {
   const s = await requireSession();

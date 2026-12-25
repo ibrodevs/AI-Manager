@@ -8,8 +8,9 @@ import { can } from "@/lib/permissions";
 import { getIntegrations, getVoiceStatus } from "@/lib/data/repo";
 import { VoiceStatusPanel } from "@/components/integrations/voice-status";
 import { IntegrationsView } from "@/components/integrations/integrations-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Каналы и интеграции" };
+export const generateMetadata = tabTitle("nav.integrations");
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await requireSession();

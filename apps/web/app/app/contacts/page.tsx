@@ -4,8 +4,9 @@ import { can } from "@/lib/permissions";
 import { isDisabledInMvp, listContacts } from "@/lib/data/repo";
 import { isSupabase } from "@/lib/env";
 import { ContactsView } from "@/components/contacts/contacts-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Контакты" };
+export const generateMetadata = tabTitle("nav.contacts");
 
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await requireSession();

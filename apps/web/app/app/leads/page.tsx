@@ -4,8 +4,9 @@ import { listLeads, getMembers, isDisabledInMvp } from "@/lib/data/repo";
 import { isDjango } from "@/lib/env";
 import { djangoRead } from "@/lib/django";
 import { LeadsView } from "@/components/leads/leads-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Заявки" };
+export const generateMetadata = tabTitle("nav.leads");
 
 export default async function LeadsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   // Django already checks the bearer token on each read. Start the independent

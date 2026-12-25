@@ -5,8 +5,9 @@ import { MvpDisabled } from "@/components/mvp/mvp-disabled";
 import { can } from "@/lib/permissions";
 import { getUsage, getCurrentPlan, getPlans, getInvoices } from "@/lib/data/repo";
 import { BillingView } from "@/components/billing/billing-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Тариф и счета" };
+export const generateMetadata = tabTitle("nav.billing");
 
 export default async function BillingPage() {
   const s = await requireSession();

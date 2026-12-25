@@ -4,8 +4,9 @@ import { notFound } from "next/navigation";
 import { getCompany } from "@/lib/data/queries";
 import { DjangoInviteForm } from "@/components/auth/django-invite-form";
 import { isSupabase, isDjango } from "@/lib/env";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Приглашение" };
+export const generateMetadata = tabTitle("auth.inviteTab");
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   // Приглашения в MVP не используются: аккаунты создаёт provisioning-скрипт

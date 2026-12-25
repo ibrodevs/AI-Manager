@@ -3,6 +3,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { ListFilter, Plus, X } from "lucide-react";
 import { cn } from "./cn";
+import { useUiLabels } from "./labels";
 import { buttonClass } from "./button";
 import { SearchInput } from "./field";
 import { Popover, PopoverContent, PopoverTrigger, TabCount, tabClass } from "./overlay";
@@ -14,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger, TabCount, tabClass } from "./o
 export function SplitView({
   list, detail, onClose, storageKey = "split", defaultWidth = 42, minPct = 30, maxPct = 65,
 }: { list: React.ReactNode; detail?: React.ReactNode; onClose?: () => void; storageKey?: string; defaultWidth?: number; minPct?: number; maxPct?: number }) {
+  const ui = useUiLabels();
   const [pct, setPct] = React.useState(defaultWidth);
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -52,7 +54,7 @@ export function SplitView({
       <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", detail && "max-md:hidden")}>{list}</div>
       {detail && (
         <>
-          <div role="separator" aria-orientation="vertical" aria-label="Изменить ширину"
+          <div role="separator" aria-orientation="vertical" aria-label={ui.resize}
             onPointerDown={startDrag}
             className="group relative w-px shrink-0 cursor-col-resize bg-line max-lg:hidden">
             <span className="absolute inset-y-0 -left-1 -right-1 z-10 group-hover:bg-line-strong/50" />
@@ -172,6 +174,7 @@ function OptionList({ def, value, onChange }: { def: FilterDef; value: string[];
 }
 
 function FilterChip({ def, value, onChange, anyLabel }: { def: FilterDef; value: string[]; onChange: (v: string[]) => void; anyLabel: string }) {
+  const ui = useUiLabels();
   const labels = def.options.filter((o) => value.includes(o.value)).map((o) => o.label);
   return (
     <span className="inline-flex h-[30px] items-center rounded-full bg-info-bg text-[13px] text-info">
@@ -182,7 +185,7 @@ function FilterChip({ def, value, onChange, anyLabel }: { def: FilterDef; value:
         </PopoverTrigger>
         <PopoverContent className="w-60 p-1"><OptionList def={def} value={value} onChange={onChange} /></PopoverContent>
       </Popover>
-      <button type="button" onClick={() => onChange([])} className="mr-1 inline-flex size-[22px] items-center justify-center rounded-full hover:bg-hover" aria-label={`Убрать фильтр ${def.label}`}>
+      <button type="button" onClick={() => onChange([])} className="mr-1 inline-flex size-[22px] items-center justify-center rounded-full hover:bg-hover" aria-label={ui.removeFilter(def.label)}>
         <X className="size-3.5" />
       </button>
     </span>

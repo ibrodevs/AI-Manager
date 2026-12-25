@@ -2,8 +2,9 @@ import { notFound, redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { getQuestionnaire, getAssistant } from "@/lib/data/repo";
 import { OnboardingView } from "@/components/onboarding/onboarding-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Подключение" };
+export const generateMetadata = tabTitle("onboarding.title");
 
 export default async function OnboardingStep({ params }: { params: Promise<{ step: string }> }) {
   const s = await requireSession();

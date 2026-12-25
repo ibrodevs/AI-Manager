@@ -4,8 +4,9 @@ import { can } from "@/lib/permissions";
 import { getAssistant, getNumbers, getCurrentPlan, getMembers, getVoiceStatus } from "@/lib/data/repo";
 import { isSupabase, isDjango, llmConfig } from "@/lib/env";
 import { AssistantView } from "@/components/assistant/assistant-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Ассистент" };
+export const generateMetadata = tabTitle("nav.assistant");
 
 export default async function AssistantPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await requireSession();

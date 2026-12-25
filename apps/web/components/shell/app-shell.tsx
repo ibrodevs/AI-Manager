@@ -323,7 +323,7 @@ export function AppShell(props: ShellProps) {
           const active = isActive(item.href);
           return (
             <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined}
-              className={cn("relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[16px] text-xs leading-4", active ? "bg-active font-semibold text-fg" : "font-medium text-fg-muted")}>
+              className={cn("relative flex min-w-fit flex-1 flex-col items-center justify-center gap-0.5 rounded-[16px] text-xs leading-4", active ? "bg-active font-semibold text-fg" : "font-medium text-fg-muted")}>
               <Icon className="size-[22px]" strokeWidth={1.75} /><span className="max-w-full truncate">{t(`nav.${item.key}`)}</span>
               {item.count ? <Count n={item.count} fresh={item.fresh} className="absolute left-1/2 top-0.5 ml-1.5 min-w-[18px] px-1 text-[11px] font-bold leading-[18px]" /> : null}
             </Link>

@@ -58,7 +58,7 @@ export function Overview({ data, members, numbers, me, mvp = false, canEdit = tr
           <Kpi as={Link} label={t("kpiAnswered")} value={k.callsToday ? `${k.answeredPct}%` : "—"} note={k.callsToday ? t("answeredOf", { answered: k.callsToday - k.missed, total: k.callsToday }) : undefined} href="/app/calls?view=today" />
           <div className="contents max-md:hidden">
             <Kpi as={Link} label={t("kpiNewLeads")} value={k.newLeads} note={t("withoutOwner")} href="/app/leads?view=new" />
-            <Kpi as={Link} label={t("kpiMissed")} value={k.missed} note={k.missedReason} href="/app/calls?view=missed" />
+            <Kpi as={Link} label={t("kpiMissed")} value={k.missed} note={k.missedReason === "busy" ? t("linesBusy") : k.missedReason} href="/app/calls?view=missed" />
           </div>
           {mvp ? (
             <Kpi as={Link} label={tm("kpiProcessed")} value={data.leadStats.processed} note={`${tm("kpiLeadsTotal")}: ${data.leadStats.total}`} href="/app/leads" />

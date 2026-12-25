@@ -4,8 +4,9 @@ import { getAnalytics, getBranches } from "@/lib/data/repo";
 import { isDjango } from "@/lib/env";
 import { djangoRead } from "@/lib/django";
 import { AnalyticsView } from "@/components/analytics/analytics-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Аналитика" };
+export const generateMetadata = tabTitle("nav.analytics");
 
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const days = (await searchParams).days === "7" ? 7 : 30;

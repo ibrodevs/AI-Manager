@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "./cn";
+import { RemoveButton } from "./labels";
 
 export type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "ai" | "accent";
 
@@ -39,9 +40,7 @@ export function Tag({ children, tone = "neutral", onRemove, className }: { child
   return (
     <span className={cn("inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium", tint[tone], className)}>
       {children}
-      {onRemove && (
-        <button type="button" onClick={onRemove} className="-mr-1 inline-flex size-4 items-center justify-center rounded-full opacity-60 hover:opacity-100" aria-label="Убрать">×</button>
-      )}
+      {onRemove && <RemoveButton onClick={onRemove} />}
     </span>
   );
 }

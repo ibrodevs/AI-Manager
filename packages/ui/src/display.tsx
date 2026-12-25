@@ -3,6 +3,7 @@ import * as React from "react";
 import { Tooltip as RTooltip } from "radix-ui";
 import { User } from "lucide-react";
 import { cn } from "./cn";
+import { useUiLabels } from "./labels";
 import { buttonClass } from "./button";
 
 /** Полоса показателей: одна рамка на всех, линии между ячейками рисует тень ячейки, лишнее срезает рамка */
@@ -40,11 +41,12 @@ export function EmptyState({ title, action, className }: { title: string; action
   );
 }
 
-export function ErrorState({ title, retry, requestId, retryLabel = "Повторить" }: { title: string; retry?: () => void; requestId?: string; retryLabel?: string }) {
+export function ErrorState({ title, retry, requestId, retryLabel }: { title: string; retry?: () => void; requestId?: string; retryLabel?: string }) {
+  const labels = useUiLabels();
   return (
     <div className="flex flex-col items-center justify-center gap-3 px-6 py-10 text-center" role="alert">
       <p className="text-[13px] text-fg">{title}</p>
-      {retry && <button type="button" onClick={retry} className={buttonClass({ size: "sm" })}>{retryLabel}</button>}
+      {retry && <button type="button" onClick={retry} className={buttonClass({ size: "sm" })}>{retryLabel ?? labels.retry}</button>}
       {requestId && <p className="font-mono text-[11px] text-fg-faint">request_id: {requestId}</p>}
     </div>
   );

@@ -150,7 +150,7 @@ export function SheetGrid<R extends GridRow>({
         <thead className="sticky top-0 z-10">
           <tr>
             <th className="h-8 border-y border-r border-line bg-bg text-center">
-              <Checkbox aria-label={t("selectAll")} checked={allSel} onChange={() => onSelected(allSel ? new Set() : new Set(rows.map((r) => r._id)))} className="align-middle" />
+              <Checkbox aria-label={tc("selectAll")} checked={allSel} onChange={() => onSelected(allSel ? new Set() : new Set(rows.map((r) => r._id)))} className="align-middle" />
             </th>
             {columns.map((c) => <th key={c.key} className="h-8 truncate border-y border-r border-line bg-bg px-2.5 text-left text-xs font-medium text-fg-muted">{c.label}</th>)}
           </tr>

@@ -2,8 +2,9 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import { listCalls, getBranches, getNumbers, getCompany } from "@/lib/data/repo";
 import { CallsView } from "@/components/calls/calls-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Звонки" };
+export const generateMetadata = tabTitle("nav.calls");
 
 export default async function CallsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const s = await requireSession();

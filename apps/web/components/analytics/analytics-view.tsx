@@ -65,8 +65,8 @@ export function AnalyticsView({ data, days, branches }: { data: Data; days: numb
         <Select size_="sm" value={String(days)} onChange={(e) => router.push(`/app/analytics?days=${e.target.value}`)} className="w-36 max-md:w-auto max-md:flex-1" aria-label={t("period")}>
           {[7, 30].map((n) => <option key={n} value={n}>{t("days", { count: n })}</option>)}
         </Select>
-        <Select size_="sm" className="w-36 max-md:w-auto max-md:flex-1" aria-label={t("branch")}><option>{tn("allBranches")}</option>{branches.map((b) => <option key={b.id}>{b.name}</option>)}</Select>
-        <Select size_="sm" className="w-32 max-md:w-auto max-md:flex-1" aria-label={t("channel")}><option>{t("allChannels")}</option><option>{t("phone")}</option></Select>
+        <Select size_="sm" className="w-auto max-md:flex-1 md:min-w-36" aria-label={t("branch")}><option>{tn("allBranches")}</option>{branches.map((b) => <option key={b.id}>{b.name}</option>)}</Select>
+        <Select size_="sm" className="w-auto max-md:flex-1 md:min-w-32" aria-label={t("channel")}><option>{t("allChannels")}</option><option>{t("phone")}</option></Select>
       </PageHeader>
       <div className="grid min-h-0 flex-1 auto-rows-[minmax(272px,1fr)] grid-cols-1 gap-4 overflow-auto px-4 pb-4 pt-1 md:grid-cols-2 xl:grid-cols-3">
         {charts.map((c) => (

@@ -7,6 +7,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Columns3 } from "lucide-react";
 import { cn } from "./cn";
+import { useUiLabels } from "./labels";
 import { Checkbox } from "./field";
 import { Menu, MenuContent, MenuLabel, MenuSeparator, MenuTrigger } from "./overlay";
 import { DropdownMenu } from "radix-ui";
@@ -67,8 +68,9 @@ function useStored<S>(key: string | undefined, initial: S): [S, React.Dispatch<R
  */
 export function DataTable<T>({
   data, columns, getRowId, activeId, onOpen, selectable, selected, onSelectedChange,
-  density = "default", onDensity, densityLabels, rowClassName, highlightIds, storageKey, empty, columnsLabel = "Колонки", className,
+  density = "default", onDensity, densityLabels, rowClassName, highlightIds, storageKey, empty, columnsLabel, className,
 }: DataTableProps<T>) {
+  const labels = useUiLabels();
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [visibility, setVisibility] = useStored<VisibilityState>(storageKey && `${storageKey}:vis`, {});
   const [sizing, setSizing] = useStored<ColumnSizingState>(storageKey && `${storageKey}:size`, {});
@@ -187,7 +189,7 @@ export function DataTable<T>({
             <tr key={hg.id}>
               {selectable && (
                 <th className="h-8 border-b border-line bg-bg pl-4">
-                  <Checkbox className="align-middle" aria-label="Выбрать все" checked={!!allSelected}
+                  <Checkbox className="align-middle" aria-label={labels.selectAll} checked={!!allSelected}
                     onChange={() => onSelectedChange?.(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} />
                 </th>
               )}
@@ -213,11 +215,11 @@ export function DataTable<T>({
               })}
               {!narrow && <th className="h-8 border-b border-line bg-bg pr-2 text-right">
                 <Menu>
-                  <MenuTrigger className="inline-flex size-[26px] items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg" aria-label={columnsLabel}>
+                  <MenuTrigger className="inline-flex size-[26px] items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg" aria-label={columnsLabel ?? labels.columns}>
                     <Columns3 className="size-3.5" />
                   </MenuTrigger>
                   <MenuContent>
-                    <MenuLabel>{columnsLabel}</MenuLabel>
+                    <MenuLabel>{columnsLabel ?? labels.columns}</MenuLabel>
                     {table.getAllLeafColumns().filter((c) => c.getCanHide()).map((c) => (
                       <DropdownMenu.CheckboxItem key={c.id} checked={c.getIsVisible()} onCheckedChange={(v) => c.toggleVisibility(!!v)} onSelect={(e) => e.preventDefault()}
                         className={checkItem}>
@@ -263,7 +265,7 @@ export function DataTable<T>({
                 style={{ height: rowH }}>
                 {selectable && (
                   <td onClick={(e) => { e.stopPropagation(); toggleRow(row, vi.index, e.shiftKey); }}>
-                    <Checkbox className="align-middle" aria-label="Выбрать" checked={!!isSel} readOnly />
+                    <Checkbox className="align-middle" aria-label={labels.selectRow} checked={!!isSel} readOnly />
                   </td>
                 )}
                 {row.getVisibleCells().map((cell) => {

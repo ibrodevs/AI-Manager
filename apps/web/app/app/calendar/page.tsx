@@ -4,8 +4,9 @@ import { isDisabledInMvp } from "@/lib/data/repo";
 import { MvpDisabled } from "@/components/mvp/mvp-disabled";
 import { getCompany, getCalendar, getContact, getLead } from "@/lib/data/repo";
 import { CalendarView, type BookingPrefill } from "@/components/calendar/calendar-view";
+import { tabTitle } from "@/lib/tab-title";
 
-export const metadata = { title: "Календарь" };
+export const generateMetadata = tabTitle("nav.calendar");
 
 /** «Записать» из заявки (?lead=) или контакта (?contact=): форма открывается уже с клиентом */
 async function prefillFrom(s: Awaited<ReturnType<typeof requireSession>>, lead?: string, contact?: string): Promise<BookingPrefill | undefined> {
