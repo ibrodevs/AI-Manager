@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Copy, KeyRound, ShieldCheck, Trash2, Download, Lock } from "lucide-react";
-import { Button, Checkbox, ConfirmDialog, Field, Input, PageHeader, Pill, Select, cn, toast } from "@all/ui";
+import { Button, Checkbox, ConfirmDialog, Field, Input, PageHeader, Pill, Section, Select, cn, toast } from "@all/ui";
 import type { AuditEntry, Branch, Company, Member } from "@all/types";
 import type { ApiKey, NotificationPref, PhoneNumber } from "@/lib/data/types";
 import { createApiKey, createNumber, deleteNumber, updateNumber, eraseByPhone, requestExport, revokeApiKey, setLocale, setNotificationPref, updateCompany } from "@/lib/actions";
 import { formatDateTime, formatPhone } from "@/lib/format";
 
+import { SaveBar } from "../shell/save-bar";
 import { SessionList, type SessionItem } from "./session-list";
 import { TABS, type Tab } from "./tabs";
 
@@ -50,30 +51,6 @@ export function SettingsView(p: Props) {
   );
 }
 
-
-/**
- * Секция настроек: слева — что это и чем грозит, справа — сами поля (приём Attio).
- * Пояснение слева, а не подписью под полем: его читают один раз, а поля перечитывают.
- */
-function Section({ title, about, wide, aside, children }: { title: string; about: string; wide?: boolean; aside?: React.ReactNode; children: React.ReactNode }) {
-  const head = (
-    <div className="min-w-0">
-      <div className="flex items-center gap-3">
-        <h3 className="min-w-0 flex-1 text-sm font-semibold leading-5">{title}</h3>
-        {wide && aside}
-      </div>
-      <p className={cn("pt-1 text-[13px] leading-[18px] text-pretty text-fg-muted", wide && "max-w-[72ch]")}>{about}</p>
-    </div>
-  );
-  // Таблице колонка в 520 px тесна: у широкой секции пояснение встаёт сверху
-  if (wide) return <section className="flex flex-col gap-3 border-b border-line py-5 first:pt-0 last:border-0">{head}{children}</section>;
-  return (
-    <section className="grid gap-x-8 gap-y-3 border-b border-line py-5 first:pt-0 last:border-0 md:grid-cols-[minmax(200px,264px)_minmax(0,1fr)]">
-      {head}
-      <div className="grid min-w-0 max-w-[520px] grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
-    </section>
-  );
-}
 function Locked({ text }: { text: string }) { return <p className="flex items-center gap-2.5 rounded-[var(--radius-card)] bg-subtle px-4 py-3.5 text-[13px] text-fg-secondary"><Lock className="size-4" />{text}</p>; }
 
 function CompanyTab({ company, me, locale }: Props) {
@@ -99,10 +76,10 @@ function CompanyTab({ company, me, locale }: Props) {
         if (r.ok) { toast(tc("saved")); router.refresh(); } else toast.error(r.error);
       }}>
       <Section title={t("secCompany")} about={t("secCompanyAbout")}>
-        <Field label={t("companyName")} className="sm:col-span-2">
+        <Field label={t("companyName")} className="col-span-full">
           <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} />
         </Field>
-        <Field label={t("sphere")} hint={t("sphereLocked")} className="sm:col-span-2">
+        <Field label={t("sphere")} hint={t("sphereLocked")} className="col-span-full">
           <Input value={company.sphere} disabled />
         </Field>
       </Section>
@@ -130,13 +107,7 @@ function CompanyTab({ company, me, locale }: Props) {
         </Field>
       </Section>
 
-      {canEdit && (
-        <div className="sticky bottom-0 -mx-4 mt-1 flex items-center gap-2.5 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur-sm xl:-mx-6 xl:px-6">
-          <Button variant="primary" disabled={!dirty || saving}>{saving ? tc("saving") : tc("save")}</Button>
-          {dirty && <Button type="button" variant="ghost" onClick={reset}>{tc("cancel")}</Button>}
-          {dirty && <span role="status" className="text-[13px] text-fg-muted">{t("unsaved")}</span>}
-        </div>
-      )}
+      {canEdit && <SaveBar dirty={dirty} saving={saving} onCancel={reset} />}
     </form>
   );
 }
@@ -295,20 +266,20 @@ function DataTab({ canManage }: { canManage: boolean }) {
   return (
     <div>
       <Section title={t("export")} about={t("exportAbout")}>
-        <div className="sm:col-span-2">
+        <div className="col-span-full">
           <Button icon={<Download />} onClick={async () => { const r = await requestExport(); if (r.ok) { if (r.data?.url) window.location.assign(r.data.url); else toast(t("exportQueued")); } else toast.error(r.error); }}>{t("export")}</Button>
         </div>
       </Section>
 
       <Section title={t("eraseByPhone")} about={t("eraseAbout")}>
-        <div className="flex gap-2 sm:col-span-2">
+        <div className="flex gap-2 col-span-full">
           <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("erasePh")} aria-label={t("eraseByPhone")} className="w-64" />
           <Button variant="danger" icon={<Trash2 />} disabled={phone.length < 6} onClick={() => setConfirm(true)}>{t("erase")}</Button>
         </div>
       </Section>
 
       <Section title={t("deleteCompany")} about={t("deleteAbout")}>
-        <p className="text-[13px] text-pretty text-fg-secondary sm:col-span-2">{t("deleteCompanyHint")}</p>
+        <p className="text-[13px] text-pretty text-fg-secondary col-span-full">{t("deleteCompanyHint")}</p>
       </Section>
 
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger title={t("eraseByPhone")} description="Аудио, расшифровки и сообщения будут удалены безвозвратно." confirmLabel={t("erase")} cancelLabel={tc("cancel")}
@@ -324,7 +295,7 @@ function SecurityTab({ audit, isOwner, sessions }: { audit: AuditEntry[]; isOwne
   return (
     <div>
       <Section title={t("twofa")} about={t("twofaAbout")}>
-        <p className="flex items-center gap-2 text-[13px] sm:col-span-2">
+        <p className="flex items-center gap-2 text-[13px] col-span-full">
           <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
           <span className="font-semibold">{sessions && !isOwner ? t("twofaOptional") : t("twofaOn")}</span>
         </p>

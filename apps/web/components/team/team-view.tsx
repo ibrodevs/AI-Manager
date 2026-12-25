@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Copy, Link2, Plus, UserMinus, Crown } from "lucide-react";
 import {
-  Avatar, Button, Checkbox, ConfirmDialog, DataTable, Field, Input, PageHeader, Pill, SectionTitle, Select, Sheet, SplitView, Tooltip, toast, type ColumnDef,
+  Avatar, Button, Checkbox, ConfirmDialog, DataTable, Field, Input, PageHeader, Pill, Quiet, SectionTitle, Select, Sheet, SplitView, Tooltip, toast, type ColumnDef,
 } from "@all/ui";
 import type { Member, MemberRole } from "@all/types";
 import { disableMember, inviteMember, linkTelegram, updateMember } from "@/lib/actions";
@@ -22,14 +22,6 @@ const MATRIX: [string, Record<MemberRole, string>][] = [
   ["Тариф, счета", { owner: "Да", admin: "Нет", staff: "Нет", accountant: "Да" }],
   ["Экспорт и удаление", { owner: "Да", admin: "Нет", staff: "Нет", accountant: "Нет" }],
 ];
-
-/**
- * Обычное состояние — без цвета. Пилюля достаётся исключению: цвет на каждой
- * строке перестаёт что-либо значить, и выключенного сотрудника уже не заметишь.
- */
-function Quiet({ children }: { children: React.ReactNode }) {
-  return <span className="text-[13px] text-fg-muted">{children}</span>;
-}
 
 export function TeamView({ members, branches }: { members: Member[]; branches: { id: string; name: string }[] }) {
   const t = useTranslations("team");

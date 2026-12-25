@@ -234,6 +234,35 @@ export function PageHeader({ title, meta, action, children }: { title: React.Rea
   );
 }
 
+/**
+ * Раздел формы (приём Attio): слева — что это и зачем, справа — сами поля.
+ * Пояснение слева, а не подписью под полем: его читают один раз, а поля перечитывают.
+ * wide — для таблиц: пояснение сверху, содержимое во всю ширину; aside — управляющий элемент в строке заголовка.
+ * Колонки зависят от ширины самого раздела, а не окна: рядом бывает меню настроек или панель теста.
+ * Поле во всю ширину — className="col-span-full".
+ */
+export function Section({ title, about, wide, aside, children }: { title: string; about: React.ReactNode; wide?: boolean; aside?: React.ReactNode; children: React.ReactNode }) {
+  const head = (
+    <div className="min-w-0">
+      <div className="flex items-center gap-3">
+        <h2 className="min-w-0 flex-1 text-sm font-semibold leading-5">{title}</h2>
+        {wide && aside}
+      </div>
+      <p className={cn("pt-1 text-[13px] leading-[18px] text-pretty text-fg-muted", wide && "max-w-[72ch]")}>{about}</p>
+    </div>
+  );
+  // Таблице колонка в 520 px тесна: у широкой секции пояснение встаёт сверху
+  if (wide) return <section className="flex flex-col gap-3 border-b border-line py-5 first:pt-0 last:border-0">{head}{children}</section>;
+  return (
+    <section className="@container border-b border-line py-5 first:pt-0 last:border-0">
+      <div className="grid gap-x-8 gap-y-3 @min-[640px]:grid-cols-[minmax(200px,264px)_minmax(0,1fr)]">
+        {head}
+        <div className="@container min-w-0 max-w-[520px]"><div className="grid grid-cols-1 gap-3 @min-[400px]:grid-cols-2">{children}</div></div>
+      </div>
+    </section>
+  );
+}
+
 export function Panel({ title, aside, children, className, bodyClassName }: { title?: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string }) {
   return (
     <section className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-bg", className)}>

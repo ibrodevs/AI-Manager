@@ -86,6 +86,14 @@ export function Avatar({ name, me, className }: { name?: string; me?: boolean; c
   );
 }
 
+/**
+ * Обычное состояние — без цвета. Пилюля достаётся исключению: цвет на каждой
+ * строке перестаёт что-либо значить, и настоящее отклонение в списке уже не заметишь.
+ */
+export function Quiet({ children }: { children: React.ReactNode }) {
+  return <span className="text-[13px] text-fg-muted">{children}</span>;
+}
+
 /** Время словами («11 мин»): сервер и браузер могут отрисовать его в разные минуты, это не ошибка */
 export function TimeText({ children }: { children: React.ReactNode }) {
   return <span suppressHydrationWarning>{children}</span>;
