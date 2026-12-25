@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import {
   ArrowLeft, ArrowUp, Bot, Check, CheckCheck, Columns3, FileText, Globe, Image as ImageIcon, List, Lock, MessageCircle, Mic, MoreHorizontal, PanelRight, Paperclip, Pencil, Plus, Send as Tg, X,
 } from "lucide-react";
-import { Avatar, Button, CardAction, Dash, EmptyState, ErrorState, KanbanBoard, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Pill, SearchInput, SectionTitle, Segmented, Skeleton, Tabs, Tag, buttonClass, cn, toast, type KanbanColumn } from "@all/ui";
+import { Avatar, Button, CardAction, Dash, EmptyState, ErrorState, KanbanBoard, Kbd, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Pill, SearchInput, SectionTitle, Segmented, Skeleton, Tabs, Tag, buttonClass, cn, toast, type KanbanColumn } from "@all/ui";
 import type { ChatMessage, Conversation } from "@all/types";
 import { fetchConversation } from "@/lib/read";
 import { approveDraft, closeChat, createLeadFromChat, markRead, returnToAi, sendMessage, setDraftMode, simulateClientMessage, takeChat } from "@/lib/actions-1b";
@@ -157,8 +157,34 @@ function InboxContent({ conversations: initial, me, openId: initialOpen, canSimu
       {openId ? (
         <ConversationPane key={openId} id={openId} me={me} panel={panel} onTogglePanel={() => setPanel((p) => !p)} onBack={() => setOpenId(undefined)} onChanged={replace} />
       ) : (
-        <div className="flex flex-1 items-center justify-center text-[13px] text-fg-muted max-md:hidden">{t("select")}</div>
+        <NothingOpen waiting={counts.human} onGo={() => {
+          const first = list.find((c) => c.needsHuman && c.state !== "closed");
+          if (!first) return;
+          setTab("human");
+          setOpenId(first.id);
+        }} />
       )}
+    </div>
+  );
+}
+
+/**
+ * Правая панель, пока диалог не выбран. Intercom не оставляет её немой: она говорит,
+ * сколько разговоров ждёт человека, и уводит к первому. Диалог не открывается сам —
+ * открытие помечает его прочитанным, и это должно быть решением человека.
+ */
+function NothingOpen({ waiting, onGo }: { waiting: number; onGo: () => void }) {
+  const t = useTranslations("inbox");
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center max-md:hidden">
+      <div className="flex flex-col items-center gap-1">
+        <p className={cn("text-sm font-semibold", waiting > 0 ? "text-danger" : "text-success")}>{t("waiting", { count: waiting })}</p>
+        <p className="max-w-[40ch] text-[13px] text-pretty text-fg-muted">{waiting > 0 ? t("selectWaiting") : t("select")}</p>
+      </div>
+      {waiting > 0 && <Button size="sm" onClick={onGo}>{t("goWaiting")}</Button>}
+      <p className="flex items-center gap-1.5 text-xs text-fg-faint">
+        <Kbd>J</Kbd><Kbd>K</Kbd><span>{t("hintMove")}</span>
+      </p>
     </div>
   );
 }
