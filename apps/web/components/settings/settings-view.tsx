@@ -51,6 +51,22 @@ export function SettingsView(p: Props) {
 }
 
 const H = ({ children }: { children: React.ReactNode }) => <h2 className="mb-3 font-display text-[17px] font-bold leading-6 tracking-[-0.03em]">{children}</h2>;
+
+/**
+ * Секция настроек: слева — что это и чем грозит, справа — сами поля (приём Attio).
+ * Пояснение слева, а не подписью под полем: его читают один раз, а поля перечитывают.
+ */
+function Section({ title, about, children }: { title: string; about: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-x-8 gap-y-3 border-b border-line py-5 first:pt-0 last:border-0 md:grid-cols-[minmax(200px,264px)_minmax(0,1fr)]">
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold leading-5">{title}</h3>
+        <p className="pt-1 text-[13px] leading-[18px] text-pretty text-fg-muted">{about}</p>
+      </div>
+      <div className="grid min-w-0 max-w-[520px] grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
 function Locked({ text }: { text: string }) { return <p className="flex items-center gap-2.5 rounded-[var(--radius-card)] bg-subtle px-4 py-3.5 text-[13px] text-fg-secondary"><Lock className="size-4" />{text}</p>; }
 
 function CompanyTab({ company, me, locale }: Props) {
@@ -60,15 +76,60 @@ function CompanyTab({ company, me, locale }: Props) {
   const [name, setName] = React.useState(company.name);
   const [tz, setTz] = React.useState(company.timezone);
   const [currency, setCurrency] = React.useState(company.currency);
+  const [saving, setSaving] = React.useState(false);
   const canEdit = me.role === "owner" || me.role === "admin";
+  // Кнопка «Сохранить» горит, только когда есть что сохранять: иначе непонятно, сработало ли нажатие
+  const dirty = name !== company.name || tz !== company.timezone || currency !== company.currency;
+  const reset = () => { setName(company.name); setTz(company.timezone); setCurrency(company.currency); };
+
   return (
-    <form className="grid grid-cols-1 gap-3 md:grid-cols-2" onSubmit={async (e) => { e.preventDefault(); const r = await updateCompany({ name, timezone: tz, currency }); if (r.ok) { toast(tc("saved")); router.refresh(); } else toast.error(r.error); }}>
-      <Field label={t("companyName")}><Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} /></Field>
-      <Field label={t("sphere")}><Input value={company.sphere} disabled /></Field>
-      <Field label={t("timezone")}><Select value={tz} onChange={(e) => setTz(e.target.value)} disabled={!canEdit}>{["Asia/Bishkek", "Asia/Almaty", "Europe/Moscow", "Asia/Novosibirsk"].map((z) => <option key={z}>{z}</option>)}</Select></Field>
-      <Field label={t("currency")}><Select value={currency} onChange={(e) => setCurrency(e.target.value as Company["currency"])} disabled={!canEdit}>{["KGS", "KZT", "RUB", "USD"].map((c) => <option key={c}>{c}</option>)}</Select></Field>
-      <Field label={t("locale")}><Select value={locale} onChange={async (e) => { await setLocale(e.target.value as "ru"); router.refresh(); }}><option value="ru">Русский</option><option value="ky">Кыргызча</option></Select></Field>
-      <div className="md:col-span-2"><Button variant="primary" disabled={!canEdit}>{tc("save")}</Button></div>
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        const r = await updateCompany({ name, timezone: tz, currency });
+        setSaving(false);
+        if (r.ok) { toast(tc("saved")); router.refresh(); } else toast.error(r.error);
+      }}>
+      <Section title={t("secCompany")} about={t("secCompanyAbout")}>
+        <Field label={t("companyName")} className="sm:col-span-2">
+          <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} />
+        </Field>
+        <Field label={t("sphere")} hint={t("sphereLocked")} className="sm:col-span-2">
+          <Input value={company.sphere} disabled />
+        </Field>
+      </Section>
+
+      <Section title={t("secRegion")} about={t("secRegionAbout")}>
+        <Field label={t("timezone")}>
+          <Select value={tz} onChange={(e) => setTz(e.target.value)} disabled={!canEdit}>
+            {["Asia/Bishkek", "Asia/Almaty", "Europe/Moscow", "Asia/Novosibirsk"].map((z) => <option key={z}>{z}</option>)}
+          </Select>
+        </Field>
+        <Field label={t("currency")}>
+          <Select value={currency} onChange={(e) => setCurrency(e.target.value as Company["currency"])} disabled={!canEdit}>
+            {["KGS", "KZT", "RUB", "USD"].map((c) => <option key={c}>{c}</option>)}
+          </Select>
+        </Field>
+      </Section>
+
+      {/* Язык применяется сразу, поэтому стоит отдельно от полей, которые ждут «Сохранить» */}
+      <Section title={t("secLocale")} about={t("secLocaleAbout")}>
+        <Field label={t("localeField")}>
+          <Select value={locale} onChange={async (e) => { await setLocale(e.target.value as "ru"); router.refresh(); }}>
+            <option value="ru">Русский</option>
+            <option value="ky">Кыргызча</option>
+          </Select>
+        </Field>
+      </Section>
+
+      {canEdit && (
+        <div className="sticky bottom-0 -mx-4 mt-1 flex items-center gap-2.5 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur-sm xl:-mx-6 xl:px-6">
+          <Button variant="primary" disabled={!dirty || saving}>{saving ? tc("saving") : tc("save")}</Button>
+          {dirty && <Button type="button" variant="ghost" onClick={reset}>{tc("cancel")}</Button>}
+          {dirty && <span role="status" className="text-[13px] text-fg-muted">{t("unsaved")}</span>}
+        </div>
+      )}
     </form>
   );
 }

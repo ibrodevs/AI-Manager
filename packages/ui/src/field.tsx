@@ -49,18 +49,35 @@ export function SearchInput({ value, onChange, placeholder, compact, className, 
   );
 }
 
-/** Подпись сверху 12px, ошибка под полем, подсказка справа от подписи */
+/**
+ * Подпись сверху 12px, ошибка под полем, подсказка справа от подписи.
+ *
+ * Подпись связывается с полем сама: без этого `<label>` висит отдельно и скринридер
+ * не называет поле. Если у поля свой id или передан htmlFor — берём их, иначе заводим свой.
+ * Подсказка и ошибка подключаются через aria-describedby, поэтому их тоже читают вслух.
+ */
 export function Field({
   label, hint, error, children, className, aside, htmlFor,
 }: { label: React.ReactNode; hint?: React.ReactNode; error?: string; children: React.ReactNode; className?: string; aside?: React.ReactNode; htmlFor?: string }) {
+  const auto = React.useId();
+  const only = React.isValidElement<{ id?: string; "aria-describedby"?: string }>(children) ? children : null;
+  const ownId = only?.props.id;
+  const id = htmlFor ?? ownId ?? (only ? auto : undefined);
+  const noteId = error ? `${id ?? auto}-err` : hint ? `${id ?? auto}-hint` : undefined;
+  const control = only && (!ownId || noteId)
+    ? React.cloneElement(only, {
+      ...(ownId ? {} : { id }),
+      ...(noteId ? { "aria-describedby": [only.props["aria-describedby"], noteId].filter(Boolean).join(" ") } : {}),
+    })
+    : children;
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <div className="flex items-center gap-2">
-        <label htmlFor={htmlFor} className="text-xs text-fg-muted">{label}</label>
+        <label htmlFor={id} className="text-xs text-fg-muted">{label}</label>
         {aside}
       </div>
-      {children}
-      {error ? <p className="text-xs text-danger" role="alert">{error}</p> : hint ? <p className="text-xs text-fg-faint">{hint}</p> : null}
+      {control}
+      {error ? <p id={noteId} className="text-xs text-danger" role="alert">{error}</p> : hint ? <p id={noteId} className="text-xs text-fg-faint">{hint}</p> : null}
     </div>
   );
 }
