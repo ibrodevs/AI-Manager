@@ -8,7 +8,9 @@ import type { CallDetail, CallToolCall, CallTurn } from "@all/types";
 import { fetchCall, fetchLead } from "@/lib/read";
 import { useCallRecording } from "@/lib/use-call-recording";
 import { rateCall } from "@/lib/actions";
-import { formatDateTime, formatMs, formatPhone } from "@/lib/format";
+import { formatMs, formatPhone } from "@/lib/format";
+import { admitsGap } from "@/lib/text-patterns";
+import { useFormat } from "@/lib/use-format";
 import { CallPlayer, useCallPlayback, useTranscript, type Playback } from "./call-player";
 import { OutcomePill } from "./calls-view";
 import { CreateLeadSheet } from "../leads/create-lead-sheet";
@@ -51,6 +53,7 @@ export function CardNav({ children, onNav, onClose }: { children: React.ReactNod
 function CallCardBody({ call, branch, onClose, onNav, onChanged }: { call: CallDetail; branch?: string; onClose: () => void; onNav: (d: 1 | -1) => void; onChanged: (p: Partial<CallDetail>) => void }) {
   const t = useTranslations("calls");
   const te = useTranslations("enums");
+  const { formatDateTime } = useFormat();
   const durationMs = call.turns.length ? (call.turns.at(-1)!.endMs + 500) : call.durationS * 1000;
   const recording = useCallRecording(call.id, call.recordingStatus);
   const pb = useCallPlayback(durationMs, recording.url);
@@ -60,7 +63,7 @@ function CallCardBody({ call, branch, onClose, onNav, onChanged }: { call: CallD
   const latencies = call.turns.map((x) => x.latencyMs).filter((x): x is number => x != null);
   const sec = (ms: number) => (ms / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   const lastCallerQuestion = [...call.turns].reverse().find((x) => x.speaker === "caller" && x.text.includes("?"))?.text ?? call.turns.find((x) => x.speaker === "caller")?.text ?? "";
-  const aiDidntKnow = call.flags.includes("unanswered") || call.turns.some((x) => x.speaker === "ai" && /уточнит администратор/i.test(x.text));
+  const aiDidntKnow = call.flags.includes("unanswered") || call.turns.some((x) => x.speaker === "ai" && admitsGap(x.text));
   const name = call.contactName || (formatPhone(call.caller) || t(call.flags.includes("web_test") ? "browserTest" : "hiddenNumber"));
 
   const rate = async (r: -1 | 1, reason?: string) => {
@@ -186,7 +189,7 @@ function CallTranscript({ turns, tools, pb, callerName }: { turns: CallTurn[]; t
         ) : (
           <li key={`c${at}_${tool!.name}`} className="flex gap-3 px-2.5 py-1">
             <span className="w-[34px] shrink-0 font-mono text-xs leading-[22px] text-fg-muted">{formatMs(at)}</span>
-            <span className="min-w-0 flex-1"><Pill tone={tool!.status === "ok" ? "ai" : "warning"}>{summarizeTool(tool!)}</Pill></span>
+            <span className="min-w-0 flex-1"><Pill tone={tool!.status === "ok" ? "ai" : "warning"}>{toolText(tool!, t)}</Pill></span>
           </li>
         ))}
       </ol>
@@ -194,16 +197,17 @@ function CallTranscript({ turns, tools, pb, callerName }: { turns: CallTurn[]; t
   );
 }
 
-function summarizeTool(tc: CallToolCall): string {
+/** Что AI сделал по ходу разговора, одной строкой */
+function toolText(tc: CallToolCall, t: ReturnType<typeof useTranslations<"calls">>): string {
   const a = tc.arguments as Record<string, string>;
   const result = tc.result as { found?: boolean; status?: string; leadNumber?: number } | undefined;
   switch (tc.name) {
-    case "search_kb": return `${result?.found === false ? "Нет ответа в анкете" : "Ответ из анкеты"}${a.query ? `: ${a.query}` : ""}`;
-    case "get_service": return result?.found === false ? "Нет в прайсе" : "Цена из прайса";
-    case "get_hours": return "График работы из анкеты";
-    case "create_lead": return tc.status === "ok" ? `Заявка создана${result?.leadNumber ? ` №${result.leadNumber}` : ""}` : "Заявка не создана";
-    case "transfer_to_human": return result?.status === "transfer_requested" ? "Запрошен перевод на сотрудника" : result?.status === "no_target" ? "Сотрудник для перевода не задан" : a.target ? `Перевод: ${a.target}` : "Запрос сотрудника";
-    case "end_call": return "Звонок завершён";
+    case "search_kb": return `${t(result?.found === false ? "tool.kbMiss" : "tool.kbHit")}${a.query ? `: ${a.query}` : ""}`;
+    case "get_service": return t(result?.found === false ? "tool.priceMiss" : "tool.priceHit");
+    case "get_hours": return t("tool.hours");
+    case "create_lead": return tc.status !== "ok" ? t("tool.leadFail") : result?.leadNumber ? t("tool.leadOkNumber", { number: result.leadNumber }) : t("tool.leadOk");
+    case "transfer_to_human": return result?.status === "transfer_requested" ? t("tool.transferAsked") : result?.status === "no_target" ? t("tool.transferNoTarget") : a.target ? t("tool.transferTo", { target: a.target }) : t("tool.transfer");
+    case "end_call": return t("tool.ended");
     default: return `${tc.name}: ${tc.status}`;
   }
 }

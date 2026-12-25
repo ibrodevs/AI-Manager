@@ -4,10 +4,14 @@ import { useTranslations } from "next-intl";
 import { Checkbox, Input, Select, Textarea, Tooltip, cn } from "@all/ui";
 import { LANGUAGE_OPTIONS, parseLanguages, type FieldDef } from "@all/dialog";
 import type { Weekday } from "@all/types";
+import { WEEKDAYS } from "@/lib/format";
+import { useQuestionnaire } from "@/lib/use-questionnaire";
 
 /** Поле анкеты: подпись, уровень О/Р/Д, источник автозаполнения, подсказка «Что указать» и пример */
-export function FieldEditor({ def, value, source, onChange, disabled, levelLabel, levelFull, highlight }: { def: FieldDef; value: unknown; source?: string; onChange: (v: unknown) => void; disabled: boolean; levelLabel: string; levelFull: string; highlight?: boolean }) {
+export function FieldEditor({ def: schema, value, source, onChange, disabled, levelLabel, levelFull, highlight }: { def: FieldDef; value: unknown; source?: string; onChange: (v: unknown) => void; disabled: boolean; levelLabel: string; levelFull: string; highlight?: boolean }) {
   const t = useTranslations("knowledge");
+  const texts = useQuestionnaire();
+  const def = texts.field(schema);
   const id = `f-${def.key}`;
   const wide = def.kind === "textarea" || def.kind === "hours" || def.kind === "list";
   const empty = value == null || value === "" || (typeof value === "object" && Object.keys(value as object).length === 0);
@@ -26,8 +30,8 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
       {def.key === "style.languages" ? (
         <div id={id} role="group" aria-label={def.label} className="flex flex-wrap gap-2">
           {[
-            ...LANGUAGE_OPTIONS,
-            ...parseLanguages(value).filter((code) => !LANGUAGE_OPTIONS.some((option) => option.code === code)).map((code) => ({ code, label: `${code} (из прежней анкеты)` })),
+            ...LANGUAGE_OPTIONS.map((o) => ({ code: o.code as string, label: texts.language(o) })),
+            ...parseLanguages(value).filter((code) => !LANGUAGE_OPTIONS.some((option) => option.code === code)).map((code) => ({ code, label: t("legacyLanguage", { code }) })),
           ].map(({ code, label }) => {
             const selected = parseLanguages(value);
             return <label key={code} className={cn("flex min-h-[34px] cursor-pointer items-center gap-2 rounded-[var(--radius-ui)] border border-line-strong px-3 text-[13px]", selected.includes(code) && "border-focus bg-info-bg font-medium", disabled && "cursor-not-allowed opacity-60")}>
@@ -43,11 +47,11 @@ export function FieldEditor({ def, value, source, onChange, disabled, levelLabel
       {def.kind === "select" && (
         <Select id={id} disabled={disabled} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
           <option value="">—</option>
-          {def.options?.map((o) => <option key={o} value={o}>{OPTION_LABEL[o] ?? o}</option>)}
+          {def.options?.map((o) => <option key={o} value={o}>{t.has(`options.${o}`) ? t(`options.${o}`) : o}</option>)}
         </Select>
       )}
       {def.kind === "hours" && <HoursEditor id={id} value={(value as Record<Weekday, [string, string][]>) ?? {}} onChange={onChange} disabled={disabled} />}
-      <p className="text-xs leading-4 text-pretty text-fg-muted">{def.key === "style.languages" ? "Выберите один или несколько языков общения" : def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-secondary">{def.example}</span></> : null}</p>
+      <p className="text-xs leading-4 text-pretty text-fg-muted">{def.key === "style.languages" ? t("languagesHint") : def.hint}{def.example && def.kind !== "list" ? <> · {t("example")}: <span className="text-fg-secondary">{def.example}</span></> : null}</p>
     </div>
   );
 }
@@ -62,30 +66,24 @@ export function LevelLegend({ className }: { className?: string }) {
   );
 }
 
-const OPTION_LABEL: Record<string, string> = {
-  autoservice: "Автосервис", salon: "Салон красоты", clinic: "Клиника", dental: "Стоматология", service: "Сервисная компания", polyclinic: "Поликлиника",
-  transfer: "Перевести звонок", callback: "Заявка на перезвон", vy: "На «вы»", name: "По имени", friendly: "Дружелюбный", business: "Деловой", warm: "Тёплый",
-};
-
-const DAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export function HoursEditor({ id, value, onChange, disabled }: { id: string; value: Partial<Record<Weekday, [string, string][]>>; onChange: (v: unknown) => void; disabled: boolean }) {
   const te = useTranslations("enums.weekday");
   const t = useTranslations("knowledge");
   const set = (d: Weekday, ranges: [string, string][]) => onChange({ ...value, [d]: ranges });
   return (
     <div id={id} tabIndex={-1} className="grid grid-cols-1 overflow-hidden rounded-[var(--radius-card)] border border-line sm:grid-cols-7">
-      {DAYS.map((d) => {
+      {WEEKDAYS.map((d) => {
         const ranges = value[d] ?? [];
         const closed = ranges.length === 0;
         return (
           <div key={d} className="flex flex-col gap-1 border-line p-2 max-sm:border-b sm:border-r sm:last:border-r-0">
             <div className="flex items-center justify-between text-xs"><span className="text-[13px] font-semibold">{te(d)}</span>
-              <button type="button" disabled={disabled} onClick={() => set(d, closed ? [["09:00", "18:00"]] : [])} aria-label={`${te(d)}: ${closed ? "рабочий день" : "выходной"}`} className="inline-flex size-5 items-center justify-center rounded-full text-[13px] text-fg-muted hover:bg-hover hover:text-fg">{closed ? "+" : "×"}</button>
+              <button type="button" disabled={disabled} onClick={() => set(d, closed ? [["09:00", "18:00"]] : [])} aria-label={`${te(d)}: ${t(closed ? "dayOpen" : "hoursClosed")}`} className="inline-flex size-5 items-center justify-center rounded-full text-[13px] text-fg-muted hover:bg-hover hover:text-fg">{closed ? "+" : "×"}</button>
             </div>
             {closed ? <span className="text-xs text-fg-muted">{t("hoursClosed")}</span> : ranges.map((r, i) => (
               <div key={i} className="flex flex-col gap-0.5">
-                <input type="time" disabled={disabled} value={r[0]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} className="h-7 rounded-[7px] border border-line-strong bg-bg px-1 text-xs tabular-nums focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" aria-label={`${te(d)} с`} />
-                <input type="time" disabled={disabled} value={r[1]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} className="h-7 rounded-[7px] border border-line-strong bg-bg px-1 text-xs tabular-nums focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" aria-label={`${te(d)} до`} />
+                <input type="time" disabled={disabled} value={r[0]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} className="h-7 rounded-[7px] border border-line-strong bg-bg px-1 text-xs tabular-nums focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" aria-label={t("hoursFrom", { day: te(d) })} />
+                <input type="time" disabled={disabled} value={r[1]} onChange={(e) => set(d, ranges.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} className="h-7 rounded-[7px] border border-line-strong bg-bg px-1 text-xs tabular-nums focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" aria-label={t("hoursTo", { day: te(d) })} />
               </div>
             ))}
           </div>

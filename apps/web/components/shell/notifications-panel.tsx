@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { Sheet, Button, EmptyState, cn } from "@all/ui";
 import type { AppNotification } from "@all/types";
 import { markNotificationsRead } from "@/lib/actions";
-import { relativeTime } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 
 const GROUP: Record<AppNotification["kind"], "leads" | "calls" | "system"> = {
   lead_new: "leads", lead_urgent: "leads", complaint: "leads", chat_takeover: "leads",
@@ -13,6 +13,7 @@ const GROUP: Record<AppNotification["kind"], "leads" | "calls" | "system"> = {
 
 export function NotificationsPanel({ open, onOpenChange, items, onRead }: { open: boolean; onOpenChange: (v: boolean) => void; items: AppNotification[]; onRead: (ids?: string[]) => void }) {
   const t = useTranslations("notifications");
+  const { relativeTime } = useFormat();
   const groups = (["leads", "calls", "system"] as const).map((g) => ({ g, list: items.filter((n) => GROUP[n.kind] === g) })).filter((x) => x.list.length);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={t("title")} width={400}

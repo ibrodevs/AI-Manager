@@ -17,7 +17,7 @@ import { createServerSupabase } from "./supabase/server";
 import { assistantTurn, TurnError, type TurnReply } from "./ai/turn";
 
 import { djangoAction, djangoFetch, DJANGO_COOKIE, DjangoError } from "./django";
-import { disclosesAi } from "./text-patterns";
+import { admitsGap, disclosesAi } from "./text-patterns";
 import type { Contact, Member } from "@all/types";
 
 export type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string; fields?: string[] };
@@ -651,7 +651,7 @@ export async function runQuestionCheck() {
     const snap = isDjango ? (await import("@all/dialog")).buildSnapshot(await (async () => { const q = await (await import("./data/repo")).getQuestionnaire(s); return { ...q, version: q.draft.version, services: q.services.map((x) => ({ ...x, staff: x.staffIds })) }; })()) : isSupabase ? await sbDraftSnapshot(await createServerSupabase(), s.companyId) : draftSnapshot();
     return (SPHERE_QUESTIONS[snap.company.sphere] ?? SPHERE_QUESTIONS.autoservice ?? []).map((q) => {
       const r = respondOffline(snap, q.text, initialState(), { channel: "chat", mode: "consult" });
-      const cannot = !!r.unanswered || /уточнит администратор/i.test(r.text);
+      const cannot = !!r.unanswered || admitsGap(r.text);
       return { question: q.text, answer: r.text, source: r.sources[0]?.source ?? r.toolCalls[0]?.name ?? "", cannot, field: q.field };
     });
   });

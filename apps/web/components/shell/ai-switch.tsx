@@ -49,7 +49,7 @@ export function AiSwitch({ mode, disabled, lines }: { mode: AiMode; disabled?: b
   return (
     <div className="relative shrink-0">
       <Menu>
-      <MenuTrigger disabled={disabled || pending} aria-busy={pending} aria-label={`${t("label")}: ${t(current)}`} title={disabled ? "Переключать AI может собственник или админ" : undefined}
+      <MenuTrigger disabled={disabled || pending} aria-busy={pending} aria-label={`${t("label")}: ${t(current)}`} title={disabled ? t("ownerOnly") : undefined}
         className={cn("inline-flex rounded-full p-0.5 disabled:cursor-not-allowed", answering && lines.busy > 0 ? "live-ring" : current === "on" ? "bg-line" : LOOK[current])}>
         <span className={cn("inline-flex h-[30px] items-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] max-md:h-9", LOOK[current])}>
           <span className="font-semibold">{pending ? t("loading") : t(`short.${current}`)}</span>

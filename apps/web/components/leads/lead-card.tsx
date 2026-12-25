@@ -9,7 +9,9 @@ import {
 import type { Lead, LeadEvent } from "@all/types";
 import { fetchLead } from "@/lib/read";
 import { commentLead, updateLead } from "@/lib/actions";
-import { formatDateTime, formatPhone, leadEventStatus, relativeTime } from "@/lib/format";
+import { formatPhone, leadEventStatus } from "@/lib/format";
+import { completeMention, mentionQuery, splitMentions } from "@/lib/text-patterns";
+import { useFormat } from "@/lib/use-format";
 import { CallPlayer, useCallPlayback } from "../calls/call-player";
 import { CardNav } from "../calls/call-card";
 import { useCallRecording } from "@/lib/use-call-recording";
@@ -45,6 +47,7 @@ export function LeadCard({ id, members, me, canEdit, canBook, onClose, onNav, on
 function Body({ d, members, me, canEdit, canBook, onClose, onNav, onPatched, reload }: { d: Detail; members: MemberLite[]; me: string; canEdit: boolean; canBook: boolean; onClose: () => void; onNav: (d: 1 | -1) => void; onPatched: (l: Lead) => void; reload: () => void }) {
   const t = useTranslations("leads");
   const te = useTranslations("enums");
+  const { formatSpan, relativeTime } = useFormat();
   const l = d.lead;
   const sla = useSla()(l);
   const nameOf = (id?: string) => members.find((m) => m.userId === id)?.name;
@@ -79,7 +82,7 @@ function Body({ d, members, me, canEdit, canBook, onClose, onNav, onPatched, rel
             <MenuContent align="start">{STATUSES.filter((s) => s !== "lost").map((s) => <MenuItem key={s} onSelect={() => patch({ status: s }, t("statusChanged", { status: te(`leadStatus.${s}`) }))}>{te(`leadStatus.${s}`)}</MenuItem>)}</MenuContent>
           </Menu>
           {l.priority === "urgent" && active && <Pill tone="danger" className="h-[26px]">{t("priority.urgent")}</Pill>}
-          {sla && <Pill tone={sla.kind === "late" ? "danger" : "neutral"} className="h-[26px]">{t(`sla.${sla.kind}`, { time: sla.label })}</Pill>}
+          {sla && <Pill tone={sla.kind === "late" ? "danger" : "neutral"} className="h-[26px]">{t(`sla.${sla.kind}`, { time: formatSpan(sla.ms) })}</Pill>}
           {canEdit ? <Menu>
             <MenuTrigger className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-full border border-line px-1 pr-2.5 text-xs font-medium hover:bg-hover">
               {l.assigneeId ? <><Avatar name={nameOf(l.assigneeId)} me={l.assigneeId === me} className="size-[18px] text-[8px]" /><span className="truncate">{nameOf(l.assigneeId)}</span></> : <span className="pl-1.5 text-fg-muted">{t("unassigned")}</span>}
@@ -147,6 +150,7 @@ function Body({ d, members, me, canEdit, canBook, onClose, onNav, onPatched, rel
 
 function RelatedCall({ call }: { call: NonNullable<Detail["call"]> }) {
   const t = useTranslations("leads");
+  const { formatDateTime } = useFormat();
   const durationMs = call.turns.length ? call.turns.at(-1)!.endMs + 500 : call.durationS * 1000;
   const recording = useCallRecording(call.id, call.recordingStatus);
   const pb = useCallPlayback(durationMs, recording.url);
@@ -166,6 +170,7 @@ function RelatedCall({ call }: { call: NonNullable<Detail["call"]> }) {
 
 function RelatedDialog({ messages }: { messages: NonNullable<Detail["dialog"]> }) {
   const tm = useTranslations("mvp");
+  const te = useTranslations("enums.speaker");
   const [open, setOpen] = React.useState(messages.length <= 8);
   const list = open ? messages : messages.slice(-6);
   return (
@@ -175,7 +180,7 @@ function RelatedDialog({ messages }: { messages: NonNullable<Detail["dialog"]> }
       <ol className="flex flex-col gap-1.5">
         {list.map((m) => (
           <li key={m.id} className="text-[13px] leading-5 text-pretty">
-            <span className={cn("font-semibold", m.author === "ai" && "text-ai")}>{m.author === "ai" ? "AI" : "Клиент"}</span> {m.body}
+            <span className={cn("font-semibold", m.author === "ai" && "text-ai")}>{te(m.author === "ai" ? "ai" : "caller")}</span> {m.body}
           </li>
         ))}
       </ol>
@@ -186,6 +191,7 @@ function RelatedDialog({ messages }: { messages: NonNullable<Detail["dialog"]> }
 function EventRow({ e, nameOf }: { e: LeadEvent; nameOf: (id?: string) => string | undefined }) {
   const t = useTranslations("leads");
   const te = useTranslations("enums");
+  const { relativeTime } = useFormat();
   const who = e.actorKind === "ai" ? t("ai") : e.actorKind === "system" ? t("system") : nameOf(e.actorId) ?? "—";
   const name = <span className={cn("font-semibold", e.actorKind === "ai" && "text-ai")}>{who}</span>;
   const when = <span className="w-[88px] shrink-0 whitespace-nowrap text-fg-muted">{relativeTime(e.createdAt)}</span>;
@@ -195,7 +201,7 @@ function EventRow({ e, nameOf }: { e: LeadEvent; nameOf: (id?: string) => string
         {when}
         <div className="min-w-0 flex-1 rounded-[var(--radius-card)] bg-subtle px-3 py-2">
           {name}
-          <p className="whitespace-pre-wrap leading-5">{e.comment?.split(/(@[А-ЯЁA-Z][а-яёa-z]+)/).map((part, i) => part.startsWith("@") ? <span key={i} className="font-semibold text-info">{part}</span> : part)}</p>
+          <p className="whitespace-pre-wrap leading-5">{splitMentions(e.comment ?? "").map((part, i) => part.startsWith("@") ? <span key={i} className="font-semibold text-info">{part}</span> : part)}</p>
         </div>
       </li>
     );
@@ -222,9 +228,9 @@ function CommentBox({ leadId, members, onSent }: { leadId: string; members: Memb
   const t = useTranslations("leads");
   const [text, setText] = React.useState("");
   const [pending, start] = React.useTransition();
-  const mention = text.match(/@([А-ЯЁа-яёA-Za-z]*)$/)?.[1];
+  const mention = mentionQuery(text);
   const suggestions = mention !== undefined ? members.filter((m) => m.name.toLowerCase().startsWith(mention.toLowerCase())).slice(0, 5) : [];
-  const insert = (m: MemberLite) => setText(text.replace(/@[А-ЯЁа-яёA-Za-z]*$/, `@${m.name.split(" ")[0]} `));
+  const insert = (m: MemberLite) => setText(completeMention(text, m.name.split(" ")[0]!));
   const send = () => start(async () => {
     const r = await commentLead(leadId, text);
     if (!r.ok) { toast.error(r.error); return; }
@@ -275,7 +281,7 @@ function CloseButton({ onWon, onLost, className }: { onWon: () => Promise<boolea
             <Select id="lost-reason" autoFocus value={reason} onChange={(e) => setReason(e.target.value)}>
               <option value="" disabled>{t("lostReasonPlaceholder")}</option>
               {reasons.map((r) => <option key={r} value={r}>{r}</option>)}
-              <option value="__other">Другое…</option>
+              <option value="__other">{t("lostOther")}</option>
             </Select>
             {reason === "__other" && <Textarea rows={2} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder={t("lostReasonPlaceholder")} />}
             <Button variant="primary" className="justify-center" disabled={value.length < 2} onClick={async () => { if (await onLost(value)) setOpen(false); }}>{t("closeLost")}</Button>

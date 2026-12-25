@@ -13,6 +13,7 @@ import { useHotkey } from "@/lib/use-hotkeys";
 import { useRealtime } from "@/lib/use-realtime";
 import { devLoginAs, logout, endSupport, setLocale } from "@/lib/actions";
 import { fmtInt } from "@/lib/format";
+import { LOCALES, LOCALE_NAMES } from "@/i18n/locales";
 import { AiSwitch } from "./ai-switch";
 import { CommandPalette } from "./command-palette";
 import { NotificationsPanel } from "./notifications-panel";
@@ -163,9 +164,9 @@ export function AppShell(props: ShellProps) {
       <MenuSeparator />
       <MenuLabel>{t("mvp.language")}</MenuLabel>
       {/* Английская локализация не завершена — выбор временно скрыт */}
-      {([["ru", "Русский"], ["ky", "Кыргызча"]] as const).map(([code, label]) => (
+      {LOCALES.map((code) => (
         <MenuItem key={code} icon={<Languages />} onSelect={async () => { await setLocale(code); router.refresh(); }}>
-          {label}{props.locale === code ? " ✓" : ""}
+          {LOCALE_NAMES[code]}{props.locale === code ? " ✓" : ""}
         </MenuItem>
       ))}
       <MenuSeparator />
@@ -190,7 +191,7 @@ export function AppShell(props: ShellProps) {
   return (
     <div className="flex h-dvh overflow-hidden bg-app">
       {/* Левая навигация 224 / 56 px */}
-      <nav aria-label="Основная навигация"
+      <nav aria-label={t("nav.main")}
         className={cn("hidden shrink-0 flex-col gap-3.5 border-r border-line bg-subtle py-2.5 transition-[width] md:flex", collapsed ? "w-[var(--nav-w-collapsed)] items-center px-2" : "w-[var(--nav-w)] px-2.5")}>
         <Menu>
           <MenuTrigger className={cn("flex min-w-0 shrink-0 items-center gap-2.5 rounded-[var(--radius-card)] p-1 text-left hover:bg-hover", !collapsed && "w-full px-1.5")}>
@@ -316,7 +317,7 @@ export function AppShell(props: ShellProps) {
       </div>
 
       {/* Мобильная нижняя навигация */}
-      <nav aria-label="Нижняя навигация" className="fixed inset-x-0 bottom-0 z-30 flex h-[68px] items-stretch border-t border-line bg-elevated px-2 pb-2 pt-1.5 md:hidden">
+      <nav aria-label={t("nav.bottom")} className="fixed inset-x-0 bottom-0 z-30 flex h-[68px] items-stretch border-t border-line bg-elevated px-2 pb-2 pt-1.5 md:hidden">
         {bottom.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);

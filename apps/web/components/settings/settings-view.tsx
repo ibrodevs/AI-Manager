@@ -8,7 +8,9 @@ import { Button, Checkbox, ConfirmDialog, Field, Input, PageHeader, Pill, Sectio
 import type { AuditEntry, Branch, Company, Member } from "@all/types";
 import type { ApiKey, NotificationPref, PhoneNumber } from "@/lib/data/types";
 import { createApiKey, createNumber, deleteNumber, updateNumber, eraseByPhone, requestExport, revokeApiKey, setLocale, setNotificationPref, updateCompany } from "@/lib/actions";
-import { formatDateTime, formatPhone } from "@/lib/format";
+import { formatPhone } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
+import { LOCALES, LOCALE_NAMES, type Locale } from "@/i18n/locales";
 
 import { SaveBar } from "../shell/save-bar";
 import { SessionList, type SessionItem } from "./session-list";
@@ -100,9 +102,8 @@ function CompanyTab({ company, me, locale }: Props) {
       {/* Язык применяется сразу, поэтому стоит отдельно от полей, которые ждут «Сохранить» */}
       <Section title={t("secLocale")} about={t("secLocaleAbout")}>
         <Field label={t("localeField")}>
-          <Select value={locale} onChange={async (e) => { await setLocale(e.target.value as "ru"); router.refresh(); }}>
-            <option value="ru">Русский</option>
-            <option value="ky">Кыргызча</option>
+          <Select value={locale} onChange={async (e) => { await setLocale(e.target.value as Locale); router.refresh(); }}>
+            {LOCALES.map((l) => <option key={l} value={l}>{LOCALE_NAMES[l]}</option>)}
           </Select>
         </Field>
       </Section>
@@ -282,7 +283,7 @@ function DataTab({ canManage }: { canManage: boolean }) {
         <p className="text-[13px] text-pretty text-fg-secondary col-span-full">{t("deleteCompanyHint")}</p>
       </Section>
 
-      <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger title={t("eraseByPhone")} description="Аудио, расшифровки и сообщения будут удалены безвозвратно." confirmLabel={t("erase")} cancelLabel={tc("cancel")}
+      <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger title={t("eraseByPhone")} description={t("eraseConfirm")} confirmLabel={t("erase")} cancelLabel={tc("cancel")}
         onConfirm={async () => { const r = await eraseByPhone(phone); if (r.ok) { toast(t("erasedOk")); setPhone(""); } else toast.error(r.error); }} />
     </div>
   );
@@ -290,6 +291,8 @@ function DataTab({ canManage }: { canManage: boolean }) {
 
 function SecurityTab({ audit, isOwner, sessions }: { audit: AuditEntry[]; isOwner: boolean; sessions?: SessionItem[] }) {
   const t = useTranslations("settings");
+  const tc = useTranslations("common");
+  const { formatDateTime } = useFormat();
   const [q, setQ] = React.useState("");
   const rows = audit.filter((a) => !q || `${a.actorName} ${a.action} ${a.entity} ${a.detail ?? ""}`.toLowerCase().includes(q.toLowerCase()));
   return (
@@ -307,7 +310,7 @@ function SecurityTab({ audit, isOwner, sessions }: { audit: AuditEntry[]; isOwne
 
       {isOwner && (
         <Section title={t("audit")} about={t("auditAbout")} wide
-          aside={<Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Фильтр" aria-label={t("audit")} size_="sm" className="w-56 shrink-0" />}>
+          aside={<Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tc("addFilter")} aria-label={t("audit")} size_="sm" className="w-56 shrink-0" />}>
           <table className="w-full text-[13px]">
             <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>{t("auditCols.time")}</th><th>{t("auditCols.actor")}</th><th>{t("auditCols.action")}</th><th>{t("auditCols.entity")}</th><th>{t("auditCols.detail")}</th></tr></thead>
             <tbody>{rows.map((a) => <tr key={a.id} className="[&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-2"><td className="whitespace-nowrap text-fg-muted">{formatDateTime(a.createdAt)}</td><td>{a.actorName}</td><td className="font-mono text-xs">{a.action}</td><td>{a.entity}</td><td className="text-fg-secondary">{a.detail}</td></tr>)}</tbody>

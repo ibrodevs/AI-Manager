@@ -7,6 +7,8 @@ import { Check, ChevronLeft, ChevronRight, Loader2, Upload, Car, Scissors, Steth
 import { Button, Checkbox, Field, Input, Pill, Textarea, buttonClass, cn, toast } from "@all/ui";
 import { BLOCKS, completeness, missingRequired, type FieldValues } from "@all/dialog";
 import { setField, runQuestionCheck, setAiMode } from "@/lib/actions";
+import { DEMO_AUTOFILL } from "@/lib/data/mock/autofill";
+import { useQuestionnaire } from "@/lib/use-questionnaire";
 import { FieldEditor } from "../knowledge/field-editor";
 import { TestCall } from "../assistant/test-call";
 
@@ -23,11 +25,13 @@ const STEP_FIELDS: Record<number, string[]> = {
   7: ["style.assistant_name", "style.greeting", "style.tone"],
 };
 const ALL_FIELDS = BLOCKS.flatMap((b) => b.fields);
+const fieldOf = (key: string) => ALL_FIELDS.find((f) => f.key === key)!;
 
 export function OnboardingView({ step, fields: initial, counts, greeting }: { step: number; fields: FieldValues; counts: { services: number; staff: number; faq: number }; greeting: string }) {
   const t = useTranslations("onboarding");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
+  const texts = useQuestionnaire();
   const router = useRouter();
   const [fields, setFields] = React.useState(initial);
   const steps = t.raw("steps") as string[];
@@ -49,7 +53,7 @@ export function OnboardingView({ step, fields: initial, counts, greeting }: { st
           <span className="flex size-[26px] items-center justify-center rounded-[8px] bg-ai-solid font-display text-sm font-extrabold leading-none text-ai-solid-fg">A</span>{t("title")}
         </div>
         <div className="mx-2.5 mb-2 rounded-[var(--radius-card)] border border-line bg-elevated px-3 py-2.5">
-          <div className="flex items-baseline justify-between"><span className="text-xs text-fg-muted">Индекс анкеты</span><span className="text-[13px] font-semibold tabular-nums">{index}%</span></div>
+          <div className="flex items-baseline justify-between"><span className="text-xs text-fg-muted">{t("kbIndex")}</span><span className="text-[13px] font-semibold tabular-nums">{index}%</span></div>
           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-active"><div className="h-full rounded-full bg-accent" style={{ width: `${index}%` }} /></div>
         </div>
         <ol className="flex-1 px-2.5 py-1">
@@ -85,16 +89,16 @@ export function OnboardingView({ step, fields: initial, counts, greeting }: { st
           {STEP_FIELDS[step] && (
             <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
               {STEP_FIELDS[step]!.map((k) => {
-                const def = ALL_FIELDS.find((f) => f.key === k)!;
+                const def = fieldOf(k);
                 return <FieldEditor key={k} def={def} value={fields[k]} onChange={(v) => update(k, v)} disabled={false} levelLabel={te(`level.${def.level}`)} levelFull={te(`levelFull.${def.level}`)} />;
               })}
             </div>
           )}
           {step === 5 && (
             <div className="flex flex-col gap-3">
-              <p className="text-[13px] text-fg-muted">Блок 3 анкеты — табличный редактор: вставьте прайс из Excel целиком.</p>
-              <p className="text-[13px]">Сейчас услуг: <span className="tabular-nums">{counts.services}</span></p>
-              <Link href="/app/knowledge/services" className={buttonClass({ variant: "primary", className: "w-fit" })}>Открыть редактор услуг</Link>
+              <p className="text-[13px] text-fg-muted">{t("pricesHint")}</p>
+              <p className="text-[13px] tabular-nums">{t("servicesNow", { count: counts.services })}</p>
+              <Link href="/app/knowledge/services" className={buttonClass({ variant: "primary", className: "w-fit" })}>{t("openServices")}</Link>
             </div>
           )}
           {step === 8 && <CheckStep index={index} missing={missing} />}
@@ -102,11 +106,11 @@ export function OnboardingView({ step, fields: initial, counts, greeting }: { st
           {step === 10 && (
             <div className="flex max-w-xl flex-col gap-3">
               <p className="text-[13px] text-fg-muted">{t("moderationEta")}</p>
-              {missing.length > 0 && <p className="text-[13px] font-semibold text-warning">Не заполнено обязательных полей: {missing.length}</p>}
+              {missing.length > 0 && <p className="text-[13px] font-semibold text-warning">{t("missingCount", { count: missing.length })}</p>}
               <Button variant="primary" className="w-fit" disabled={missing.length > 0} onClick={() => { toast.success(t("sent")); router.push("/app"); }}>{t("moderation")}</Button>
             </div>
           )}
-          {skipped.length > 0 && <p className="mt-4 text-xs text-fg-muted">{t("fill")}: {skipped.map((k) => ALL_FIELDS.find((f) => f.key === k)?.label).join(", ")}</p>}
+          {skipped.length > 0 && <p className="mt-4 text-xs text-fg-muted">{t("fill")}: {skipped.map((k) => texts.field(fieldOf(k)).label).join(", ")}</p>}
         </div>
         <footer className="flex h-[58px] shrink-0 items-center gap-2 border-t border-line px-4">
           {step > 1 && <Link href={`/onboarding/${step - 1}`} className={buttonClass()}><ChevronLeft aria-hidden />{tc("back")}</Link>}
@@ -129,16 +133,12 @@ export function OnboardingView({ step, fields: initial, counts, greeting }: { st
 /** Автозаполнение: ссылки и прайс → прогресс разбора → найденное с источником и галочками «Принять» */
 function Autofill({ onAccept }: { onAccept: (k: string, v: string) => void }) {
   const t = useTranslations("onboarding");
-  const [links, setLinks] = React.useState("https://motor.kg\nhttps://2gis.kg/bishkek/firm/motor");
+  const tk = useTranslations("knowledge.sources");
+  const texts = useQuestionnaire();
+  const [links, setLinks] = React.useState<string>(DEMO_AUTOFILL.links);
   const [phase, setPhase] = React.useState<"idle" | "parsing" | "done">("idle");
   const [progress, setProgress] = React.useState(0);
-  const found = [
-    { key: "company.description", label: "Описание", value: "Ремонт и обслуживание японских и корейских автомобилей с 2012 года.", source: "сайт" },
-    { key: "branch.address", label: "Адрес", value: "ул. Ахунбаева, 119", source: "2ГИС" },
-    { key: "branch.landmarks", label: "Ориентиры", value: "за АЗС «Газпром»", source: "2ГИС" },
-    { key: "branch.phones", label: "Телефон", value: "+996555123456", source: "2ГИС" },
-    { key: "payment.methods", label: "Способы оплаты", value: "Наличные\nКарта\nQR MBank", source: "сайт" },
-  ];
+  const found = DEMO_AUTOFILL.found.map((f) => ({ ...f, label: texts.field(fieldOf(f.key)).label }));
   const [accepted, setAccepted] = React.useState<Set<string>>(new Set(found.map((f) => f.key)));
   const run = () => {
     setPhase("parsing"); setProgress(0);
@@ -153,13 +153,13 @@ function Autofill({ onAccept }: { onAccept: (k: string, v: string) => void }) {
       {phase === "done" && (
         <div className="rounded-[var(--radius-panel)] border border-line">
           <div className="flex min-h-[46px] items-center justify-between border-b border-line px-4 text-[13px] text-fg-muted"><span>{t("autofillFound")}: {found.length}</span>
-            <Button size="sm" variant="primary" onClick={() => { found.filter((f) => accepted.has(f.key)).forEach((f) => onAccept(f.key, f.value)); toast.success(`Принято: ${accepted.size}`); }}>{t("accept")}</Button>
+            <Button size="sm" variant="primary" onClick={() => { found.filter((f) => accepted.has(f.key)).forEach((f) => onAccept(f.key, f.value)); toast.success(t("accepted", { count: accepted.size })); }}>{t("accept")}</Button>
           </div>
           <ul>{found.map((f) => (
             <li key={f.key} className="flex items-start gap-2.5 border-b border-line px-4 py-2.5 last:border-b-0">
               <Checkbox className="mt-1" checked={accepted.has(f.key)} onChange={() => setAccepted((s) => { const n = new Set(s); if (n.has(f.key)) n.delete(f.key); else n.add(f.key); return n; })} aria-label={f.label} />
               <span className="min-w-0 flex-1"><span className="block text-xs text-fg-muted">{f.label}</span><span className="block whitespace-pre-line text-[13px]">{f.value}</span></span>
-              <Pill>{f.source}</Pill>
+              <Pill>{tk(f.source)}</Pill>
             </li>
           ))}</ul>
         </div>
@@ -169,15 +169,17 @@ function Autofill({ onAccept }: { onAccept: (k: string, v: string) => void }) {
 }
 
 function CheckStep({ index, missing }: { index: number; missing: ReturnType<typeof missingRequired> }) {
+  const t = useTranslations("onboarding");
+  const texts = useQuestionnaire();
   const [res, setRes] = React.useState<{ question: string; cannot: boolean; field: string }[]>();
   const [pending, start] = React.useTransition();
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-baseline gap-3"><span className="font-display text-[36px] font-bold leading-10 tracking-[-0.04em] text-fg-strong">{index}%</span><span className="text-[13px] text-fg-muted">индекс полноты</span></div>
-      <Button variant="primary" className="w-fit" loading={pending} onClick={() => start(async () => { const r = await runQuestionCheck(); if (r.ok) setRes(r.data); })}>Проверить 30 вопросами</Button>
-      {res && <p className="text-[13px]">AI отвечает на {res.filter((r) => !r.cannot).length} из {res.length}</p>}
+      <div className="flex items-baseline gap-3"><span className="font-display text-[36px] font-bold leading-10 tracking-[-0.04em] text-fg-strong">{index}%</span><span className="text-[13px] text-fg-muted">{t("completeness")}</span></div>
+      <Button variant="primary" className="w-fit" loading={pending} onClick={() => start(async () => { const r = await runQuestionCheck(); if (r.ok) setRes(r.data); })}>{t("check30")}</Button>
+      {res && <p className="text-[13px]">{t("answers", { ok: res.filter((r) => !r.cannot).length, total: res.length })}</p>}
       <ul className="flex flex-col">
-        {[...missing.map((m) => ({ label: m.label, href: `/app/knowledge?block=${m.block}` })), ...(res ?? []).filter((r) => r.cannot).map((r) => ({ label: `Нет ответа: ${r.question}`, href: r.field === "faq" ? "/app/knowledge/faq" : "/app/knowledge" }))].map((x) => (
+        {[...missing.map((m) => ({ label: texts.missingLabel(m), href: `/app/knowledge?block=${m.block}` })), ...(res ?? []).filter((r) => r.cannot).map((r) => ({ label: t("noAnswer", { question: r.question }), href: r.field === "faq" ? "/app/knowledge/faq" : "/app/knowledge" }))].map((x) => (
           <li key={x.label}><Link href={x.href} className="flex min-h-9 items-center gap-2 border-b border-line text-[13px] hover:bg-hover"><span className="size-1.5 rounded-full bg-warning-solid" />{x.label}</Link></li>
         ))}
       </ul>
@@ -198,12 +200,12 @@ function NumberStep() {
         ))}
       </div>
       {kind === "forward" ? (
-        <p className="text-[13px] text-fg-muted">Для подключения нужен сервисный номер, направленный на SIP-сервер. После его назначения настройте переадресацию у своего оператора связи и проверьте входящий звонок. Пока номер не назначен, переадресацию не включайте.</p>
-      ) : <p className="text-[13px] text-fg-muted">Сервисный номер появится здесь после подключения телефонной линии.</p>}
-      <Field label="Режим приёма AI">
+        <p className="text-[13px] text-fg-muted">{t("forwardHint")}</p>
+      ) : <p className="text-[13px] text-fg-muted">{t("platformHint")}</p>}
+      <Field label={t("aiMode")}>
         <div className="flex gap-1.5">{(["on", "leads_only"] as const).map((m) => <Button key={m} size="sm" onClick={async () => { await setAiMode(m); toast(ta(m)); }}>{ta(m)}</Button>)}</div>
       </Field>
-      <Input readOnly value="Тестовый звонок на номер станет доступен после модерации" className="text-fg-muted" />
+      <Input readOnly value={t("testLater")} className="text-fg-muted" />
     </div>
   );
 }

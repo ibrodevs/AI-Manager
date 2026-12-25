@@ -13,7 +13,8 @@ import { useRealtime } from "@/lib/use-realtime";
 import { useHotkey } from "@/lib/use-hotkeys";
 import { useBoardLabels } from "@/lib/use-board-labels";
 import { useNow } from "@/lib/use-now";
-import { dayKeyInTz, formatDate, formatDateTime, formatPhone, formatSpan, formatTime, relativeTime } from "@/lib/format";
+import { dayKeyInTz, formatPhone, formatTime } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 import { LeadStatusPill } from "../leads/lead-status";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof fetchConversation>>>;
@@ -47,6 +48,7 @@ interface InboxProps { conversations: Conversation[]; me: string; openId?: strin
 
 function InboxContent({ conversations: initial, me, openId: initialOpen, canSimulate }: InboxProps) {
   const t = useTranslations("inbox");
+  const { relativeTime } = useFormat();
   const [list, setList] = React.useState(initial);
   const [tab, setTab] = React.useState<Tab>("all");
   const [q, setQ] = React.useState("");
@@ -203,6 +205,7 @@ function ConversationPane({ id, me, panel, onTogglePanel, onBack, closable, onCh
 }) {
   const t = useTranslations("inbox");
   const tc = useTranslations("common");
+  const { formatDateTime, formatSpan, relativeTime } = useFormat();
   const { nameOf } = React.useContext(Members);
   const [d, setD] = React.useState<Detail | null | undefined>(undefined);
   const [error, setError] = React.useState(false);
@@ -243,7 +246,7 @@ function ConversationPane({ id, me, panel, onTogglePanel, onBack, closable, onCh
   const left = windowLeft != null && !windowClosed ? formatSpan(windowLeft) : "";
   const status = c.state === "closed" ? t("head.closed") : mine ? t("taken") : c.state === "operator" ? t("head.by", { name: nameOf(c.assigneeId) ?? t("state.operator") }) : t(c.needsHuman ? "head.human" : `head.${c.state}`);
   const createLead = async () => {
-    const r = await createLeadFromChat(c.id, c.lastMessage.slice(0, 80) || "Заявка из чата");
+    const r = await createLeadFromChat(c.id, c.lastMessage.slice(0, 80) || t("leadTitle"));
     if (r.ok) toast.success(t("leadCreated", { number: r.data!.number })); else toast.error(r.error);
     load();
   };
@@ -326,6 +329,7 @@ function Info({ label, children }: { label: string; children: React.ReactNode })
 function Bubble({ m, now, newDay }: { m: ChatMessage; now: number; newDay: boolean }) {
   const t = useTranslations("inbox");
   const tc = useTranslations("common");
+  const { formatDate } = useFormat();
   const { me, nameOf } = React.useContext(Members);
   const key = dayKeyInTz(m.createdAt);
   const day = newDay && <span className="self-center text-xs font-semibold text-fg-muted">{key === dayKeyInTz(new Date(now).toISOString()) ? tc("today") : key === dayKeyInTz(new Date(now - 86400_000).toISOString()) ? tc("yesterday") : formatDate(m.createdAt)}</span>;
@@ -393,7 +397,7 @@ function Composer({ c, templates, quick, windowClosed, onSent }: { c: Conversati
     if (!r.ok) { toast.error(r.error); return; }
     setText(""); setFiles([]); onSent();
   });
-  if (c.state === "closed") return <div className="shrink-0 border-t border-line px-5 py-3.5 text-center text-[13px] text-fg-muted">Диалог закрыт. Новое сообщение клиента откроет новый диалог.</div>;
+  if (c.state === "closed") return <div className="shrink-0 border-t border-line px-5 py-3.5 text-center text-[13px] text-fg-muted">{t("closedNote")}</div>;
   if (windowClosed) {
     return (
       <div className="flex shrink-0 flex-col gap-2.5 border-t border-line px-5 py-3.5 max-md:px-4 max-md:pb-6">
@@ -454,7 +458,7 @@ function SimulateBox({ conversation }: { conversation?: Conversation }) {
       <span className="text-xs text-fg-muted">{t("simulate")}</span>
       <div className="flex gap-1.5">
         <select value={target ? target.channel : channel} disabled={!!target} onChange={(e) => setChannel(e.target.value as typeof channel)} className="h-[30px] rounded-[var(--radius-ui)] border border-[var(--border-input)] bg-bg px-2 text-[13px] disabled:opacity-60" aria-label={t("channelLabel")}>
-          <option value="telegram">Telegram</option><option value="widget">Сайт</option><option value="whatsapp">WhatsApp</option>
+          <option value="telegram">Telegram</option><option value="widget">{t("channel.widget")}</option><option value="whatsapp">WhatsApp</option>
         </select>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("simulatePh")} className="h-[30px] min-w-0 flex-1 rounded-[var(--radius-ui)] border border-[var(--border-input)] bg-bg px-2.5 text-[13px] placeholder:text-fg-muted focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
       </div>
@@ -469,6 +473,7 @@ const boardColumn = (c: Conversation): BoardCol =>
 /** Доска чатов: перетаскивание = действие («Взять чат», «Вернуть AI», «Черновик», «Закрыть») */
 function InboxBoard({ items, me, activeId, fresh, onOpen, onChanged }: { items: Conversation[]; me: string; activeId?: string; fresh: Set<string>; onOpen: (c: Conversation) => void; onChanged: (c: Conversation) => void }) {
   const t = useTranslations("inbox");
+  const { relativeTime } = useFormat();
   const now = useNow();
   const columns: KanbanColumn<BoardCol>[] = [
     { key: "human", label: t("tabs.human"), tone: "danger", look: "solid", hint: t("board.human"), dropDisabled: t("board.humanDrop") },

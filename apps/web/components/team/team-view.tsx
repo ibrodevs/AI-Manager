@@ -8,25 +8,29 @@ import {
 } from "@all/ui";
 import type { Member, MemberRole } from "@all/types";
 import { disableMember, inviteMember, linkTelegram, updateMember } from "@/lib/actions";
-import { formatPhone, relativeTime } from "@/lib/format";
+import { formatPhone } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 import { CardNav } from "../calls/call-card";
 
-const MATRIX: [string, Record<MemberRole, string>][] = [
-  ["Звонки, заявки, чаты", { owner: "Все", admin: "Все", staff: "Свои", accountant: "Нет" }],
-  ["Слушать аудио", { owner: "Да", admin: "Да", staff: "Свои", accountant: "Нет" }],
-  ["Редактировать анкету", { owner: "Да", admin: "По разрешению", staff: "Нет", accountant: "Нет" }],
-  ["Публиковать анкету и AI", { owner: "Да", admin: "Нет", staff: "Нет", accountant: "Нет" }],
-  ["Переключатель AI", { owner: "Да", admin: "Да", staff: "Нет", accountant: "Нет" }],
-  ["Команда и роли", { owner: "Да", admin: "Нет", staff: "Нет", accountant: "Нет" }],
-  ["Интеграции", { owner: "Да", admin: "По разрешению", staff: "Нет", accountant: "Нет" }],
-  ["Тариф, счета", { owner: "Да", admin: "Нет", staff: "Нет", accountant: "Да" }],
-  ["Экспорт и удаление", { owner: "Да", admin: "Нет", staff: "Нет", accountant: "Нет" }],
+/** Права по ролям: что может роль, видно в карточке сотрудника. Названия и ответы — в team.rights и team.access. */
+type Access = "all" | "own" | "yes" | "no" | "allowed";
+const RIGHTS: [string, Record<MemberRole, Access>][] = [
+  ["calls", { owner: "all", admin: "all", staff: "own", accountant: "no" }],
+  ["audio", { owner: "yes", admin: "yes", staff: "own", accountant: "no" }],
+  ["editKb", { owner: "yes", admin: "allowed", staff: "no", accountant: "no" }],
+  ["publish", { owner: "yes", admin: "no", staff: "no", accountant: "no" }],
+  ["aiSwitch", { owner: "yes", admin: "yes", staff: "no", accountant: "no" }],
+  ["team", { owner: "yes", admin: "no", staff: "no", accountant: "no" }],
+  ["integrations", { owner: "yes", admin: "allowed", staff: "no", accountant: "no" }],
+  ["billing", { owner: "yes", admin: "no", staff: "no", accountant: "yes" }],
+  ["export", { owner: "yes", admin: "no", staff: "no", accountant: "no" }],
 ];
 
 export function TeamView({ members, branches }: { members: Member[]; branches: { id: string; name: string }[] }) {
   const t = useTranslations("team");
   const te = useTranslations("enums");
   const tc = useTranslations("common");
+  const { relativeTime } = useFormat();
   const router = useRouter();
   const [open, setOpen] = React.useState<string>();
   const [invite, setInvite] = React.useState(false);
@@ -37,7 +41,7 @@ export function TeamView({ members, branches }: { members: Member[]; branches: {
     { id: "tg", header: t("colTelegram"), size: 120, meta: { hideBelow: 860 }, accessorFn: (m) => m.telegramLinked, cell: ({ row }) => (row.original.telegramLinked ? <Quiet>{t("linked")}</Quiet> : <Pill tone="warning">{t("notLinked")}</Pill>) },
     { id: "last", header: t("colLastSeen"), size: 130, meta: { hideBelow: 560 }, accessorFn: (m) => m.lastSeenAt ?? "", cell: ({ row }) => <span suppressHydrationWarning className="text-fg-muted">{row.original.lastSeenAt ? relativeTime(row.original.lastSeenAt) : "—"}</span> },
     { id: "status", header: t("colStatus"), size: 110, accessorFn: (m) => (m.disabledAt ? 1 : 0), cell: ({ row }) => (row.original.disabledAt ? <Pill tone="danger">{t("disabled")}</Pill> : row.original.lastSeenAt ? <Quiet>{t("active")}</Quiet> : <Pill tone="info">{t("invited")}</Pill>) },
-  ], [t, te, branches]);
+  ], [t, te, relativeTime, branches]);
   const current = members.find((m) => m.id === open);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -103,7 +107,7 @@ function MemberCard({ m, members, branches, onClose, onChanged }: { m: Member; m
         <section className="mt-5">
           <SectionTitle>{t("matrix")}</SectionTitle>
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-[13px]">
-            {MATRIX.map(([label, v]) => <React.Fragment key={label}><dt className="text-fg-muted">{label}</dt><dd className="text-right font-medium">{v[m.role]}</dd></React.Fragment>)}
+            {RIGHTS.map(([right, by]) => <React.Fragment key={right}><dt className="text-fg-muted">{t(`rights.${right}`)}</dt><dd className="text-right font-medium">{t(`access.${by[m.role]}`)}</dd></React.Fragment>)}
           </dl>
         </section>
       </div>
@@ -117,7 +121,7 @@ function MemberCard({ m, members, branches, onClose, onChanged }: { m: Member; m
         onConfirm={async () => { const r = await disableMember(m.id, reassign || undefined); if (r.ok) { toast(t("disabledOk", { count: r.data ?? 0 })); onChanged(); } else toast.error(r.error); }}>
         <Field label={t("reassignTo")}>
           <Select value={reassign} onChange={(e) => setReassign(e.target.value)}>
-            <option value="">Без ответственного</option>
+            <option value="">{t("reassignNone")}</option>
             {members.filter((x) => x.id !== m.id && !x.disabledAt && x.role !== "accountant").map((x) => <option key={x.id} value={x.userId}>{x.name}</option>)}
           </Select>
         </Field>

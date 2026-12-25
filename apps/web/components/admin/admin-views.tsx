@@ -6,12 +6,15 @@ import { LogIn, Play } from "lucide-react";
 import { Button, DataTable, Field, Input, PageHeader, Pill, Sheet, UsageBar, cn, toast, type ColumnDef, type Tone } from "@all/ui";
 import type { AdminCompany, DemoCall, DemoLead, ModerationItem } from "@/lib/data/types";
 import { supportLogin } from "@/lib/actions";
-import { formatDuration, formatMoney, formatPhone, relativeTime } from "@/lib/format";
+import { formatDuration, formatMoney, formatPhone } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 
 const STATUS_TONE: Record<AdminCompany["status"], Tone> = { active: "success", moderation: "info", onboarding: "warning", suspended: "danger", closed: "neutral" };
 
 export function CompaniesView({ rows }: { rows: AdminCompany[] }) {
   const t = useTranslations("admin");
+  const tc = useTranslations("common");
+  const { relativeTime } = useFormat();
   const router = useRouter();
   const [open, setOpen] = React.useState<AdminCompany>();
   const [ticket, setTicket] = React.useState("");
@@ -25,7 +28,7 @@ export function CompaniesView({ rows }: { rows: AdminCompany[] }) {
       cell: ({ row }) => { const m = row.original.revenueMinor ? Math.round(((row.original.revenueMinor - row.original.costMinor) / row.original.revenueMinor) * 100) : 0; return <span className={m < 20 ? "text-danger" : ""}>{m}%</span>; } },
     { id: "kb", header: t("cols.kb"), size: 80, meta: { align: "right" }, accessorFn: (r) => r.kbIndex, cell: ({ row }) => `${row.original.kbIndex}%` },
     { id: "activity", header: t("cols.activity"), size: 120, accessorFn: (r) => r.lastActivityAt, cell: ({ row }) => <span suppressHydrationWarning className="text-fg-muted">{relativeTime(row.original.lastActivityAt)}</span> },
-  ], [t]);
+  ], [t, relativeTime]);
   return (
     <>
       <PageHeader title={t("nav.companies")} meta={rows.length} />
@@ -34,10 +37,10 @@ export function CompaniesView({ rows }: { rows: AdminCompany[] }) {
         footer={<Button variant="primary" icon={<LogIn />} disabled={ticket.length < 3} onClick={async () => { const r = await supportLogin(open!.id, ticket); if (r.ok) { router.push("/app"); router.refresh(); } else toast.error(r.error); }}>{t("loginAs")}</Button>}>
         {open && (
           <div className="flex flex-col gap-4">
-            <UsageBar label="Минуты" used={open.minutesUsed} total={1500} unit="мин" />
-            <dl className="grid grid-cols-2 gap-2 text-[13px]"><dt className="text-fg-muted">Сфера</dt><dd>{open.sphere}</dd><dt className="text-fg-muted">Выручка</dt><dd>{formatMoney(open.revenueMinor, "KGS")}</dd><dt className="text-fg-muted">Себестоимость</dt><dd>{formatMoney(open.costMinor, "KGS")}</dd></dl>
+            <UsageBar label={t("cols.minutes")} used={open.minutesUsed} total={1500} unit={tc("minutes")} />
+            <dl className="grid grid-cols-2 gap-2 text-[13px]"><dt className="text-fg-muted">{t("sphere")}</dt><dd>{open.sphere}</dd><dt className="text-fg-muted">{t("revenue")}</dt><dd>{formatMoney(open.revenueMinor, "KGS")}</dd><dt className="text-fg-muted">{t("cost")}</dt><dd>{formatMoney(open.costMinor, "KGS")}</dd></dl>
             <Field label={t("ticket")}><Input value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="#2207" /></Field>
-            <p className="text-xs text-fg-muted">Вход пишется в аудит компании, в кабинете показывается полоса «Вы смотрите как поддержка».</p>
+            <p className="text-xs text-fg-muted">{t("supportNote")}</p>
           </div>
         )}
       </Sheet>
@@ -47,6 +50,7 @@ export function CompaniesView({ rows }: { rows: AdminCompany[] }) {
 
 export function DemoLineView({ calls }: { calls: DemoCall[] }) {
   const t = useTranslations("admin");
+  const { relativeTime } = useFormat();
   const spent = calls.filter((c) => Date.now() - new Date(c.createdAt).getTime() < 86400_000).reduce((s, c) => s + c.costMinor, 0);
   const roles = ["autoservice", "clinic", "salon", "dental", "polyclinic"];
   const byRole = roles.map((r) => ({ r, n: calls.filter((c) => c.roles.includes(r)).length }));
@@ -62,12 +66,12 @@ export function DemoLineView({ calls }: { calls: DemoCall[] }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full text-[13px]">
-          <thead className="sticky top-0"><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:bg-bg [&>th]:px-3 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>Когда</th><th>Номер</th><th>Роль</th><th className="text-right">Длит.</th><th className="text-right">Стоимость</th><th>SMS</th><th /></tr></thead>
+          <thead className="sticky top-0"><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:bg-bg [&>th]:px-3 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>{t("callCols.when")}</th><th>{t("callCols.phone")}</th><th>{t("callCols.role")}</th><th className="text-right">{t("callCols.duration")}</th><th className="text-right">{t("callCols.cost")}</th><th>SMS</th><th /></tr></thead>
           <tbody>{calls.map((c) => (
             <tr key={c.id} className="[&>td]:h-8 [&>td]:border-b [&>td]:border-line [&>td]:px-3 hover:bg-hover">
               <td suppressHydrationWarning className="text-fg-muted">{relativeTime(c.createdAt)}</td><td className="tabular-nums">{formatPhone(c.caller)}</td><td>{c.roles.join(", ")}</td>
               <td className="text-right tabular-nums">{formatDuration(c.durationS)}</td><td className="text-right tabular-nums">${(c.costMinor / 100).toFixed(2)}</td>
-              <td>{c.summarySent ? <Pill tone="success">отправлено</Pill> : <Pill>нет</Pill>}</td>
+              <td>{c.summarySent ? <Pill tone="success">{t("smsSent")}</Pill> : <Pill>{t("smsNo")}</Pill>}</td>
               <td className="text-right"><a href={`/demo/${c.token}`} className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs text-fg-muted hover:bg-hover"><Play className="size-3" />{t("listen")}</a></td>
             </tr>
           ))}</tbody>
@@ -80,16 +84,17 @@ export function DemoLineView({ calls }: { calls: DemoCall[] }) {
 const LEAD_TONE: Record<DemoLead["status"], Tone> = { new: "info", contacted: "neutral", meeting: "warning", won: "success", lost: "neutral" };
 export function DemoLeadsView({ rows }: { rows: DemoLead[] }) {
   const t = useTranslations("admin");
+  const tc = useTranslations("common");
   const cols = React.useMemo<ColumnDef<DemoLead, unknown>[]>(() => [
     { id: "phone", header: t("leadCols.phone"), size: 160, accessorFn: (r) => r.phone, cell: ({ row }) => <span className="tabular-nums">{formatPhone(row.original.phone)}</span> },
     { id: "calls", header: t("leadCols.calls"), size: 80, meta: { align: "right" }, accessorFn: (r) => r.calls },
     { id: "roles", header: t("leadCols.roles"), size: 180, accessorFn: (r) => r.roles.join(", ") },
-    { id: "consent", header: t("leadCols.consent"), size: 100, accessorFn: (r) => r.consent, cell: ({ row }) => (row.original.consent ? "Да" : <span className="text-fg-muted">Нет</span>) },
+    { id: "consent", header: t("leadCols.consent"), size: 100, accessorFn: (r) => r.consent, cell: ({ row }) => (row.original.consent ? tc("yes") : <span className="text-fg-muted">{tc("no")}</span>) },
     { id: "status", header: t("leadCols.status"), size: 120, accessorFn: (r) => r.status, cell: ({ row }) => <Pill tone={LEAD_TONE[row.original.status]}>{row.original.status}</Pill> },
     { id: "owner", header: t("leadCols.owner"), size: 120, accessorFn: (r) => r.owner ?? "" },
     { id: "utm", header: t("leadCols.utm"), size: 140, accessorFn: (r) => r.utm ?? "", cell: ({ row }) => <span className="font-mono text-xs text-fg-muted">{row.original.utm}</span> },
     { id: "go", header: "", size: 130, enableSorting: false, cell: ({ row }) => <a href={`/signup?phone=${encodeURIComponent(row.original.phone)}`} className="text-xs underline">{t("toSignup")}</a> },
-  ], [t]);
+  ], [t, tc]);
   return <><PageHeader title={t("nav.leads")} meta={rows.length} /><DataTable data={rows} columns={cols} getRowId={(r) => r.id} storageKey="admin:leads" /></>;
 }
 
@@ -106,11 +111,11 @@ export function ModerationView({ rows }: { rows: ModerationItem[] }) {
             return (
               <li key={m.id} className="rounded-[var(--radius-panel)] border border-line bg-bg">
                 <div className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
-                  <span className="text-[13px] font-medium">{m.company}</span><span className="text-xs text-fg-muted">анкета v{m.version}</span>
+                  <span className="text-[13px] font-medium">{m.company}</span><span className="text-xs text-fg-muted">{t("kbVersion", { version: m.version })}</span>
                   <Pill tone={m.status === "approved" ? "success" : m.status === "rejected" ? "danger" : "info"}>{m.status}</Pill>
-                  <span className={cn("ml-auto text-xs tabular-nums", left < 2 * 3600_000 ? "text-danger" : "text-fg-muted")}>{t("sla")}: {Math.max(0, Math.round(left / 3600_000))} ч</span>
+                  <span className={cn("ml-auto text-xs tabular-nums", left < 2 * 3600_000 ? "text-danger" : "text-fg-muted")}>{t("sla")}: {t("hoursLeft", { count: Math.max(0, Math.round(left / 3600_000)) })}</span>
                   <Button size="sm" onClick={() => setItems((l) => l.map((x) => (x.id === m.id ? { ...x, status: "rejected" } : x)))}>{t("reject")}</Button>
-                  <Button size="sm" variant="primary" onClick={() => { setItems((l) => l.map((x) => (x.id === m.id ? { ...x, status: "approved" } : x))); toast("Компания активирована"); }}>{t("approve")}</Button>
+                  <Button size="sm" variant="primary" onClick={() => { setItems((l) => l.map((x) => (x.id === m.id ? { ...x, status: "approved" } : x))); toast(t("activated")); }}>{t("approve")}</Button>
                 </div>
                 <div className="px-3 py-2">
                   <p className="mb-1.5 text-xs text-fg-muted">{t("findings")}</p>

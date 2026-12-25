@@ -7,6 +7,8 @@ import { ArrowLeft, Check, Download, Loader2, Percent, Plus, Trash2, Upload } fr
 import { Button, Checkbox, Field, Input, PageHeader, Popover, PopoverContent, PopoverTrigger, Select, Sheet, Tabs, buttonClass, cn, toast } from "@all/ui";
 import type { Faq, Service, StaffMember, Weekday } from "@all/types";
 import { bulkPrice, deleteRows, upsertFaq, upsertServices, upsertStaff } from "@/lib/actions";
+import { WEEKDAYS } from "@/lib/format";
+import { meansNo } from "@/lib/text-patterns";
 import { SheetGrid, type GridColumn, type GridRow } from "./sheet-grid";
 
 type Table = "services" | "staff" | "faq";
@@ -25,6 +27,7 @@ export function TableEditor({ table, services, staff, faq, branches, canEdit, pr
   const t = useTranslations("kbTables");
   const te = useTranslations("enums");
   const tc = useTranslations("common");
+  const hoursSummary = useHoursSummary();
   const router = useRouter();
 
   const initialRows = React.useMemo<AnyRow[]>(() => {
@@ -47,30 +50,30 @@ export function TableEditor({ table, services, staff, faq, branches, canEdit, pr
   const makeRow = (): AnyRow => ({ _id: tmp(), _new: true, ...(table === "services" ? { priceType: "exact", currency: "KGS", synonyms: [], staff: [], active: true } : table === "staff" ? { specialties: [], services: [], languages: ["ru"], bookable: true, hours: {} } : { synonyms: [], source: "manual", active: true }) } as AnyRow);
 
   const columns: GridColumn<AnyRow>[] = table === "services" ? [
-    { key: "name", label: t("cols.name"), width: 230, kind: "text", validate: (r) => (!r.name || r.name.length < 2 ? "Укажите название" : undefined) },
-    { key: "synonyms", label: t("cols.synonyms"), width: 220, kind: "chips", placeholder: "через запятую" },
+    { key: "name", label: t("cols.name"), width: 230, kind: "text", validate: (r) => (!r.name || r.name.length < 2 ? t("errors.name") : undefined) },
+    { key: "synonyms", label: t("cols.synonyms"), width: 220, kind: "chips", placeholder: t("commaPh") },
     { key: "priceType", label: t("cols.priceType"), width: 130, kind: "select", options: (["exact", "range", "after_inspection"] as const).map((v) => ({ value: v, label: te(`priceType.${v}`) })) },
     { key: "priceMin", label: t("cols.priceMin"), width: 100, kind: "money", disabled: (r) => r.priceType === "after_inspection",
-      validate: (r) => (r.priceType !== "after_inspection" && (r.priceMin == null || typeof r.priceMin !== "number") ? "Укажите цену числом" : undefined) },
+      validate: (r) => (r.priceType !== "after_inspection" && (r.priceMin == null || typeof r.priceMin !== "number") ? t("errors.price") : undefined) },
     { key: "priceMax", label: t("cols.priceMax"), width: 100, kind: "money", disabled: (r) => r.priceType !== "range",
-      validate: (r) => (r.priceType === "range" && typeof r.priceMax === "number" && typeof r.priceMin === "number" && r.priceMax < r.priceMin ? "«До» меньше «от»" : undefined) },
+      validate: (r) => (r.priceType === "range" && typeof r.priceMax === "number" && typeof r.priceMin === "number" && r.priceMax < r.priceMin ? t("errors.range") : undefined) },
     { key: "currency", label: t("cols.currency"), width: 70, kind: "select", options: ["KGS", "KZT", "RUB", "USD"].map((v) => ({ value: v, label: v })) },
-    { key: "durationMin", label: t("cols.duration"), width: 70, kind: "int", validate: (r) => (r.durationMin != null && typeof r.durationMin !== "number" ? "Число минут" : undefined) },
+    { key: "durationMin", label: t("cols.duration"), width: 70, kind: "int", validate: (r) => (r.durationMin != null && typeof r.durationMin !== "number" ? t("errors.minutes") : undefined) },
     { key: "staff", label: t("cols.staff"), width: 150, kind: "chips" },
     { key: "active", label: t("cols.active"), width: 80, kind: "bool" },
   ] : table === "staff" ? [
-    { key: "name", label: t("cols.name"), width: 160, kind: "text", validate: (r) => (!r.name ? "Укажите имя" : undefined) },
+    { key: "name", label: t("cols.name"), width: 160, kind: "text", validate: (r) => (!r.name ? t("errors.person") : undefined) },
     { key: "specialties", label: t("cols.specialties"), width: 180, kind: "chips" },
     { key: "services", label: t("cols.services"), width: 220, kind: "chips" },
     { key: "branchId", label: t("cols.branch"), width: 120, kind: "select", options: branches.map((b) => ({ value: b.id, label: b.name })) },
     { key: "hours", label: t("cols.hours"), width: 170, kind: "text", onActivate: (_r, i) => setHoursFor(i), render: (r) => <span className="text-fg-secondary">{hoursSummary(r.hours)}</span> },
     { key: "languages", label: t("cols.languages"), width: 90, kind: "chips" },
-    { key: "transferPhone", label: t("cols.transferPhone"), width: 150, kind: "text", validate: (r) => (r.transferPhone && !/^\+?[\d\s()-]{9,}$/.test(r.transferPhone) ? "Телефон в формате +996…" : undefined) },
+    { key: "transferPhone", label: t("cols.transferPhone"), width: 150, kind: "text", validate: (r) => (r.transferPhone && !/^\+?[\d\s()-]{9,}$/.test(r.transferPhone) ? t("errors.phone") : undefined) },
     { key: "bookable", label: t("cols.bookable"), width: 110, kind: "bool" },
   ] : [
-    { key: "question", label: t("cols.question"), width: 260, kind: "text", validate: (r) => (!r.question || r.question.length < 3 ? "Вопрос слишком короткий" : undefined) },
+    { key: "question", label: t("cols.question"), width: 260, kind: "text", validate: (r) => (!r.question || r.question.length < 3 ? t("errors.question") : undefined) },
     { key: "synonyms", label: t("cols.qSynonyms"), width: 180, kind: "chips" },
-    { key: "shortAnswer", label: t("cols.shortAnswer"), width: 300, kind: "text", validate: (r) => (!r.shortAnswer ? "Нужен короткий ответ для звонка" : r.shortAnswer.length > 400 ? "Слишком длинно для звонка" : undefined) },
+    { key: "shortAnswer", label: t("cols.shortAnswer"), width: 300, kind: "text", validate: (r) => (!r.shortAnswer ? t("errors.shortAnswer") : r.shortAnswer.length > 400 ? t("errors.tooLong") : undefined) },
     { key: "longAnswer", label: t("cols.longAnswer"), width: 280, kind: "text" },
     { key: "source", label: t("cols.source"), width: 90, kind: "text", disabled: () => true },
     { key: "active", label: t("cols.active"), width: 80, kind: "bool" },
@@ -165,7 +168,7 @@ export function TableEditor({ table, services, staff, faq, branches, canEdit, pr
       <div className={cn("flex min-h-9 shrink-0 flex-wrap items-center gap-1.5 px-4 pb-2", selected.size === 0 && "max-md:hidden")}>
         {table === "services" && selected.size > 0 && <BulkPrice onApply={async (pct) => { const ids = rows.filter((r) => selected.has(r._id) && r.id).map((r) => r.id!); const r = await bulkPrice(ids, pct); if (r.ok) { toast(`${pct > 0 ? "+" : ""}${pct}%`); router.refresh(); } else toast.error(r.error); }} label={t("bulkPrice")} ph={t("bulkPricePh")} />}
         {selected.size > 0 && <Button size="sm" variant="danger" icon={<Trash2 />} disabled={!canEdit} onClick={removeSelected}>{t("deleteRows")} ({selected.size})</Button>}
-        <span className="text-xs text-fg-muted max-md:hidden">{t("pasteHint")}{table === "services" ? ` · ${t("afterInspectionNote")}` : ""}{invalidCount ? ` · ${invalidCount} с ошибками` : ""}</span>
+        <span className="text-xs text-fg-muted max-md:hidden">{t("pasteHint")}{table === "services" ? ` · ${t("afterInspectionNote")}` : ""}{invalidCount ? ` · ${t("withErrors", { count: invalidCount })}` : ""}</span>
       </div>
       <SheetGrid rows={rows} setRows={setRows} columns={columns} makeRow={makeRow} selected={selected} onSelected={setSelected} disabled={!canEdit}
         duplicateKey={(r) => (table === "faq" ? r.question ?? "" : r.name ?? "")} />
@@ -183,35 +186,39 @@ function isBlank(r: AnyRow, table: Table) {
   return table === "faq" ? !r.question && !r.shortAnswer : !r.name;
 }
 
-const DAY_ORDER: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-const DAY_RU: Record<Weekday, string> = { mon: "Пн", tue: "Вт", wed: "Ср", thu: "Чт", fri: "Пт", sat: "Сб", sun: "Вс" };
-function hoursSummary(h?: Partial<Record<Weekday, [string, string][]>>) {
-  if (!h) return "—";
-  const days = DAY_ORDER.filter((d) => h[d]?.length);
-  if (!days.length) return "—";
-  const first = h[days[0]!]![0]!;
-  const same = days.every((d) => h[d]![0]![0] === first[0] && h[d]![0]![1] === first[1]);
-  return same ? `${days.map((d) => DAY_RU[d]).join(", ")} ${first[0]}–${first[1]}` : days.map((d) => `${DAY_RU[d]} ${h[d]![0]![0]}–${h[d]![0]![1]}`).join("; ");
+/** График сотрудника одной строкой: «Пн, Вт, Ср 09:00–18:00» */
+function useHoursSummary() {
+  const te = useTranslations("enums.weekday");
+  return (h?: Partial<Record<Weekday, [string, string][]>>) => {
+    if (!h) return "—";
+    const days = WEEKDAYS.filter((d) => h[d]?.length);
+    if (!days.length) return "—";
+    const first = h[days[0]!]![0]!;
+    const same = days.every((d) => h[d]![0]![0] === first[0] && h[d]![0]![1] === first[1]);
+    return same ? `${days.map((d) => te(d)).join(", ")} ${first[0]}–${first[1]}` : days.map((d) => `${te(d)} ${h[d]![0]![0]}–${h[d]![0]![1]}`).join("; ");
+  };
 }
 
 function HoursSheet({ value, name, onSave, onClose }: { value: Partial<Record<Weekday, [string, string][]>>; name: string; onSave: (h: Partial<Record<Weekday, [string, string][]>>) => void; onClose: () => void }) {
   const t = useTranslations("kbTables");
   const tc = useTranslations("common");
+  const te = useTranslations("enums.weekday");
+  const tk = useTranslations("knowledge");
   const [h, setH] = React.useState(value);
   return (
     <Sheet open onOpenChange={(v) => !v && onClose()} title={`${t("hoursEditor")}: ${name}`} width={440}
       footer={<><Button onClick={onClose}>{tc("cancel")}</Button><Button variant="primary" onClick={() => onSave(h)}>{tc("apply")}</Button></>}>
       <div className="flex flex-col">
-        {DAY_ORDER.map((d) => {
+        {WEEKDAYS.map((d) => {
           const r = h[d]?.[0];
           return (
             <div key={d} className="flex h-10 items-center gap-3 border-b border-line">
-              <label className="flex w-16 items-center gap-2 text-[13px]"><Checkbox checked={!!r} onChange={(e) => setH({ ...h, [d]: e.target.checked ? [["09:00", "18:00"]] : [] })} />{DAY_RU[d]}</label>
+              <label className="flex w-16 items-center gap-2 text-[13px]"><Checkbox checked={!!r} onChange={(e) => setH({ ...h, [d]: e.target.checked ? [["09:00", "18:00"]] : [] })} />{te(d)}</label>
               {r ? <>
                 <input type="time" value={r[0]} onChange={(e) => setH({ ...h, [d]: [[e.target.value, r[1]]] })} className="h-[30px] rounded-[var(--radius-ui)] border border-line-strong bg-bg px-2 font-mono text-[13px] focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
                 <span className="text-fg-faint">—</span>
                 <input type="time" value={r[1]} onChange={(e) => setH({ ...h, [d]: [[r[0], e.target.value]] })} className="h-[30px] rounded-[var(--radius-ui)] border border-line-strong bg-bg px-2 font-mono text-[13px] focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
-              </> : <span className="text-[13px] text-fg-muted">выходной</span>}
+              </> : <span className="text-[13px] text-fg-muted">{tk("hoursClosed")}</span>}
             </div>
           );
         })}
@@ -270,7 +277,7 @@ function ImportSheet({ open, onOpenChange, columns, onImport }: { open: boolean;
         const col = columns.find((c) => c.key === key);
         if (!col) return;
         const s = cell.trim();
-        o[key!] = col.kind === "money" || col.kind === "int" ? (s ? Number(s.replace(/\s/g, "").replace(",", ".")) : undefined) : col.kind === "chips" ? s.split(/[;,]/).map((x) => x.trim()).filter(Boolean) : col.kind === "bool" ? !/^(нет|no|0|false)$/i.test(s) : col.kind === "select" ? (col.options?.find((x) => x.label.toLowerCase() === s.toLowerCase())?.value ?? s) : s;
+        o[key!] = col.kind === "money" || col.kind === "int" ? (s ? Number(s.replace(/\s/g, "").replace(",", ".")) : undefined) : col.kind === "chips" ? s.split(/[;,]/).map((x) => x.trim()).filter(Boolean) : col.kind === "bool" ? !meansNo(s) : col.kind === "select" ? (col.options?.find((x) => x.label.toLowerCase() === s.toLowerCase())?.value ?? s) : s;
       });
       return o as Partial<AnyRow>;
     });

@@ -10,7 +10,8 @@ import type { PhoneNumber } from "@/lib/data/types";
 import { updateLead, markCallback } from "@/lib/actions";
 import { useNow } from "@/lib/use-now";
 import { useRealtime } from "@/lib/use-realtime";
-import { fmtInt, formatDay, formatPhone, formatSpan, leadEventStatus, relativeTime } from "@/lib/format";
+import { fmtInt, formatPhone, formatTime, leadEventStatus } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 import { LeadStatusPill, STATUSES } from "../leads/lead-status";
 
 type Data = OverviewData;
@@ -33,6 +34,7 @@ export function Overview({ data, members, numbers, me, mvp = false, canEdit = tr
   const tm = useTranslations("mvp");
   const te = useTranslations("enums");
   const tl = useTranslations("leads");
+  const { formatDay, relativeTime } = useFormat();
   const router = useRouter();
   const [done, setDone] = React.useState<Set<string>>(new Set());
   const now = useNow();
@@ -166,6 +168,7 @@ function Launch({ steps, ruled, done }: { steps: boolean; ruled: boolean; done: 
 
 /** «Четверг, 24 декабря, 14:20»: часы считает браузер, чтобы время на сервере и у человека не расходилось */
 function Now() {
+  const { formatWeekday } = useFormat();
   const [now, setNow] = React.useState<Date>();
   React.useEffect(() => {
     const tick = () => setNow(new Date());
@@ -174,8 +177,7 @@ function Now() {
     return () => clearInterval(id);
   }, []);
   if (!now) return null;
-  const text = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Bishkek", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(now).replace(" в ", ", ");
-  return <>{text.charAt(0).toUpperCase() + text.slice(1)}</>;
+  return <>{formatWeekday(now)}, {formatTime(now.toISOString())}</>;
 }
 
 function StatusRow({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
@@ -189,6 +191,7 @@ function StatusRow({ label, children }: { label: React.ReactNode; children: Reac
 /** Строка ленты: что случилось, у кого, сколько ждёт и одно действие, которое закрывает вопрос без перехода */
 function AttentionRow({ a, now, waiting, main, members, me, canEdit, onDone }: { a: Attention; now: number; waiting: boolean; main: boolean; members: { userId: string; name: string }[]; me: string; canEdit: boolean; onDone: () => void }) {
   const t = useTranslations("overview");
+  const { formatSpan } = useFormat();
   const [called, setCalled] = React.useState(false);
   // Одно чёрное действие на панель — у самого срочного. Остальные текстовые: иначе в колонке десяток одинаковых пилюль
   const act = (extra = "") => buttonClass({

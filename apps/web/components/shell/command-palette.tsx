@@ -7,7 +7,8 @@ import { Dialog } from "radix-ui";
 import { ArrowRight, Phone, User, Inbox, Plus, Power, Upload, PhoneCall } from "lucide-react";
 import type { AiMode } from "@all/types";
 import { setAiMode, publishQuestionnaire } from "@/lib/actions";
-import { formatPhone, relativeTime } from "@/lib/format";
+import { formatPhone } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 import { toast } from "@all/ui";
 
 interface SearchResult {
@@ -26,6 +27,7 @@ export function CommandPalette({ open, onOpenChange, canToggleAi, canPublish, hi
   open: boolean; onOpenChange: (v: boolean) => void; canToggleAi: boolean; canPublish: boolean; hidden: string[];
 }) {
   const t = useTranslations();
+  const { relativeTime } = useFormat();
   const router = useRouter();
   const [q, setQ] = React.useState("");
   const [res, setRes] = React.useState<SearchResult>({ calls: [], contacts: [], leads: [] });

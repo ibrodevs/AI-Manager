@@ -12,7 +12,9 @@ import { fetchContact } from "@/lib/read";
 import { createContact, eraseContact, mergeContacts, updateContact } from "@/lib/actions";
 import { densityLabels, matchSearch, useListState } from "@/lib/use-list-state";
 import { useHotkey } from "@/lib/use-hotkeys";
-import { formatDateTime, formatDay, formatPhone, relativeTime } from "@/lib/format";
+import { formatPhone } from "@/lib/format";
+import { isComplaintTag } from "@/lib/text-patterns";
+import { useFormat } from "@/lib/use-format";
 import { CardNav } from "../calls/call-card";
 import { OutcomePill } from "../calls/calls-view";
 import { CreateLeadSheet } from "../leads/create-lead-sheet";
@@ -31,12 +33,13 @@ function useChannelName() {
 }
 
 /** VIP — чёрным, как и всё «наше», жалоба — маджентой, остальные метки серые */
-const tagTone = (tag: string): Tone => /^vip$/i.test(tag) ? "accent" : /^(complaint|жалоба)$/i.test(tag) ? "danger" : "neutral";
+const tagTone = (tag: string): Tone => /^vip$/i.test(tag) ? "accent" : isComplaintTag(tag) ? "danger" : "neutral";
 
 export function ContactsView({ contacts: initial, canEdit, canErase, canMerge = true, canBook, open }: { contacts: Contact[]; canEdit: boolean; canErase: boolean; canMerge?: boolean; canBook: boolean; open?: string }) {
   const t = useTranslations("contacts");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
+  const { formatDateTime, relativeTime } = useFormat();
   const channelName = useChannelName();
   const [contacts, setContacts] = React.useState(initial);
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -82,7 +85,7 @@ export function ContactsView({ contacts: initial, canEdit, canErase, canMerge = 
     { id: "channels", header: t("colChannels"), size: 190, enableSorting: false, meta: { hideBelow: 820 }, cell: ({ row }) => <span className="text-fg-secondary">{sentence(row.original.channels.map(channelName))}</span> },
     { id: "last", header: t("colLast"), size: 150, accessorFn: (c) => c.lastSeenAt, meta: { hideBelow: 520 }, cell: ({ row }) => <Tooltip content={formatDateTime(row.original.lastSeenAt)}><span suppressHydrationWarning className="text-fg-secondary">{relativeTime(row.original.lastSeenAt)}</span></Tooltip> },
     { id: "count", header: t("colCount"), size: 110, meta: { align: "right", hideBelow: 600 }, accessorFn: (c) => c.interactionsCount },
-  ], [t, channelName, tagLabel, hasOrg, ls.openId]);
+  ], [t, formatDateTime, relativeTime, channelName, tagLabel, hasOrg, ls.openId]);
   const openIdx = filtered.findIndex((c) => c.id === ls.openId);
 
   return (
@@ -117,6 +120,7 @@ function ContactCard({ id, all, canEdit, canErase, canMerge, canBook, tagLabel, 
   const tc = useTranslations("common");
   const tl = useTranslations("leads");
   const te = useTranslations("enums");
+  const { formatDateTime, formatDay } = useFormat();
   const channelName = useChannelName();
   const [d, setD] = React.useState<Detail | null | undefined>(undefined);
   const [error, setError] = React.useState(false);

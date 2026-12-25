@@ -8,7 +8,8 @@ import {
 import type { Call, CallOutcome } from "@all/types";
 import { useRealtime } from "@/lib/use-realtime";
 import { densityLabels, matchSearch, useListState } from "@/lib/use-list-state";
-import { dayKeyInTz, formatDateTime, formatDuration, formatListTime, formatPhone, hourInTz } from "@/lib/format";
+import { dayKeyInTz, formatDuration, formatPhone, hourInTz } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 import { CallCard } from "./call-card";
 
 const OUTCOME_TONE: Record<CallOutcome, Tone> = {
@@ -36,6 +37,7 @@ export function CallsView({ calls: initialCalls, branches, numbers, initial, tz 
   const t = useTranslations("calls");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
+  const { formatDateTime, formatListTime } = useFormat();
   const [calls, setCalls] = React.useState(initialCalls);
   const [fresh, setFresh] = React.useState<Set<string>>(new Set());
   // Оболочка перечитывает данные, пока идёт разговор: так «На линии» сменяется итогом
@@ -148,7 +150,7 @@ export function CallsView({ calls: initialCalls, branches, numbers, initial, tz 
       ),
     },
     { id: "branch", header: t("colBranch"), size: 120, accessorFn: (c) => c.branchId, meta: { hideBelow: 900 }, cell: ({ row }) => <span className="text-fg-secondary">{branchName(row.original.branchId) ?? "—"}</span> },
-  ], [t, te, tz, branchName, ls.openId]);
+  ], [t, te, formatDateTime, formatListTime, tz, branchName, ls.openId]);
 
   const openIdx = filtered.findIndex((c) => c.id === ls.openId);
 

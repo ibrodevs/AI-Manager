@@ -30,7 +30,7 @@ export function AiPreview({ onGoToField }: { onGoToField: (field: string) => voi
 
 function TestChat() {
   const t = useTranslations("knowledge");
-  const [msgs, setMsgs] = React.useState<Msg[]>([{ role: "ai", text: "Здравствуйте! Я отвечу так, как ответит ассистент по текущему черновику анкеты." }]);
+  const [msgs, setMsgs] = React.useState<Msg[]>([{ role: "ai", text: t("testHello") }]);
   const [state, setState] = React.useState<DialogState | undefined>();
   const [text, setText] = React.useState("");
   const [pending, start] = React.useTransition();
@@ -49,7 +49,7 @@ function TestChat() {
       setMsgs((m) => [...m, { role: "ai", text: r.data!.text, meta: r.data }]);
     });
   };
-  const samples = ["Сколько стоит замена масла?", "До скольки работаете в субботу?", "Вы робот?", "Хочу записаться на диагностику"];
+  const samples = (["price", "hours", "robot", "booking"] as const).map((k) => t(`testSamples.${k}`));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -63,8 +63,8 @@ function TestChat() {
                 <span className="flex max-w-[88%] flex-wrap justify-end gap-1 text-[11px] leading-4 text-fg-muted">
                   {m.meta.toolCalls.map((tc, j) => <span key={j} className={cn("rounded-full border border-line px-1.5 font-mono", tc.status === "rejected" && "border-danger text-danger")}>{tc.name}</span>)}
                   {m.meta.sources[0] && <span>· {m.meta.sources[0].source}</span>}
-                  {m.meta.guard.length > 0 && <span className="flex items-center gap-0.5 text-warning"><ShieldCheck className="size-3" />охрана: {m.meta.guard.join(", ")}</span>}
-                  {m.meta.handoff && <span className="text-warning">→ передача человеку</span>}
+                  {m.meta.guard.length > 0 && <span className="flex items-center gap-0.5 text-warning"><ShieldCheck className="size-3" />{t("guard", { list: m.meta.guard.join(", ") })}</span>}
+                  {m.meta.handoff && <span className="text-warning">{t("toHuman")}</span>}
                 </span>
               )}
             </li>
@@ -79,9 +79,9 @@ function TestChat() {
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex shrink-0 items-center gap-1.5 border-t border-line px-3 py-2.5">
-        <button type="button" onClick={() => { setMsgs(msgs.slice(0, 1)); setState(undefined); }} aria-label="Сначала" title="Сначала" className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg"><RotateCcw className="size-4" /></button>
+        <button type="button" onClick={() => { setMsgs(msgs.slice(0, 1)); setState(undefined); }} aria-label={t("testRestart")} title={t("testRestart")} className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-hover hover:text-fg"><RotateCcw className="size-4" /></button>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t("testPh")} className="h-[34px] min-w-0 flex-1 rounded-[var(--radius-ui)] border border-[var(--border-input)] bg-bg px-3 text-[13px] placeholder:text-fg-muted focus:border-[var(--input-focus)] focus:shadow-[var(--input-ring)] focus:outline-none" />
-        <Button type="submit" size="icon" variant="primary" aria-label="Отправить" disabled={!text.trim()} className={cn(!text.trim() && "bg-active text-fg-muted opacity-100!")}><ArrowUp strokeWidth={2.25} /></Button>
+        <Button type="submit" size="icon" variant="primary" aria-label={t("testSend")} disabled={!text.trim()} className={cn(!text.trim() && "bg-active text-fg-muted opacity-100!")}><ArrowUp strokeWidth={2.25} /></Button>
       </form>
     </div>
   );

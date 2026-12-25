@@ -6,7 +6,8 @@ import { Check, Download } from "lucide-react";
 import { Button, Field, Input, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Panel, Pill, Quiet, UsageBar, buttonClass, cn, toast, type Tone } from "@all/ui";
 import type { Invoice, Plan, Usage } from "@all/types";
 import { buyMinutes, setOverage } from "@/lib/actions";
-import { currencyUnit, formatDate, formatMoney } from "@/lib/format";
+import { currencyUnit, formatMoney } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 import { SaveBar } from "../shell/save-bar";
 
 /** Цвет только у счёта, который ждёт денег: ради него в таблицу и заходят. Оплаченный — норма, он тихий. */
@@ -17,6 +18,7 @@ export function BillingView({ usage, plan, plans, invoices, canManage }: { usage
   const te = useTranslations("enums");
   const ta = useTranslations("assistant");
   const tc = useTranslations("common");
+  const { formatDate } = useFormat();
   const router = useRouter();
   const [saved, setSaved] = React.useState({ policy: usage.overagePolicy, cap: String((usage.overageCapMinor ?? 0) / 100) });
   const [policy, setPolicy] = React.useState(saved.policy);

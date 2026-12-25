@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { BRAND } from "@/lib/brand";
 import { display, serif } from "./fonts";
 import { MobileMenu } from "./mobile-menu";
 
@@ -10,7 +11,7 @@ export const btnOutline = `${btn} border border-line bg-bg text-fg hover:bg-hove
 export function Logo({ inverted }: { inverted?: boolean }) {
   return (
     <Link href="/" className={`flex items-center gap-2 whitespace-nowrap text-[16px] font-semibold ${inverted ? "text-white" : "text-fg"}`}>
-      <span aria-hidden className={`flex size-6 items-center justify-center rounded-[7px] text-[12px] ${inverted ? "bg-white text-[#1c1d1f]" : "bg-accent text-accent-fg"}`}>A</span>ALL-менеджер
+      <span aria-hidden className={`flex size-6 items-center justify-center rounded-[7px] text-[12px] ${inverted ? "bg-white text-[#1c1d1f]" : "bg-accent text-accent-fg"}`}>A</span>{BRAND}
     </Link>
   );
 }

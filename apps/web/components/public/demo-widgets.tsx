@@ -14,6 +14,7 @@ import { RecordingPlayer, Transcript, useCallPlayback } from "../calls/call-play
 /** «Позвонить из браузера» на лендинге: клиент сначала выбирает демо-роль. */
 export function BrowserCallButton({ label, className }: { label: string; className?: string }) {
   const t = useTranslations("landing");
+  const tc = useTranslations("common");
   const [open, setOpen] = React.useState(false);
   // Публичное демо без входа: локальный движок по демо-анкете, состояние диалога — в браузере, в базу ничего не пишется
   const state = React.useRef<DialogState | undefined>(undefined);
@@ -37,7 +38,7 @@ export function BrowserCallButton({ label, className }: { label: string; classNa
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[#1c2840]/30" />
         <Dialog.Content className="landing fixed inset-y-4 right-4 z-50 flex w-[420px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-[14px] border border-line shadow-[var(--shadow-raised)] [&_button]:rounded-[10px] [&_input]:rounded-[10px]">
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
-          <Dialog.Close className="absolute right-3 top-2.5 z-10 inline-flex size-7 items-center justify-center text-fg-muted hover:bg-hover hover:text-fg" aria-label="Закрыть"><X className="size-4" /></Dialog.Close>
+          <Dialog.Close className="absolute right-3 top-2.5 z-10 inline-flex size-7 items-center justify-center text-fg-muted hover:bg-hover hover:text-fg" aria-label={tc("close")}><X className="size-4" /></Dialog.Close>
           <p className="px-3 pb-2 pr-12 pt-3.5 text-xs text-fg-muted">{t("browserDemoDisclosure")}</p>
           <TestCall look="public" title={t("demoRoleTitle")} send={send} greeting={t("demoRoleGreeting")} activeHint={t("browserDemoActiveHint")} />
         </Dialog.Content>
@@ -64,9 +65,10 @@ const RECORDING_TONE = {
 
 /** Static simulations have no CRM side effects. BrowserCallButton is a separate experience. */
 export function DemoRecording({ tone = "dark", ...props }: { tone?: keyof typeof RECORDING_TONE } & ({ recording: DemoRecordingData } | { title: string; role: string; turns: CallTurn[] })) {
+  const te = useTranslations("enums.speaker");
   const recording = "recording" in props ? props.recording : {
     title: props.title, industry: props.role, company: "", audio: undefined,
-    participants: { ai: { name: "AI" }, caller: { name: "Клиент" } }, lines: props.turns,
+    participants: { ai: { name: "AI" }, caller: { name: te("caller") } }, lines: props.turns,
   };
   const { title, industry, company, participants, lines, audio } = recording;
   const t = useTranslations("landing");

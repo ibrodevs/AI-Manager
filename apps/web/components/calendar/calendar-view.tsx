@@ -10,7 +10,8 @@ import { DAY_HOURS, SLOT_MIN, calendarClock, nextFree } from "@/lib/calendar-clo
 import { useNow } from "@/lib/use-now";
 import { useRealtime } from "@/lib/use-realtime";
 import { useBoardLabels } from "@/lib/use-board-labels";
-import { formatPhone, formatTime as baseFormatTime } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
+import { WEEKDAYS, formatPhone, formatTime as baseFormatTime } from "@/lib/format";
 
 type Data = {
   resources: Resource[];
@@ -34,7 +35,6 @@ const [DAY_START, DAY_END] = DAY_HOURS;
 const ROW_PX = 18; // высота 15-минутного слота: час — 72 px
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const DAYS_RU = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
 /** Цвет услуги по её месту в списке услуг: не меняется, когда записей становится больше или меньше */
 const CAL_COLORS = 6;
@@ -42,16 +42,22 @@ const colorFor = (services: Data["services"], id?: string) => { const i = servic
 const STATUS_LOOK: Record<Appointment["status"], { tone: Tone; look?: "solid" | "outline" }> = {
   held: { tone: "warning" }, booked: { tone: "info" }, cancelled: { tone: "neutral", look: "outline" }, done: { tone: "success", look: "solid" }, no_show: { tone: "danger" }, blocked: { tone: "neutral" },
 };
-const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 /** «Сегодня, 15:30–16:15», «Суббота, 26 декабря, 11:00» */
 function useWhen() {
   const t = useTranslations("calendar");
   const { dayStart, formatTime, timezone } = useCalendarClock();
+  const { formatWeekday } = useFormat();
   return React.useCallback((a: Pick<Appointment, "startsAt" | "endsAt">, range = false) => {
     const at = Date.parse(a.startsAt);
-    const day = dayStart(at) === dayStart(Date.now()) ? t("today") : cap(new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, weekday: "long", day: "numeric", month: "long" }).format(new Date(at)));
+    const day = dayStart(at) === dayStart(Date.now()) ? t("today") : formatWeekday(at, timezone);
     return `${day}, ${formatTime(a.startsAt)}${range ? `–${formatTime(a.endsAt)}` : ""}`;
-  }, [t, dayStart, formatTime, timezone]);
+  }, [t, dayStart, formatTime, formatWeekday, timezone]);
+}
+/** «Пн», «Вт»… для начала суток по часам компании */
+function useDow() {
+  const te = useTranslations("enums.weekday");
+  const { localDate } = useCalendarClock();
+  return (day: number) => te(WEEKDAYS[(localDate(day).getUTCDay() + 6) % 7]!);
 }
 
 export function CalendarView({ data, timezone = "Asia/Bishkek", canManageResources = false, canEdit = false, prefill }: { data: Data; timezone?: string; canManageResources?: boolean; canEdit?: boolean; prefill?: BookingPrefill }) {
@@ -62,6 +68,7 @@ interface Draft { resourceId: string; startsAt: number; prefill?: BookingPrefill
 
 function CalendarContent({ data: initial, canManageResources, canEdit, prefill }: { data: Data; canManageResources: boolean; canEdit: boolean; prefill?: BookingPrefill }) {
   const { dayStart, localDate, fromLocal, timezone } = useCalendarClock();
+  const { formatDayRange, formatMonth, formatWeekday } = useFormat();
   const t = useTranslations("calendar");
   const router = useRouter();
   const [data, setData] = React.useState(() => ({ ...initial, appointments: initial.appointments.filter((a) => a.status !== "cancelled") }));
@@ -109,11 +116,9 @@ function CalendarContent({ data: initial, canManageResources, canEdit, prefill }
   // Время, которое собрал AI или коллега, а клиенту ещё не подтвердили
   const asks = canEdit ? data.appointments.filter((a) => a.status === "held" && Date.parse(a.startsAt) > now && a.id !== selected?.id).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [];
   const panel = !!(selected || draft || resourceOpen);
-  const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, ...o }).format(new Date(ms));
-  const date = view === "week"
-    ? new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, day: "numeric", month: "long" }).formatRange(new Date(days[0]!), new Date(days[6]!))
-    : view === "month" ? cap(fmt(day, { month: "long", year: localDate(day).getUTCFullYear() !== localDate(now).getUTCFullYear() ? "numeric" : undefined }))
-    : cap(fmt(day, { weekday: "long", day: "numeric", month: "long" }));
+  const date = view === "week" ? formatDayRange(days[0]!, days[6]!, timezone)
+    : view === "month" ? formatMonth(day, localDate(day).getUTCFullYear() !== localDate(now).getUTCFullYear(), timezone)
+    : formatWeekday(day, timezone);
   const shown = data.appointments.filter((a) => days.includes(dayStart(Date.parse(a.startsAt))) && !hidden.has(a.resourceId));
   // Услуг бывает больше, чем цветов: в подписи цвет объясняем всеми услугами дня, которые его носят
   const legend = [...data.services.filter((x) => shown.some((a) => a.serviceId === x.id && a.status !== "blocked"))
@@ -163,9 +168,9 @@ function CalendarContent({ data: initial, canManageResources, canEdit, prefill }
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2">
             {mode === "appointments" && <>
-              <Button size="icon-sm" variant="ghost" aria-label="Назад" onClick={() => step(-1)}><ChevronLeft /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label={t("prev")} onClick={() => step(-1)}><ChevronLeft /></Button>
               <Button size="sm" className="border-line" onClick={() => setDay(dayStart(Date.now()))}>{t("today")}</Button>
-              <Button size="icon-sm" variant="ghost" aria-label="Вперёд" onClick={() => step(1)}><ChevronRight /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label={t("next")} onClick={() => step(1)}><ChevronRight /></Button>
               <span className="text-[13px] font-semibold md:hidden">{date}</span>
               {asks.length > 0 && !panel && <Button size="sm" className="lg:hidden" onClick={() => setAsksOpen(true)}>{t("asks")}<span className="font-bold tabular-nums text-warning">{asks.length}</span></Button>}
               {canManageResources && <Button size="icon-sm" variant="ghost" className="lg:hidden max-md:ml-auto" aria-label={t("addResource")} title={t("addResource")} onClick={newResource}><UserPlus /></Button>}
@@ -262,6 +267,7 @@ function Grid({ columns, services, appointments, now, multiDay, onSelect, onSlot
   onSelect: (a: Appointment) => void; onSlot: (resourceId: string, startsAt: number) => void; onMove: (a: Appointment, resourceId: string, startsAt: number) => void;
 }) {
   const { dayStart, localDate, formatTime } = useCalendarClock();
+  const dow = useDow();
   const t = useTranslations("calendar");
   const slots = (DAY_END - DAY_START) * (60 / STEP);
   const [drag, setDrag] = React.useState<{ id: string; resourceId: string; day: number; slot: number } | null>(null);
@@ -289,7 +295,7 @@ function Grid({ columns, services, appointments, now, multiDay, onSelect, onSlot
         {columns.map((c) => (
           <div key={`${c.day}_${c.resource.id}`} className="sticky top-0 z-10 flex min-h-[38px] min-w-0 flex-col justify-center border-y border-l border-line bg-bg px-2.5 py-1.5">
             <span className="truncate text-sm font-semibold leading-5">{c.resource.name}</span>
-            {multiDay && <span className={cn("text-xs leading-4", c.day === today ? "font-semibold text-info" : "text-fg-muted")}>{DAYS_RU[localDate(c.day).getUTCDay()]}, {localDate(c.day).getUTCDate()}</span>}
+            {multiDay && <span className={cn("text-xs leading-4", c.day === today ? "font-semibold text-info" : "text-fg-muted")}>{dow(c.day)}, {localDate(c.day).getUTCDate()}</span>}
           </div>
         ))}
         {/* Шкала времени */}
@@ -376,7 +382,9 @@ function MonthGrid({ day, now, services, appointments, selectedId, onSelect, onP
   onSelect: (a: Appointment) => void; onPickDay: (day: number) => void;
 }) {
   const { dayStart, localDate, fromLocal, formatTime } = useCalendarClock();
+  const { formatWeekday } = useFormat();
   const t = useTranslations("calendar");
+  const te = useTranslations("enums.weekday");
   const m = localDate(day);
   const [year, month] = [m.getUTCFullYear(), m.getUTCMonth()];
   const firstDow = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
@@ -394,8 +402,8 @@ function MonthGrid({ day, now, services, appointments, selectedId, onSelect, onP
   return (
     <div className="min-h-0 flex-1 overflow-auto max-md:hidden">
       <div data-testid="month-grid" className="grid min-w-[700px] grid-cols-7 border-t border-line">
-        {DAYS_RU.slice(1).concat(DAYS_RU[0]!).map((d) => (
-          <div key={d} className="sticky top-0 z-10 border-b border-l border-line bg-bg px-2 py-1.5 text-xs font-semibold leading-4 text-fg-muted first:border-l-0">{d}</div>
+        {WEEKDAYS.map((d) => (
+          <div key={d} className="sticky top-0 z-10 border-b border-l border-line bg-bg px-2 py-1.5 text-xs font-semibold leading-4 text-fg-muted first:border-l-0">{te(d)}</div>
         ))}
         {Array.from({ length: weeks * 7 }, (_, i) => {
           const date = i - firstDow + 1;
@@ -403,7 +411,7 @@ function MonthGrid({ day, now, services, appointments, selectedId, onSelect, onP
           const outside = date < 1 || date > daysIn;
           const items = (byDay.get(cell) ?? []).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
           const shown = items.slice(0, 3);
-          const label = cap(new Intl.DateTimeFormat("ru-RU", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(Date.UTC(year, month, date))));
+          const label = formatWeekday(Date.UTC(year, month, date), "UTC");
           return (
             <div key={i} className={cn("flex min-h-[112px] flex-col gap-1 border-b border-l border-line p-1.5 [&:nth-child(7n+1)]:border-l-0", outside && "bg-subtle", cell === open && !outside && "bg-selected")}>
               {!outside && (
@@ -451,6 +459,7 @@ function MonthGrid({ day, now, services, appointments, selectedId, onSelect, onP
  */
 function MonthList({ day, now, services, appointments, onPickDay }: { day: number; now: number; services: Data["services"]; appointments: Appointment[]; onPickDay: (day: number) => void }) {
   const { dayStart, localDate, fromLocal, formatTime } = useCalendarClock();
+  const dow = useDow();
   const t = useTranslations("calendar");
   const m = localDate(day);
   const [year, month] = [m.getUTCFullYear(), m.getUTCMonth()];
@@ -474,7 +483,7 @@ function MonthList({ day, now, services, appointments, onPickDay }: { day: numbe
           <button type="button" onClick={() => onPickDay(d.start)} className={cn("flex min-h-12 w-full items-start gap-2 px-3 py-2.5 text-left hover:bg-hover", d.start === open && "bg-selected")}>
             <span className="flex w-[60px] shrink-0 items-center gap-1.5">
               <span className={cn("flex size-7 items-center justify-center rounded-full text-[15px] tabular-nums", d.start === today ? "bg-info-solid font-bold text-info-solid-fg" : d.start < today ? "font-medium text-fg-muted" : "font-semibold")}>{d.date}</span>
-              <span className="text-[13px] text-fg-muted">{DAYS_RU[localDate(d.start).getUTCDay()]}</span>
+              <span className="text-[13px] text-fg-muted">{dow(d.start)}</span>
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className={cn("text-[13px] leading-7", d.booked.length ? "font-semibold" : "text-fg-muted")}>{d.booked.length ? t("monthCount", { count: d.booked.length }) : t("monthEmpty")}</span>
@@ -553,6 +562,9 @@ function DayBoard({ day, now, appointments, resources, selectedId, onOpen, onCha
 
 function MiniCalendar({ day, now, onPick, appointments }: { day: number; now: number; onPick: (d: number) => void; appointments: Appointment[] }) {
   const { dayStart, localDate, fromLocal } = useCalendarClock();
+  const { formatDayMonth, formatMonth } = useFormat();
+  const t = useTranslations("calendar");
+  const te = useTranslations("enums.weekday");
   const [month, setMonth] = React.useState(() => { const d = localDate(day); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); });
   const m = new Date(month);
   const firstDow = (m.getUTCDay() + 6) % 7;
@@ -563,17 +575,17 @@ function MiniCalendar({ day, now, onPick, appointments }: { day: number; now: nu
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center">
-        <h3 className="flex-1 truncate font-display text-[15px] font-bold leading-5 tracking-[-0.02em]">{cap(new Intl.DateTimeFormat("ru-RU", { month: "long", timeZone: "UTC", ...(m.getUTCFullYear() !== localDate(today).getUTCFullYear() ? { year: "numeric" } : {}) }).format(m))}</h3>
-        <button type="button" aria-label="Предыдущий месяц" onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() - 1, 1))} className={nav}><ChevronLeft className="size-[15px]" /></button>
-        <button type="button" aria-label="Следующий месяц" onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1))} className={nav}><ChevronRight className="size-[15px]" /></button>
+        <h3 className="flex-1 truncate font-display text-[15px] font-bold leading-5 tracking-[-0.02em]">{formatMonth(m, m.getUTCFullYear() !== localDate(today).getUTCFullYear(), "UTC")}</h3>
+        <button type="button" aria-label={t("prevMonth")} onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() - 1, 1))} className={nav}><ChevronLeft className="size-[15px]" /></button>
+        <button type="button" aria-label={t("nextMonth")} onClick={() => setMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1))} className={nav}><ChevronRight className="size-[15px]" /></button>
       </div>
-      <div className="grid grid-cols-7 text-center text-xs leading-[22px] text-fg-muted">{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((d) => <span key={d}>{d}</span>)}</div>
+      <div className="grid grid-cols-7 text-center text-xs leading-[22px] text-fg-muted">{WEEKDAYS.map((d) => <span key={d}>{te(d)}</span>)}</div>
       <div className="grid grid-cols-7 gap-y-0.5">
         {Array.from({ length: firstDow }, (_, i) => <span key={`e${i}`} />)}
         {Array.from({ length: daysIn }, (_, i) => {
           const d = fromLocal(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), i + 1));
           return (
-            <button key={i} type="button" onClick={() => onPick(d)} aria-pressed={d === day} aria-label={new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), i + 1))}
+            <button key={i} type="button" onClick={() => onPick(d)} aria-pressed={d === day} aria-label={formatDayMonth(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), i + 1), "UTC")}
               className={cn("relative mx-auto size-[25px] rounded-full text-xs tabular-nums", d === day ? "bg-accent font-bold text-accent-fg" : "hover:bg-active", d === today && d !== day && "font-bold text-info")}>
               {i + 1}{busy.has(d) && d !== day && <span className="absolute bottom-0.5 left-1/2 size-[3px] -translate-x-1/2 rounded-full bg-fg-faint" />}
             </button>
@@ -649,7 +661,7 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
   const submit = () => start(async () => {
     setError(undefined);
     if (!block && !/^\+[1-9]\d{7,14}$/.test(phone.replace(/[\s()\-]/g, ""))) {
-      setError("Телефон должен быть в международном формате, например +996555123456.");
+      setError(t("phoneFormat"));
       return;
     }
     const [year, month, day] = date.split("-").map(Number);
@@ -667,7 +679,7 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="flex min-h-0 flex-1 flex-col gap-3 p-4">
         {!existing && <div><Segmented label={t("kind")} value={block ? "block" : "appt"} onChange={(v) => setBlock(v === "block")} items={[{ value: "appt", label: t("kindAppt") }, { value: "block", label: t("kindBlock") }]} /></div>}
         <Field label={t("staff")}><Select aria-label={t("staff")} value={resourceId} onChange={(e) => setResourceId(e.target.value)}>{resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
-        {!block && <Field label={t("service")}><Select aria-label={t("service")} required value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDuration(services.find((s) => s.id === e.target.value)?.durationMin ?? 60); }}>{!serviceId && <option value="">Выберите услугу</option>}{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
+        {!block && <Field label={t("service")}><Select aria-label={t("service")} required value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDuration(services.find((s) => s.id === e.target.value)?.durationMin ?? 60); }}>{!serviceId && <option value="">{t("pickService")}</option>}{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>}
         <div className="grid grid-cols-2 gap-2">
           <Field label={t("date")}><Input type="date" aria-label={t("date")} required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
           <Field label={t("start")}><Input type="time" aria-label={t("start")} required step={900} value={time} onChange={(e) => setTime(e.target.value)} /></Field>
@@ -677,7 +689,7 @@ function NewAppointment({ draft, existing, resources, services, onClose, onCreat
           <Field label={t("client")}><Input aria-label={t("client")} required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label={t("phone")}><Input aria-label={t("phone")} required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" /></Field>
         </>}
-        <Field label={t("note")}><Textarea aria-label={t("note")} rows={2} className="field-sizing-content resize-none" value={note} onChange={(e) => setNote(e.target.value)} placeholder={block ? "Обед, выходной, ремонт подъёмника" : ""} /></Field>
+        <Field label={t("note")}><Textarea aria-label={t("note")} rows={2} className="field-sizing-content resize-none" value={note} onChange={(e) => setNote(e.target.value)} placeholder={block ? t("blockPh") : ""} /></Field>
         {error && <p className="rounded-[var(--radius-ui)] bg-danger-bg px-3 py-2 text-[13px] text-danger" role="alert">{error}</p>}
         <div className="mt-auto flex flex-col gap-2 pt-1 max-md:pb-2">
           {!block && <p className="text-xs text-pretty text-fg-muted">{t("awaitingNote")}</p>}
@@ -734,6 +746,7 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 /** Режим «Талоны» (поликлиники): партии талонов с временем открытия, «талонов нет», лист ожидания по специальностям */
 function TicketsMode({ tickets, waitlist }: { tickets: Ticket[]; waitlist: WaitlistEntry[] }) {
   const { formatTime, timezone } = useCalendarClock();
+  const { formatDayMonth } = useFormat();
   const t = useTranslations("calendar");
   const router = useRouter();
   const doctors = Array.from(new Map(tickets.map((x) => [x.doctor, x.specialty])).entries());
@@ -753,7 +766,7 @@ function TicketsMode({ tickets, waitlist }: { tickets: Ticket[]; waitlist: Waitl
                 <header className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate font-display text-[17px] font-bold leading-6 tracking-[-0.03em]">{doctor}</h2>
-                    <p className="text-[13px] text-fg-muted">{specialty} · {new Intl.DateTimeFormat("ru-RU", { timeZone: timezone, day: "numeric", month: "long" }).format(new Date(list[0]!.startsAt))}, {t("opensAt", { time: formatTime(list[0]!.opensAt) })}</p>
+                    <p className="text-[13px] text-fg-muted">{specialty} · {formatDayMonth(list[0]!.startsAt, timezone)}, {t("opensAt", { time: formatTime(list[0]!.opensAt) })}</p>
                   </div>
                   {open ? <Pill tone="success" look="solid">{t("ticketsOpen", { count: open })}</Pill> : <Pill tone="danger">{t("noTickets")}</Pill>}
                 </header>

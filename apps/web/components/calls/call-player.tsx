@@ -32,9 +32,10 @@ export type Playback = ReturnType<typeof useCallPlayback>;
 
 /** Полоса перемотки: клик, стрелки, Home и End. Что нарисовано внутри, решает вызывающий. */
 function Seekbar({ pb, className, children }: { pb: Playback; className?: string; children: React.ReactNode }) {
+  const t = useTranslations("calls");
   const { durationMs } = pb;
   return (
-    <div className={cn("relative min-w-0 flex-1 cursor-pointer", className)} role="slider" aria-label="Позиция" aria-valuemin={0} aria-valuemax={durationMs} aria-valuenow={Math.round(pb.pos)} aria-valuetext={`${formatMs(pb.pos)} / ${formatMs(durationMs)}`} aria-disabled={pb.status !== "ready"} tabIndex={0}
+    <div className={cn("relative min-w-0 flex-1 cursor-pointer", className)} role="slider" aria-label={t("position")} aria-valuemin={0} aria-valuemax={durationMs} aria-valuenow={Math.round(pb.pos)} aria-valuetext={`${formatMs(pb.pos)} / ${formatMs(durationMs)}`} aria-disabled={pb.status !== "ready"} tabIndex={0}
       onKeyDown={(e) => {
         const target = e.key === "Home" ? 0 : e.key === "End" ? durationMs : e.key === "ArrowLeft" ? pb.pos - 5000 : e.key === "ArrowRight" ? pb.pos + 5000 : null;
         if (target !== null) { e.preventDefault(); e.stopPropagation(); pb.seek(target); }
@@ -206,7 +207,7 @@ export function Transcript({ turns, pb, className }: { turns: CallTurn[]; pb: Pl
               <span className="min-w-0">
                 {highlight(x.text)}
                 {x.interrupted && <span className="ml-1.5 rounded-full bg-warning-bg px-1.5 text-[10px] text-warning">{t("interrupted")}</span>}
-                {x.latencyMs != null && <span className={cn("ml-1.5 text-[10px] tabular-nums", x.latencyMs > 1200 ? "text-danger" : x.latencyMs > 700 ? "text-warning" : "text-fg-faint")}>{x.latencyMs} мс</span>}
+                {x.latencyMs != null && <span className={cn("ml-1.5 text-[10px] tabular-nums", x.latencyMs > 1200 ? "text-danger" : x.latencyMs > 700 ? "text-warning" : "text-fg-faint")}>{t("ms", { ms: x.latencyMs })}</span>}
               </span>
             </button>
           </li>

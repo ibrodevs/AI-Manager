@@ -1,9 +1,6 @@
 import { getRequestConfig } from "next-intl/server";
 import { cookies } from "next/headers";
-
-// en временно скрыт до завершения перевода
-export const LOCALES = ["ru", "ky"] as const;
-export type Locale = (typeof LOCALES)[number];
+import { LOCALES, type Locale } from "./locales";
 
 export default getRequestConfig(async () => {
   const store = await cookies();

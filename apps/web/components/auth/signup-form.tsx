@@ -10,11 +10,11 @@ export function SignupForm() {
   const [error, setError] = React.useState<string>();
   const [sent, setSent] = React.useState(false);
   // Отправка заявок на подключение ещё не подключена — не изображаем успех
-  if (sent) return <p className="rounded-[12px] border border-line bg-bg p-4 text-[13px]">Приём заявок на подключение пока не подключён. Номер не сохранён.</p>;
+  if (sent) return <p className="rounded-[12px] border border-line bg-bg p-4 text-[13px]">{t("signupOff")}</p>;
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => {
       e.preventDefault();
-      if (!toE164(phone)) { setError("Телефон указан неверно. Пример: +996 555 123 456"); return; }
+      if (!toE164(phone)) { setError(t("badPhone")); return; }
       setSent(true);
     }}>
       <Field label={t("contact")} error={error} htmlFor="sphone"><Input id="sphone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+996 555 123 456" className="h-10" /></Field>

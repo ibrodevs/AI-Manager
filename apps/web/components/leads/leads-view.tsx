@@ -13,7 +13,8 @@ import { useRealtime } from "@/lib/use-realtime";
 import { densityLabels, matchSearch, useListState } from "@/lib/use-list-state";
 import { useHotkey } from "@/lib/use-hotkeys";
 import { useBoardLabels } from "@/lib/use-board-labels";
-import { formatDateTime, formatPhone, relativeTime } from "@/lib/format";
+import { formatPhone } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 import { LeadCard } from "./lead-card";
 import { LeadStatusPill, STATUS_LOOK, STATUSES } from "./lead-status";
 import { CreateLeadSheet } from "./create-lead-sheet";
@@ -24,16 +25,19 @@ export interface MemberLite { userId: string; name: string }
 /** Срок: вышел, а заявку никто не взял — заливкой; всё остальное серым */
 function SlaMark({ sla }: { sla: Sla }) {
   const t = useTranslations("leads");
-  const title = t(`sla.${sla.kind}`, { time: sla.label });
+  const { formatSpan } = useFormat();
+  const time = formatSpan(sla.ms);
+  const title = t(`sla.${sla.kind}`, { time });
   return sla.kind === "late"
-    ? <Tooltip content={title}><span className="inline-flex"><Pill tone="danger" look="solid" className="h-[18px] px-2 font-semibold tabular-nums">−<TimeText>{sla.label}</TimeText></Pill></span></Tooltip>
-    : <Tooltip content={title}><span className="whitespace-nowrap text-xs tabular-nums text-fg-muted"><TimeText>{sla.label}</TimeText></span></Tooltip>;
+    ? <Tooltip content={title}><span className="inline-flex"><Pill tone="danger" look="solid" className="h-[18px] px-2 font-semibold tabular-nums">−<TimeText>{time}</TimeText></Pill></span></Tooltip>
+    : <Tooltip content={title}><span className="whitespace-nowrap text-xs tabular-nums text-fg-muted"><TimeText>{time}</TimeText></span></Tooltip>;
 }
 
 export function LeadsView({ leads: initialLeads, members, me, role, canBook, initial }: { leads: Lead[]; members: MemberLite[]; me: string; role: MemberRole; canBook: boolean; initial: { view?: string; open?: string; status?: string; create?: string } }) {
   const t = useTranslations("leads");
   const tc = useTranslations("common");
   const te = useTranslations("enums");
+  const { formatDateTime, relativeTime } = useFormat();
   const router = useRouter();
   const [leads, setLeads] = React.useState(initialLeads);
   const [fresh, setFresh] = React.useState<Set<string>>(new Set());
@@ -149,7 +153,7 @@ export function LeadsView({ leads: initialLeads, members, me, role, canBook, ini
     },
     { id: "created", header: t("colCreated"), size: 120, accessorFn: (l) => l.createdAt, meta: { hideBelow: 860 }, cell: ({ row }) => <Tooltip content={formatDateTime(row.original.createdAt)}><span suppressHydrationWarning className="text-fg-muted">{relativeTime(row.original.createdAt)}</span></Tooltip> },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [t, te, members, me, sla, canEdit, ls.openId]);
+  ], [t, te, formatDateTime, relativeTime, members, me, sla, canEdit, ls.openId]);
 
   const bulk = async (patch: Parameters<typeof bulkUpdateLeads>[1], label: string) => {
     const ids = [...selected];

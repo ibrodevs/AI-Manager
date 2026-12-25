@@ -1,6 +1,8 @@
 "use client";
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import { Checkbox, cn } from "@all/ui";
+import { meansNo } from "@/lib/text-patterns";
 
 /**
  * Табличный редактор «как Excel»: ячейки редактируются по клику и с клавиатуры (Tab, Enter, стрелки),
@@ -31,13 +33,13 @@ const parseCell = (kind: CellKind, raw: string): unknown => {
   if (kind === "money") { if (!s) return undefined; const n = Number(s.replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) ? n : s; }
   if (kind === "int") { if (!s) return undefined; const n = parseInt(s.replace(/\s/g, ""), 10); return Number.isFinite(n) ? n : s; }
   if (kind === "chips") return s ? s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean) : [];
-  if (kind === "bool") return !/^(нет|no|false|0|-)$/i.test(s);
+  if (kind === "bool") return s !== "-" && !meansNo(s);
   return s;
 };
-const showCell = (kind: CellKind, v: unknown, options?: { value: string; label: string }[]): string => {
+const showCell = (kind: CellKind, v: unknown, options?: { value: string; label: string }[], yesNo?: [yes: string, no: string]): string => {
   if (v == null || v === "") return "";
   if (kind === "chips") return (v as string[]).join(", ");
-  if (kind === "bool") return v ? "Да" : "Нет";
+  if (kind === "bool") return yesNo?.[v ? 0 : 1] ?? "";
   if (kind === "select") return options?.find((o) => o.value === v)?.label ?? String(v);
   if (kind === "money" && typeof v === "number") return new Intl.NumberFormat("ru-RU").format(v);
   return String(v);
@@ -49,6 +51,8 @@ export function SheetGrid<R extends GridRow>({
   rows: R[]; setRows: (fn: (rows: R[]) => R[]) => void; columns: GridColumn<R>[]; makeRow: () => R;
   duplicateKey?: (r: R) => string; selected: Set<string>; onSelected: (s: Set<string>) => void; disabled?: boolean;
 }) {
+  const t = useTranslations("kbTables");
+  const tc = useTranslations("common");
   const [cursor, setCursor] = React.useState<{ r: number; c: number }>({ r: 0, c: 0 });
   const [editing, setEditing] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState("");
@@ -139,14 +143,14 @@ export function SheetGrid<R extends GridRow>({
 
   const allSel = rows.length > 0 && rows.every((r) => selected.has(r._id));
   return (
-    <div ref={gridRef} tabIndex={0} onKeyDown={onKeyDown} onPaste={onPaste} role="grid" aria-label="Табличный редактор"
+    <div ref={gridRef} tabIndex={0} onKeyDown={onKeyDown} onPaste={onPaste} role="grid" aria-label={t("grid")}
       className="min-h-0 flex-1 overflow-auto focus:outline-none">
       <table className="border-separate border-spacing-0 text-[13px]" style={{ tableLayout: "fixed", width: columns.reduce((w, c) => w + c.width, 44) }}>
         <colgroup><col style={{ width: 44 }} />{columns.map((c) => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
         <thead className="sticky top-0 z-10">
           <tr>
             <th className="h-8 border-y border-r border-line bg-bg text-center">
-              <Checkbox aria-label="Выбрать все" checked={allSel} onChange={() => onSelected(allSel ? new Set() : new Set(rows.map((r) => r._id)))} className="align-middle" />
+              <Checkbox aria-label={t("selectAll")} checked={allSel} onChange={() => onSelected(allSel ? new Set() : new Set(rows.map((r) => r._id)))} className="align-middle" />
             </th>
             {columns.map((c) => <th key={c.key} className="h-8 truncate border-y border-r border-line bg-bg px-2.5 text-left text-xs font-medium text-fg-muted">{c.label}</th>)}
           </tr>
@@ -156,7 +160,7 @@ export function SheetGrid<R extends GridRow>({
             <tr key={row._id} className={cn(dupes.has(row._id) && "bg-warning-bg", selected.has(row._id) && "bg-selected")}>
               <td className="h-9 border-b border-r border-line text-center">
                 <label className="flex h-full items-center justify-center gap-1">
-                  <Checkbox aria-label={`Строка ${ri + 1}`} checked={selected.has(row._id)} onChange={() => { const n = new Set(selected); if (n.has(row._id)) n.delete(row._id); else n.add(row._id); onSelected(n); }} />
+                  <Checkbox aria-label={t("rowN", { n: ri + 1 })} checked={selected.has(row._id)} onChange={() => { const n = new Set(selected); if (n.has(row._id)) n.delete(row._id); else n.add(row._id); onSelected(n); }} />
                 </label>
               </td>
               {columns.map((col, ci) => {
@@ -182,7 +186,7 @@ export function SheetGrid<R extends GridRow>({
                       )
                     ) : col.render ? col.render(row) : col.kind === "chips" ? (
                       <span className="flex gap-1 overflow-hidden">{((row[col.key] as string[] | undefined) ?? []).map((x) => <span key={x} className="shrink-0 rounded-full bg-neutral px-2 text-xs leading-5 text-fg-secondary">{x}</span>)}</span>
-                    ) : showCell(col.kind, row[col.key], col.options) || <span className="font-normal text-fg-faint">{off ? "—" : col.placeholder ?? ""}</span>}
+                    ) : showCell(col.kind, row[col.key], col.options, [tc("yes"), tc("no")]) || <span className="font-normal text-fg-faint">{off ? "—" : col.placeholder ?? ""}</span>}
                   </td>
                 );
               })}

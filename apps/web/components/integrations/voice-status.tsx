@@ -5,7 +5,7 @@ import { AudioLines, Bot, Database, Ear, Phone, RefreshCw, Server, Volume2 } fro
 import { Button, Pill, type Tone } from "@all/ui";
 import type { VoiceComponent, VoiceStatus } from "@all/types";
 import { fetchVoiceStatus } from "@/lib/read";
-import { formatDateTime } from "@/lib/format";
+import { useFormat } from "@/lib/use-format";
 
 const ICON: Record<VoiceComponent["key"], React.ComponentType<{ className?: string }>> = {
   worker: Server, livekit: AudioLines, sip: Phone, stt: Ear, tts: Volume2, llm: Bot, storage: Database,
@@ -15,6 +15,7 @@ const TONE: Record<VoiceComponent["state"], Tone> = { ok: "success", test_mode: 
 /** Что готово к звонкам, а что нет и почему. Реквизиты и адреса сервер сюда не передаёт. */
 export function VoiceStatusPanel({ initial }: { initial: VoiceStatus }) {
   const t = useTranslations("voiceStatus");
+  const { formatDateTime } = useFormat();
   const [data, setData] = React.useState(initial);
   const [failed, setFailed] = React.useState(false);
   const [pending, start] = React.useTransition();

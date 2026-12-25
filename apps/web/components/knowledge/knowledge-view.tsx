@@ -11,7 +11,9 @@ import { BLOCKS, blockProgress, completeness, missingRequired, type BlockDef, ty
 import type { Faq, Service, UnansweredQuestion, Weekday } from "@all/types";
 import { answerUnanswered, publishQuestionnaire, rollbackQuestionnaire, setField } from "@/lib/actions";
 import type { QuestionnaireState } from "@/lib/data/types";
-import { relativeTime } from "@/lib/format";
+import { priceIn } from "@/lib/text-patterns";
+import { useFormat } from "@/lib/use-format";
+import { useQuestionnaire } from "@/lib/use-questionnaire";
 import { AiPreview } from "./ai-preview";
 import { FieldEditor, LevelLegend } from "./field-editor";
 
@@ -20,6 +22,8 @@ type BlockKey = number | "unanswered";
 export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unansweredId }: { q: QuestionnaireState; canEdit: boolean; canPublish: boolean; initialBlock?: number; unansweredId?: string }) {
   const t = useTranslations("knowledge");
   const tc = useTranslations("common");
+  const { relativeTime } = useFormat();
+  const { blockTitle } = useQuestionnaire();
   const router = useRouter();
   const [fields, setFields] = React.useState<FieldValues>(q.fields);
   const [block, setBlock] = React.useState<BlockKey>(unansweredId ? "unanswered" : initialBlock ?? 1);
@@ -67,7 +71,7 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
             {saving === "saved" && <><Check className="size-3" />{tc("saved")}</>}
           </span></span>}
         action={
-          <Tooltip content={canPublish ? (missing.length ? `${missing.length} обязательных не заполнено` : "") : "Публикует собственник"}>
+          <Tooltip content={canPublish ? (missing.length ? t("missingCount", { count: missing.length }) : "") : t("ownerPublishes")}>
             <span><Button variant="primary" icon={<Upload />} disabled={!canPublish} onClick={() => setPublishOpen(true)}>{t("publish")}</Button></span>
           </Tooltip>
         }>
@@ -81,7 +85,7 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
               <MenuLabel>{t("versions")}</MenuLabel>
               {q.versions.map((v) => (
                 <MenuItem key={v.version} onSelect={() => v.status !== "published" && setRollbackTo(v.version)}>
-                  v{v.version} · {v.publishedAt ? relativeTime(v.publishedAt) : ""} {v.status === "published" ? "· текущая" : ""}
+                  v{v.version} · {v.publishedAt ? relativeTime(v.publishedAt) : ""} {v.status === "published" ? `· ${t("current")}` : ""}
                 </MenuItem>
               ))}
             </MenuContent>
@@ -110,8 +114,8 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
                 <li key={b.id}>
                   <button type="button" onClick={() => setBlock(b.id)} aria-current={block === b.id ? "true" : undefined} className={cn("flex h-8 w-full items-center gap-2 rounded-[var(--radius-ui)] px-2 text-[13px]", block === b.id ? "bg-selected font-semibold text-fg" : b.phase1a ? "text-fg-secondary hover:bg-hover" : "text-fg-muted hover:bg-hover")}>
                     <span className="w-4 text-right font-mono text-[11px] font-normal text-fg-muted">{b.id}</span>
-                    <span className="flex-1 truncate text-left">{b.title}</span>
-                    {needs && <span className="size-1.5 rounded-full bg-warning-solid" role="img" aria-label="Есть незаполненные обязательные" />}
+                    <span className="flex-1 truncate text-left">{blockTitle(b)}</span>
+                    {needs && <span className="size-1.5 rounded-full bg-warning-solid" role="img" aria-label={t("hasMissing")} />}
                     <Ring value={p} />
                   </button>
                 </li>
@@ -125,7 +129,7 @@ export function KnowledgeView({ q, canEdit, canPublish, initialBlock, unanswered
           <div className="sticky top-0 z-10 flex h-[50px] items-center gap-2 border-b border-line bg-app px-4 lg:hidden">
             <Select value={String(block)} onChange={(e) => setBlock(e.target.value === "unanswered" ? "unanswered" : Number(e.target.value))} className="w-full">
               <option value="unanswered">{t("unanswered")} ({unanswered.length})</option>
-              {BLOCKS.map((b) => <option key={b.id} value={b.id}>{b.id}. {b.title}</option>)}
+              {BLOCKS.map((b) => <option key={b.id} value={b.id}>{b.id}. {blockTitle(b)}</option>)}
             </Select>
           </div>
           {block === "unanswered" ? (
@@ -167,10 +171,11 @@ function Ring({ value }: { value: number }) {
 
 function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey, q, contradictions }: {
   block: BlockDef; fields: FieldValues; sources: Record<string, string>; onChange: (k: string, v: unknown) => void; canEdit: boolean;
-  counts: { services: number; staff: number; faq: number }; focusKey?: string; q: QuestionnaireState; contradictions: string[];
+  counts: { services: number; staff: number; faq: number }; focusKey?: string; q: QuestionnaireState; contradictions: Contradiction[];
 }) {
   const t = useTranslations("knowledge");
   const te = useTranslations("enums");
+  const { blockTitle } = useQuestionnaire();
   React.useEffect(() => {
     if (!focusKey) return;
     const el = document.getElementById(`f-${focusKey}`);
@@ -181,15 +186,15 @@ function BlockForm({ block, fields, sources, onChange, canEdit, counts, focusKey
   return (
     <div className="flex flex-col gap-5 px-4 py-4 xl:px-6">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.03em]">{block.title}</h2>
-        <span className="text-[13px] text-fg-muted">вес {block.weight}%</span>
-        {!block.phase1a && <Pill tone="neutral">полное MVP</Pill>}
+        <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.03em]">{blockTitle(block)}</h2>
+        <span className="text-[13px] text-fg-muted">{t("weight", { n: block.weight })}</span>
+        {!block.phase1a && <Pill tone="neutral">{t("fullMvp")}</Pill>}
         {!block.table && <LevelLegend className="ml-auto max-sm:ml-0 max-sm:basis-full" />}
       </div>
       {contradictions.length > 0 && (
         <div className="rounded-[var(--radius-card)] bg-warning-bg px-3.5 py-2.5 text-[13px] text-warning">
           <div className="mb-1 flex items-center gap-1.5 font-semibold"><AlertTriangle className="size-4" aria-hidden />{t("contradictions")}</div>
-          {contradictions.map((c) => <p key={c}>{c}</p>)}
+          {contradictions.map((c) => <p key={c.id}>{t("contradictionPriceAt", { name: c.name, price: c.price })}</p>)}
         </div>
       )}
       {block.table ? (
@@ -229,9 +234,9 @@ function UnansweredList({ items, canEdit, highlight, onAnswered }: { items: Unan
   return (
     <div className="flex flex-col gap-3 px-4 py-4 xl:px-6">
       <h2 className="font-display text-[22px] font-bold leading-7 tracking-[-0.03em]">{t("unanswered")}</h2>
-      <p className="text-[13px] text-fg-muted">Вопросы из реальных звонков, на которые AI не нашёл ответа. Ответьте один раз — ответ попадёт в FAQ.</p>
+      <p className="text-[13px] text-fg-muted">{t("unansweredHint")}</p>
       <ul className="rounded-[var(--radius-panel)] border border-line">
-        {items.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-fg-muted">Все вопросы закрыты</li>}
+        {items.length === 0 && <li className="px-3 py-6 text-center text-[13px] text-fg-muted">{t("allAnswered")}</li>}
         {items.map((u) => <UnansweredRow key={u.id} u={u} canEdit={canEdit} open={u.id === highlight} onAnswered={onAnswered} />)}
       </ul>
     </div>
@@ -240,6 +245,7 @@ function UnansweredList({ items, canEdit, highlight, onAnswered }: { items: Unan
 
 function UnansweredRow({ u, canEdit, open: initialOpen, onAnswered }: { u: UnansweredQuestion; canEdit: boolean; open?: boolean; onAnswered: (id: string) => void }) {
   const t = useTranslations("knowledge");
+  const { relativeTime } = useFormat();
   const [open, setOpen] = React.useState(!!initialOpen);
   const [answer, setAnswer] = React.useState("");
   const [pending, start] = React.useTransition();
@@ -264,6 +270,7 @@ function UnansweredRow({ u, canEdit, open: initialOpen, onAnswered }: { u: Unans
 function PublishDialog({ open, onOpenChange, version, missing, onGo, onPublished }: { open: boolean; onOpenChange: (v: boolean) => void; version: number; missing: ReturnType<typeof missingRequired>; onGo: (m: ReturnType<typeof missingRequired>[number]) => void; onPublished: () => void }) {
   const t = useTranslations("knowledge");
   const tc = useTranslations("common");
+  const { missingLabel } = useQuestionnaire();
   if (missing.length) {
     // Публикация без обязательных полей невозможна, список недостающих кликабелен
     return (
@@ -271,7 +278,7 @@ function PublishDialog({ open, onOpenChange, version, missing, onGo, onPublished
         <ul className="flex flex-col">
           {missing.map((m) => (
             <li key={m.key}><button onClick={() => onGo(m)} className="flex min-h-10 w-full items-center gap-2 border-b border-line text-left text-[13px] hover:bg-hover">
-              <span className="w-6 font-mono text-xs text-fg-muted">{m.block}</span><span className="flex-1">{m.label}</span><ChevronRight className="size-4 text-fg-faint" />
+              <span className="w-6 font-mono text-xs text-fg-muted">{m.block}</span><span className="flex-1">{missingLabel(m)}</span><ChevronRight className="size-4 text-fg-faint" />
             </button></li>
           ))}
         </ul>
@@ -286,7 +293,8 @@ function PublishDialog({ open, onOpenChange, version, missing, onGo, onPublished
 
 function DiffSheet({ open, onOpenChange, keys, fields, publishedVersion }: { open: boolean; onOpenChange: (v: boolean) => void; keys: string[]; fields: FieldValues; publishedVersion: number }) {
   const t = useTranslations("knowledge");
-  const label = (k: string) => BLOCKS.flatMap((b) => b.fields).find((f) => f.key === k)?.label ?? k;
+  const texts = useQuestionnaire();
+  const label = (k: string) => { const f = BLOCKS.flatMap((b) => b.fields).find((x) => x.key === k); return f ? texts.field(f).label : k; };
   const show = (v: unknown) => (v == null || v === "" ? "—" : typeof v === "string" ? v : JSON.stringify(v));
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={t("diffTitle", { version: publishedVersion })} width={560}>
@@ -303,14 +311,15 @@ function DiffSheet({ open, onOpenChange, keys, fields, publishedVersion }: { ope
 }
 
 /** Противоречия: цена в FAQ отличается от прайса */
-function findContradictions(services: Service[], faq: Faq[]): string[] {
-  const out: string[] = [];
+interface Contradiction { id: string; name: string; price: string }
+function findContradictions(services: Service[], faq: Faq[]): Contradiction[] {
+  const out: Contradiction[] = [];
   for (const f of faq) {
-    const m = f.shortAnswer.match(/(\d[\d\s]*)\s*(сом|тенге|руб)/i);
-    if (!m) continue;
-    const amount = Number(m[1]!.replace(/\s/g, "")) * 100;
+    const price = priceIn(f.shortAnswer);
+    if (!price) continue;
+    const amount = price.amount * 100;
     const sv = services.find((s) => f.question.toLowerCase().includes(s.name.toLowerCase().split(" ")[0]!.slice(0, 5)));
-    if (sv && sv.priceMin != null && amount !== sv.priceMin && amount !== sv.priceMax) out.push(`Цена «${sv.name}» в FAQ (${m[0]}) отличается от прайса`);
+    if (sv && sv.priceMin != null && amount !== sv.priceMin && amount !== sv.priceMax) out.push({ id: f.id, name: sv.name, price: price.text });
   }
   return out;
 }

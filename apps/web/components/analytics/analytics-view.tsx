@@ -6,13 +6,14 @@ import { useTranslations } from "next-intl";
 import { Expand, Lock, Table2, BarChart3 } from "lucide-react";
 import { PageHeader, Panel, Select, Sheet, cn } from "@all/ui";
 import type { getAnalytics } from "@/lib/data/queries";
+import { WEEKDAYS } from "@/lib/format";
 
 type Data = ReturnType<typeof getAnalytics>;
-const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
 export function AnalyticsView({ data, days, branches }: { data: Data; days: number; branches: { id: string; name: string }[] }) {
   const t = useTranslations("analytics");
   const te = useTranslations("enums");
+  const tn = useTranslations("nav");
   const router = useRouter();
   const [expanded, setExpanded] = React.useState<string | null>(null);
   const [asTable, setAsTable] = React.useState<Record<string, boolean>>({});
@@ -21,12 +22,12 @@ export function AnalyticsView({ data, days, branches }: { data: Data; days: numb
     {
       key: "funnel", title: t("funnel"),
       render: () => <Funnel steps={data.funnel.map((f) => ({ label: t(`funnelSteps.${f.key}`), value: f.value, href: f.key === "leads" || f.key === "won" ? `/app/leads${f.key === "won" ? "?view=all" : ""}` : `/app/calls${f.key === "target" ? "" : ""}` }))} />,
-      table: () => <SimpleTable head={["Шаг", "Значение"]} rows={data.funnel.map((f) => [t(`funnelSteps.${f.key}`), f.value])} />,
+      table: () => <SimpleTable head={[t("step"), t("value")]} rows={data.funnel.map((f) => [t(`funnelSteps.${f.key}`), f.value])} />,
     },
     {
       key: "load", title: t("load"),
       render: (big) => <Heatmap heat={data.heat} big={big} />,
-      table: () => <SimpleTable head={["День", ...Array.from({ length: 24 }, (_, h) => String(h))]} rows={data.heat.map((r, i) => [DAYS[i]!, ...r])} />,
+      table: () => <SimpleTable head={[t("day"), ...Array.from({ length: 24 }, (_, h) => String(h))]} rows={data.heat.map((r, i) => [te(`weekday.${WEEKDAYS[i]!}`), ...r])} />,
     },
     {
       key: "handoffs", title: t("handoffs"),
@@ -48,12 +49,12 @@ export function AnalyticsView({ data, days, branches }: { data: Data; days: numb
           </ul>
         </div>
       ),
-      table: () => <SimpleTable head={["Причина", "Звонков"]} rows={Object.entries(data.transfers.reasons).map(([k, v]) => [te(`handoffReason.${k}` as "handoffReason.complaint"), v])} />,
+      table: () => <SimpleTable head={[t("reason"), t("callsCount")]} rows={Object.entries(data.transfers.reasons).map(([k, v]) => [te(`handoffReason.${k}` as "handoffReason.complaint"), v])} />,
     },
     {
       key: "byDay", title: t("byDay"),
       render: (big) => <ByDay rows={data.byDay} big={big} />,
-      table: () => <SimpleTable head={["День", t("callsCount"), t("leadsCount")]} rows={data.byDay.map((d) => [d.day, d.calls, d.leads])} />,
+      table: () => <SimpleTable head={[t("day"), t("callsCount"), t("leadsCount")]} rows={data.byDay.map((d) => [d.day, d.calls, d.leads])} />,
     },
   ];
   const locked = [t("topics"), t("quality"), t("chats")];
@@ -62,10 +63,10 @@ export function AnalyticsView({ data, days, branches }: { data: Data; days: numb
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")}>
         <Select size_="sm" value={String(days)} onChange={(e) => router.push(`/app/analytics?days=${e.target.value}`)} className="w-36 max-md:w-auto max-md:flex-1" aria-label={t("period")}>
-          <option value="7">7 дней</option><option value="30">30 дней</option>
+          {[7, 30].map((n) => <option key={n} value={n}>{t("days", { count: n })}</option>)}
         </Select>
-        <Select size_="sm" className="w-36 max-md:w-auto max-md:flex-1" aria-label={t("branch")}><option>Все филиалы</option>{branches.map((b) => <option key={b.id}>{b.name}</option>)}</Select>
-        <Select size_="sm" className="w-32 max-md:w-auto max-md:flex-1" aria-label={t("channel")}><option>Все каналы</option><option>Телефон</option></Select>
+        <Select size_="sm" className="w-36 max-md:w-auto max-md:flex-1" aria-label={t("branch")}><option>{tn("allBranches")}</option>{branches.map((b) => <option key={b.id}>{b.name}</option>)}</Select>
+        <Select size_="sm" className="w-32 max-md:w-auto max-md:flex-1" aria-label={t("channel")}><option>{t("allChannels")}</option><option>{t("phone")}</option></Select>
       </PageHeader>
       <div className="grid min-h-0 flex-1 auto-rows-[minmax(272px,1fr)] grid-cols-1 gap-4 overflow-auto px-4 pb-4 pt-1 md:grid-cols-2 xl:grid-cols-3">
         {charts.map((c) => (
@@ -119,6 +120,7 @@ function Funnel({ steps }: { steps: { label: string; value: number; href: string
 }
 
 function Heatmap({ heat, big }: { heat: number[][]; big: boolean }) {
+  const te = useTranslations("enums.weekday");
   const max = Math.max(1, ...heat.flat());
   const hours = big ? Array.from({ length: 24 }, (_, i) => i) : Array.from({ length: 15 }, (_, i) => i + 7);
   return (
@@ -128,10 +130,10 @@ function Heatmap({ heat, big }: { heat: number[][]; big: boolean }) {
         {hours.map((h) => <span key={h} className="text-center font-mono text-[10px] leading-4 text-fg-muted">{h}</span>)}
         {heat.map((row, d) => (
           <React.Fragment key={d}>
-            <span className="text-[11px] leading-5 text-fg-muted">{DAYS[d]}</span>
+            <span className="text-[11px] leading-5 text-fg-muted">{te(WEEKDAYS[d]!)}</span>
             {hours.map((h) => {
               const v = row[h] ?? 0;
-              return <Link key={h} href={`/app/calls?view=all`} title={`${DAYS[d]} ${h}:00 — ${v}`} className={cn("rounded-[4px] hover:ring-2 hover:ring-focus", big ? "h-8" : "h-5")} style={{ background: v ? `color-mix(in srgb, var(--accent) ${Math.round(10 + (v / max) * 90)}%, transparent)` : "var(--bg-subtle)" }} />;
+              return <Link key={h} href={`/app/calls?view=all`} title={`${te(WEEKDAYS[d]!)} ${h}:00 — ${v}`} className={cn("rounded-[4px] hover:ring-2 hover:ring-focus", big ? "h-8" : "h-5")} style={{ background: v ? `color-mix(in srgb, var(--accent) ${Math.round(10 + (v / max) * 90)}%, transparent)` : "var(--bg-subtle)" }} />;
             })}
           </React.Fragment>
         ))}
