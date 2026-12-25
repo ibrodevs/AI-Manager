@@ -23,6 +23,7 @@ export function toE164(input: string, country: "KG" | "KZ" | "RU" = "KG"): strin
 }
 
 const UNIT: Record<Currency, string> = { KGS: "сом", KZT: "₸", RUB: "₽", USD: "$" };
+export const currencyUnit = (currency: Currency) => UNIT[currency];
 
 export function formatMoney(minor: number, currency: Currency): string {
   const v = minor / 100;

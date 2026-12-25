@@ -2,13 +2,15 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Check, Download, Plus } from "lucide-react";
-import { Button, Field, Input, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Panel, Pill, UsageBar, buttonClass, cn, toast, type Tone } from "@all/ui";
+import { Check, Download } from "lucide-react";
+import { Button, Field, Input, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Panel, Pill, Quiet, UsageBar, buttonClass, cn, toast, type Tone } from "@all/ui";
 import type { Invoice, Plan, Usage } from "@all/types";
 import { buyMinutes, setOverage } from "@/lib/actions";
-import { formatDate, formatMoney } from "@/lib/format";
+import { currencyUnit, formatDate, formatMoney } from "@/lib/format";
+import { SaveBar } from "../shell/save-bar";
 
-const INV_TONE: Record<Invoice["status"], Tone> = { draft: "neutral", issued: "info", paid: "success", overdue: "danger", void: "neutral" };
+/** Цвет только у счёта, который ждёт денег: ради него в таблицу и заходят. Оплаченный — норма, он тихий. */
+const DUE: Partial<Record<Invoice["status"], Tone>> = { issued: "warning", overdue: "danger" };
 
 export function BillingView({ usage, plan, plans, invoices, canManage }: { usage: Usage & { forecast: number }; plan: Plan; plans: Plan[]; invoices: Invoice[]; canManage: boolean }) {
   const t = useTranslations("billing");
@@ -16,12 +18,21 @@ export function BillingView({ usage, plan, plans, invoices, canManage }: { usage
   const ta = useTranslations("assistant");
   const tc = useTranslations("common");
   const router = useRouter();
-  const [policy, setPolicy] = React.useState(usage.overagePolicy);
-  const [cap, setCap] = React.useState(String((usage.overageCapMinor ?? 0) / 100));
+  const [saved, setSaved] = React.useState({ policy: usage.overagePolicy, cap: String((usage.overageCapMinor ?? 0) / 100) });
+  const [policy, setPolicy] = React.useState(saved.policy);
+  const [cap, setCap] = React.useState(saved.cap);
+  const [saving, startSaving] = React.useTransition();
+  // Потолок имеет смысл, только когда за перерасход платят
+  const dirty = policy !== saved.policy || (policy === "pay" && cap !== saved.cap);
+  const saveOverage = () => startSaving(async () => {
+    const r = await setOverage(policy, policy === "pay" ? Math.round(Number(cap) * 100) : undefined);
+    if (!r.ok) { toast.error(r.error); return; }
+    setSaved({ policy, cap }); toast(tc("saved")); router.refresh();
+  });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={t("title")} meta={t("period", { from: formatDate(usage.periodStart), to: formatDate(usage.periodEnd) })} />
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto"><div className="flex min-h-full flex-col gap-4 p-4">
         <div className="grid shrink-0 grid-cols-1 gap-x-6 gap-y-4 rounded-[var(--radius-panel)] border border-line bg-bg px-4 py-3.5 md:grid-cols-3">
           <div className="flex flex-col gap-1"><UsageBar label={t("minutes")} used={usage.minutesUsed} total={usage.minutesTotal} unit={tc("minutes")} forecast={usage.forecast} /><span className="text-xs text-fg-muted">{t("forecast", { count: usage.forecast.toLocaleString("ru-RU") })}</span></div>
           <UsageBar label={t("dialogs")} used={usage.dialogsUsed} total={usage.dialogsTotal} unit="" />
@@ -37,14 +48,18 @@ export function BillingView({ usage, plan, plans, invoices, canManage }: { usage
                 <div><dt className="text-xs text-fg-muted">{t("lines")}</dt><dd className="tabular-nums">{plan.lines}</dd></div>
               </dl>
               <p className="text-[13px] text-fg-muted">{t("modes")}: {plan.modes.map((m) => ta(`modes.${m}`)).join(", ")}</p>
-              <div className="flex flex-wrap gap-1.5">
+              {/* Чёрная кнопка одна: сменить тариф. Докупить минуты — действие второго плана */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Menu>
-                  <MenuTrigger disabled={!canManage} className={buttonClass()}>{t("change")}</MenuTrigger>
-                  <MenuContent align="start">{plans.map((p) => <MenuItem key={p.key} icon={p.key === plan.key ? <Check /> : undefined} onSelect={() => toast("Смена тарифа — со следующего периода, менеджер свяжется с вами")}>{p.name} · {formatMoney(p.priceMinor, p.currency)}</MenuItem>)}</MenuContent>
+                  <MenuTrigger disabled={!canManage} className={buttonClass({ variant: "primary" })}>{t("change")}</MenuTrigger>
+                  <MenuContent align="start">{plans.map((p) => <MenuItem key={p.key} icon={p.key === plan.key ? <Check /> : undefined} onSelect={() => toast(t("changeNote"))}>{p.name} · {formatMoney(p.priceMinor, p.currency)}</MenuItem>)}</MenuContent>
                 </Menu>
-                {([100, 500, 1000] as const).map((n) => (
-                  <Button key={n} icon={<Plus />} disabled={!canManage} onClick={async () => { const r = await buyMinutes(n); if (r.ok) { toast.success(t("bought", { number: r.data! })); router.refresh(); } else toast.error(r.error); }}>{t("buyPack", { count: n })}</Button>
-                ))}
+                <span role="group" aria-label={t("buy")} className="flex flex-wrap items-center gap-x-1">
+                  <span className="pr-1 text-[13px] text-fg-muted max-sm:w-full max-sm:pb-1.5">{t("buy")}</span>
+                  {([100, 500, 1000] as const).map((n) => (
+                    <Button key={n} variant="ghost" className="border border-transparent px-3 tabular-nums max-md:border-line hover:border-line-strong hover:bg-elevated focus-visible:border-line-strong" disabled={!canManage} onClick={async () => { const r = await buyMinutes(n); if (r.ok) { toast.success(t("bought", { number: r.data! })); router.refresh(); } else toast.error(r.error); }}>{t("buyPack", { count: n })}</Button>
+                  ))}
+                </span>
               </div>
               <p className="text-xs text-fg-muted">{t("cardsSoon")}</p>
             </div>
@@ -57,31 +72,33 @@ export function BillingView({ usage, plan, plans, invoices, canManage }: { usage
                   {p === "pay" ? t("overagePay") : t("overageStop")}
                 </label>
               ))}
-              {policy === "pay" && <Field label={`${t("overageCap")}, сом`}><Input type="number" value={cap} onChange={(e) => setCap(e.target.value)} className="w-40" /></Field>}
-              <Button variant="primary" className="mt-1 w-fit" disabled={!canManage} onClick={async () => { const r = await setOverage(policy, policy === "pay" ? Math.round(Number(cap) * 100) : undefined); if (r.ok) toast(tc("saved")); else toast.error(r.error); }}>{tc("save")}</Button>
+              {policy === "pay" && <Field label={`${t("overageCap")}, ${currencyUnit(plan.currency)}`}><Input type="number" min={0} value={cap} disabled={!canManage} onChange={(e) => setCap(e.target.value)} className="w-40" /></Field>}
             </div>
           </Panel>
         </div>
         <Panel title={t("invoices")} className="shrink-0" bodyClassName="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-[13px]">
+          {/* На телефоне период уходит под номер: статус, ради которого сюда заходят, должен быть виден без прокрутки */}
+          <table className="w-full text-[13px] md:min-w-[560px] max-md:[&_td:first-child]:pl-4! max-md:[&_td]:px-2! max-md:[&_th:first-child]:pl-4! max-md:[&_th]:px-2!">
             <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-4 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted">
-              <th>{t("colNumber")}</th><th>{t("colPeriod")}</th><th className="text-right!">{t("colAmount")}</th><th>{t("colStatus")}</th><th className="w-20" />
+              <th>{t("colNumber")}</th><th className="max-md:hidden">{t("colPeriod")}</th><th className="text-right!">{t("colAmount")}</th><th>{t("colStatus")}</th><th className="w-20 max-md:w-10" />
             </tr></thead>
             <tbody>
               {invoices.length === 0 && <tr><td colSpan={5} className="h-12 px-4 text-fg-muted">{t("noInvoices")}</td></tr>}
               {invoices.map((i) => (
                 <tr key={i.id} className="hover:bg-hover [&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-4 last:[&>td]:border-b-0">
-                  <td className="font-mono text-xs">{i.number}</td>
-                  <td className="text-fg-muted">{formatDate(i.periodStart)} — {formatDate(i.periodEnd)}</td>
-                  <td className="text-right font-semibold tabular-nums">{formatMoney(i.amountMinor, i.currency)}</td>
-                  <td><Pill tone={INV_TONE[i.status]}>{te(`invoiceStatus.${i.status}`)}</Pill></td>
-                  <td className="text-right"><a href={`/api/invoices/${i.id}/pdf`} className={buttonClass({ variant: "ghost", size: "sm", className: "-mr-3" })}><Download aria-hidden />{t("download")}</a></td>
+                  <td className="max-md:py-2"><span className="font-mono text-xs">{i.number}</span><span className="block text-xs text-fg-muted md:hidden">{formatDate(i.periodStart)} — {formatDate(i.periodEnd)}</span></td>
+                  <td className="text-fg-muted max-md:hidden">{formatDate(i.periodStart)} — {formatDate(i.periodEnd)}</td>
+                  <td className="whitespace-nowrap text-right font-semibold tabular-nums">{formatMoney(i.amountMinor, i.currency)}</td>
+                  <td>{DUE[i.status] ? <Pill tone={DUE[i.status]}>{te(`invoiceStatus.${i.status}`)}</Pill> : <Quiet>{te(`invoiceStatus.${i.status}`)}</Quiet>}</td>
+                  <td className="text-right"><a href={`/api/invoices/${i.id}/pdf`} aria-label={`${t("download")} ${i.number}`} className={buttonClass({ variant: "ghost", size: "sm", className: "-mr-3 max-md:mr-0 max-md:px-2" })}><Download aria-hidden /><span className="max-md:hidden">{t("download")}</span></a></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </Panel>
-      </div>
+        {canManage && <SaveBar className="-mb-4 mt-auto shrink-0 xl:-mx-4 xl:px-4" dirty={dirty} saving={saving} blocked={policy === "pay" && !cap ? t("capRequired") : undefined}
+          onSave={saveOverage} onCancel={() => { setPolicy(saved.policy); setCap(saved.cap); }} />}
+      </div></div>
     </div>
   );
 }
