@@ -138,7 +138,14 @@ export function LeadsView({ leads: initialLeads, members, me, role, canBook, ini
     {
       // Сначала те, кто ждёт дольше срока, потом — у кого срок ближе; заявки в работе ниже
       id: "sla", header: t("colSla"), size: 110, meta: { align: "right", narrow: 108 }, accessorFn: (l) => { const s = sla(l); return !s ? Infinity : s.kind === "late" ? -s.ms : s.kind === "left" ? s.ms : 1e12 + s.ms; },
-      cell: ({ row }) => { const s = sla(row.original); return s ? <SlaMark sla={s} /> : <Dash />; },
+      // Для взятой заявки «возраст» — это те же now − createdAt, что и в колонке «Создана»:
+      // пока она на экране, не повторяем число дважды в соседних ячейках
+      cell: ({ row, table }) => {
+        const s = sla(row.original);
+        if (!s) return <Dash />;
+        if (s.kind === "age" && table.getColumn("created")?.getIsVisible()) return <Dash />;
+        return <SlaMark sla={s} />;
+      },
     },
     { id: "created", header: t("colCreated"), size: 120, accessorFn: (l) => l.createdAt, meta: { hideBelow: 860 }, cell: ({ row }) => <Tooltip content={formatDateTime(row.original.createdAt)}><span suppressHydrationWarning className="text-fg-muted">{relativeTime(row.original.createdAt)}</span></Tooltip> },
   // eslint-disable-next-line react-hooks/exhaustive-deps
