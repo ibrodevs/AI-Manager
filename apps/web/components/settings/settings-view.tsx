@@ -56,13 +56,21 @@ const H = ({ children }: { children: React.ReactNode }) => <h2 className="mb-3 f
  * Секция настроек: слева — что это и чем грозит, справа — сами поля (приём Attio).
  * Пояснение слева, а не подписью под полем: его читают один раз, а поля перечитывают.
  */
-function Section({ title, about, children }: { title: string; about: string; children: React.ReactNode }) {
+function Section({ title, about, wide, aside, children }: { title: string; about: string; wide?: boolean; aside?: React.ReactNode; children: React.ReactNode }) {
+  const head = (
+    <div className="min-w-0">
+      <div className="flex items-center gap-3">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold leading-5">{title}</h3>
+        {wide && aside}
+      </div>
+      <p className={cn("pt-1 text-[13px] leading-[18px] text-pretty text-fg-muted", wide && "max-w-[72ch]")}>{about}</p>
+    </div>
+  );
+  // Таблице колонка в 520 px тесна: у широкой секции пояснение встаёт сверху
+  if (wide) return <section className="flex flex-col gap-3 border-b border-line py-5 first:pt-0 last:border-0">{head}{children}</section>;
   return (
     <section className="grid gap-x-8 gap-y-3 border-b border-line py-5 first:pt-0 last:border-0 md:grid-cols-[minmax(200px,264px)_minmax(0,1fr)]">
-      <div className="min-w-0">
-        <h3 className="text-sm font-semibold leading-5">{title}</h3>
-        <p className="pt-1 text-[13px] leading-[18px] text-pretty text-fg-muted">{about}</p>
-      </div>
+      {head}
       <div className="grid min-w-0 max-w-[520px] grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
     </section>
   );
@@ -284,13 +292,24 @@ function DataTab({ canManage }: { canManage: boolean }) {
   const [confirm, setConfirm] = React.useState(false);
   if (!canManage) return <Locked text={tc("noAccessHint")} />;
   return (
-    <div className="flex flex-col gap-7">
-      <section><H>{t("export")}</H><Button icon={<Download />} onClick={async () => { const r = await requestExport(); if (r.ok) { if (r.data?.url) window.location.assign(r.data.url); else toast(t("exportQueued")); } else toast.error(r.error); }}>{t("export")}</Button></section>
-      <section>
-        <H>{t("eraseByPhone")}</H>
-        <div className="flex gap-2"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("erasePh")} className="w-64" /><Button variant="danger" icon={<Trash2 />} disabled={phone.length < 6} onClick={() => setConfirm(true)}>{t("erase")}</Button></div>
-      </section>
-      <section><H>{t("deleteCompany")}</H><p className="text-[13px] text-pretty text-fg-muted">{t("deleteCompanyHint")}</p></section>
+    <div>
+      <Section title={t("export")} about={t("exportAbout")}>
+        <div className="sm:col-span-2">
+          <Button icon={<Download />} onClick={async () => { const r = await requestExport(); if (r.ok) { if (r.data?.url) window.location.assign(r.data.url); else toast(t("exportQueued")); } else toast.error(r.error); }}>{t("export")}</Button>
+        </div>
+      </Section>
+
+      <Section title={t("eraseByPhone")} about={t("eraseAbout")}>
+        <div className="flex gap-2 sm:col-span-2">
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("erasePh")} aria-label={t("eraseByPhone")} className="w-64" />
+          <Button variant="danger" icon={<Trash2 />} disabled={phone.length < 6} onClick={() => setConfirm(true)}>{t("erase")}</Button>
+        </div>
+      </Section>
+
+      <Section title={t("deleteCompany")} about={t("deleteAbout")}>
+        <p className="text-[13px] text-pretty text-fg-secondary sm:col-span-2">{t("deleteCompanyHint")}</p>
+      </Section>
+
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger title={t("eraseByPhone")} description="Аудио, расшифровки и сообщения будут удалены безвозвратно." confirmLabel={t("erase")} cancelLabel={tc("cancel")}
         onConfirm={async () => { const r = await eraseByPhone(phone); if (r.ok) { toast(t("erasedOk")); setPhone(""); } else toast.error(r.error); }} />
     </div>
@@ -302,20 +321,26 @@ function SecurityTab({ audit, isOwner, sessions }: { audit: AuditEntry[]; isOwne
   const [q, setQ] = React.useState("");
   const rows = audit.filter((a) => !q || `${a.actorName} ${a.action} ${a.entity} ${a.detail ?? ""}`.toLowerCase().includes(q.toLowerCase()));
   return (
-    <div className="flex flex-col gap-7">
-      <section className="flex items-center gap-3"><ShieldCheck className="size-5 text-success" /><div><p className="text-sm font-semibold">{t("twofa")}</p><p className="text-[13px] text-fg-muted">{sessions && !isOwner ? t("twofaOptional") : t("twofaOn")}</p></div></section>
-      <section>
-        <H>{t("sessions")}</H>
+    <div>
+      <Section title={t("twofa")} about={t("twofaAbout")}>
+        <p className="flex items-center gap-2 text-[13px] sm:col-span-2">
+          <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden />
+          <span className="font-semibold">{sessions && !isOwner ? t("twofaOptional") : t("twofaOn")}</span>
+        </p>
+      </Section>
+
+      <Section title={t("sessions")} about={t("sessionsAbout")} wide>
         {sessions ? <SessionList sessions={sessions} /> : <p className="text-[13px] text-fg-muted">{t("sessionListUnavailable")}</p>}
-      </section>
+      </Section>
+
       {isOwner && (
-        <section>
-          <div className="mb-3 flex items-center gap-3"><H>{t("audit")}</H><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Фильтр" className="mb-3 ml-auto w-56" /></div>
+        <Section title={t("audit")} about={t("auditAbout")} wide
+          aside={<Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Фильтр" aria-label={t("audit")} size_="sm" className="w-56 shrink-0" />}>
           <table className="w-full text-[13px]">
             <thead><tr className="[&>th]:h-8 [&>th]:border-b [&>th]:border-line [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:text-fg-muted"><th>{t("auditCols.time")}</th><th>{t("auditCols.actor")}</th><th>{t("auditCols.action")}</th><th>{t("auditCols.entity")}</th><th>{t("auditCols.detail")}</th></tr></thead>
             <tbody>{rows.map((a) => <tr key={a.id} className="[&>td]:h-10 [&>td]:border-b [&>td]:border-line [&>td]:px-2"><td className="whitespace-nowrap text-fg-muted">{formatDateTime(a.createdAt)}</td><td>{a.actorName}</td><td className="font-mono text-xs">{a.action}</td><td>{a.entity}</td><td className="text-fg-secondary">{a.detail}</td></tr>)}</tbody>
           </table>
-        </section>
+        </Section>
       )}
     </div>
   );

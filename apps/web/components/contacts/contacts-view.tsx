@@ -69,6 +69,8 @@ export function ContactsView({ contacts: initial, canEdit, canErase, canMerge = 
       id: "name", header: t("colName"), size: 280, accessorFn: (c) => c.name ?? "",
       cell: ({ row }) => (
         <span className="flex min-w-0 items-center gap-2">
+          {/* Инициалы дают строке точку опоры: список читают сверху вниз, а не по буквам */}
+          <Avatar name={row.original.name} className="size-[22px] text-[9px]" />
           <span className={cn("truncate text-sm", row.original.id === ls.openId ? "font-semibold" : "font-medium", !row.original.name && "text-fg-muted")}>{row.original.name || t("unnamed")}</span>
           {row.original.tags.map((x) => <Tag key={x} tone={tagTone(x)} className="h-5 px-2">{tagLabel(x)}</Tag>)}
         </span>
