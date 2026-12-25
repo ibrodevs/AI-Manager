@@ -1550,6 +1550,8 @@
     "week": "Неделя",
     "month": "Месяц",
     "monthMore": "ещё {count}",
+    "monthCount": "{count, plural, one {# запись} few {# записи} other {# записей}}",
+    "monthEmpty": "Записей нет",
     "today": "Сегодня",
     "resources": "Кто принимает",
     "mode": {

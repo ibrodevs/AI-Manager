@@ -1550,6 +1550,8 @@
     "week": "Неделя",
     "month": "Ай",
     "monthMore": "дагы {count}",
+    "monthCount": "{count} жазылуу",
+    "monthEmpty": "Жазылуу жок",
     "today": "Сегодня",
     "resources": "Ким кабыл алат",
     "mode": {
